@@ -1,0 +1,349 @@
+/**
+ * AvEsLuTion What-If-Born Chibi Studio — v4.3 Domain & Engine Contracts
+ * Exact schema parity with engine_v43/scripts/*.py
+ */
+
+export type StudioMode = 'simple' | 'advanced';
+export type WorkMode = 'online' | 'offline';
+export type ThemeMode = 'light' | 'dark';
+
+export type ProductionEngine = 'chibi_v43_rgba' | 'procedural_fallback';
+export type AspectRatioMode = '16:9' | '9:16' | 'dual';
+export type RuntimePreset = 60 | 90 | 120 | 180 | 300;
+
+export type HeroTrack =
+  | 'greek_myth'
+  | 'three_kingdoms'
+  | 'samurai_japan'
+  | 'ancient_empires'
+  | 'inventors';
+
+export type ChromaKeyColor = 'green' | 'magenta';
+export type AlphaKeyMode = 'auto' | 'green' | 'magenta' | 'white_smart';
+export type NarratorVoice = 'Fenrir' | 'Kore' | 'Puck' | 'Charon';
+
+export type MotionStyle = 'hop' | 'bounce' | 'float' | 'breathe' | 'shiver';
+export type EmoteType = 'sparkle' | 'anger' | 'sweat' | 'none';
+export type ParallaxType = 'clouds' | 'embers' | 'dust' | 'sparkles' | 'sparks' | 'none';
+export type TransitionType = 'cut' | 'whip_pan';
+export type ImpactStyle = 'none' | 'flash' | 'chromatic';
+export type AudioMood =
+  | 'epic_battle'
+  | 'playful_origin'
+  | 'suspense_dark'
+  | 'triumphant_finale';
+
+export type SfxType =
+  | 'clang'
+  | 'boom'
+  | 'whoosh'
+  | 'pop'
+  | 'boing'
+  | 'chime'
+  | 'record_scratch';
+
+export interface FormatSettings {
+  engine: ProductionEngine;
+  aspectRatio: AspectRatioMode;
+  runtimeSec: RuntimePreset;
+  wpm: number;
+  fps: number;
+  exportShort: boolean;
+  maxShortDur: number;
+  shortCrf: number;
+}
+
+export interface StoryBibleCharacter {
+  id: string;
+  name: string;
+  anatomy_or_species: string;
+  canonical_traits: string[];
+  headgear: string;
+  attire: string;
+  signature_prop: string;
+  sources: string[];
+  chroma_override?: 'auto' | ChromaKeyColor;
+}
+
+export interface StoryBibleLocation {
+  id: string;
+  name: string;
+  lighting: 'day' | 'night';
+  sources: string[];
+  architecture_and_landmarks: string;
+}
+
+export interface StoryBible {
+  story_title: string;
+  characters: StoryBibleCharacter[];
+  locations: StoryBibleLocation[];
+}
+
+export interface SmartChromaReport {
+  recommended: ChromaKeyColor;
+  effective: ChromaKeyColor;
+  hex: '#00FF00' | '#FF00FF';
+  matchedKeywords: string[];
+  matchedFields: string[];
+  isOverridden: boolean;
+}
+
+export interface IpGuardIssue {
+  characterId: string;
+  characterName: string;
+  matchedTerm: string;
+  reason: string;
+  suggestedRewrite: {
+    name: string;
+    anatomy_or_species: string;
+    attire: string;
+    signature_prop: string;
+  };
+}
+
+export interface AlphaCleanConfig {
+  mode: AlphaKeyMode;
+  tolerance: number; // 10 - 50
+  erosion: number; // 0 - 3 px
+  feather: number; // 0 - 2 px
+  despill: number; // 0.0 - 1.0
+  pocketThreshold: number; // default 3800 px
+  showEyeSafeBox: boolean;
+}
+
+export interface AlphaAuditResult {
+  passed: boolean;
+  status: 'PASS' | 'FAIL';
+  keyDetected: ChromaKeyColor | 'white';
+  rimSpillPixels: number;
+  rimSpillPct: number;
+  whiteHaloPct: number;
+  eyeZonePreserved: boolean;
+  trappedPocketsRemoved: number;
+  notes: string[];
+}
+
+export interface SpriteAsset {
+  id: string;
+  label: string;
+  rawDataUrl?: string;
+  cleanDataUrl?: string;
+  config: AlphaCleanConfig;
+  audit: AlphaAuditResult;
+  source: 'procedural' | 'uploaded' | 'cloned';
+}
+
+export interface SetAsset {
+  id: string;
+  name: string;
+  lighting: 'day' | 'night';
+  dataUrl?: string;
+  source: 'procedural' | 'uploaded';
+}
+
+export interface VoSegment {
+  id: number;
+  sceneTitle: string;
+  text: string;
+  deliveryStyle: string;
+  gap_after: number; // 0.10 - 0.80 s
+  durationSec: number;
+  audioDataUrl?: string;
+  audioFileName?: string;
+  silenceTrimmed: boolean;
+}
+
+export interface VoSettings {
+  voice: NarratorVoice;
+  silenceRemove: boolean;
+  maxWords: number; // 4 - 8
+  maxChars: number; // 32 - 48
+  leadInMs: number; // -50 to 0, default -35
+  segments: VoSegment[];
+}
+
+export interface VoManifestExport {
+  voice: NarratorVoice;
+  silence_remove: boolean;
+  max_words: number;
+  max_chars: number;
+  lead_in_ms: number;
+  segments: Array<{
+    id: number;
+    file: string;
+    text: string;
+    gap_after: number;
+    duration: number;
+  }>;
+}
+
+export interface CaptionWord {
+  w: string;
+  start: number;
+  end: number;
+}
+
+export interface CaptionChunk {
+  start: number;
+  end: number;
+  text: string;
+  words: CaptionWord[];
+  seg_id: number;
+}
+
+export interface CaptionAuditResult {
+  passed: boolean;
+  totalScriptWords: number;
+  totalCaptionWords: number;
+  missingWords: string[];
+  extraWords: string[];
+  overlaps: number;
+  avgWordsPerChunk: number;
+}
+
+export interface StageActor {
+  id: string;
+  x: number; // 0..1920
+  y: number; // 0..1080
+  height: number; // 450..700 px
+  glow?: number; // 0.0..1.0
+  flip_x?: boolean;
+  motion?: MotionStyle;
+  emote?: EmoteType;
+  lipsync?: boolean;
+}
+
+export interface CalloutOverlay {
+  type: 'callout';
+  x: number;
+  y: number;
+  color: 'gold' | 'red' | 'cyan' | 'emerald';
+  main: string;
+  sub?: string;
+}
+
+export interface SfxBurstOverlay {
+  type: 'sfx_burst';
+  text: string;
+  x: number;
+  y: number;
+  color: 'gold' | 'red' | 'cyan' | 'emerald';
+}
+
+export interface CorkboardPinOverlay {
+  type: 'corkboard_pin';
+  note: string;
+}
+
+export type ShotOverlay = CalloutOverlay | SfxBurstOverlay | CorkboardPinOverlay;
+
+export interface StoryboardShot {
+  start: number;
+  end: number;
+  bg: string;
+  camera: {
+    zoom: [number, number];
+  };
+  transition?: TransitionType;
+  fg_parallax?: ParallaxType;
+  location_tag?: string;
+  actors: StageActor[];
+  overlays?: ShotOverlay[];
+}
+
+export interface CorkboardNote {
+  title: string;
+  subtitle: string;
+  icon: string;
+  tilt_deg: number;
+}
+
+export interface AudioAct {
+  start: number;
+  end: number;
+  mood: AudioMood;
+}
+
+export interface ShakeCue {
+  t: number;
+  frames: number;
+  amp: number;
+}
+
+export interface ImpactCue {
+  t: number;
+  style: ImpactStyle;
+}
+
+export interface SfxCue {
+  t: number;
+  type: SfxType;
+  gain: number;
+}
+
+export interface StoryboardMeta {
+  title: string;
+  slug: string;
+  duration: number;
+  fps: number;
+  music_mood: AudioMood;
+  captions_mode: 'karaoke' | 'clean' | 'off';
+  vignette: number;
+}
+
+export interface StoryboardV43 {
+  meta: StoryboardMeta;
+  sprites: Record<string, string>;
+  custom_sets: Record<string, string>;
+  character_sheet: Array<{ id: string; label: string }>;
+  corkboard_notes: Record<string, CorkboardNote>;
+  audio_acts: AudioAct[];
+  shakes: ShakeCue[];
+  impacts: ImpactCue[];
+  sfx: SfxCue[];
+  captions: CaptionChunk[];
+  shots: StoryboardShot[];
+}
+
+export interface ServerHealthStatus {
+  ok: boolean;
+  geminiConfigured: boolean;
+  textModel: string;
+  ttsModel: string;
+  pythonReady: boolean;
+  pythonDepsReady?: boolean;
+  missingPythonDeps?: string[];
+  ffmpegReady: boolean;
+  engineScriptsReady: boolean;
+  engineScriptCount?: number;
+  engineVersion: string;
+}
+
+export interface RenderJobProgress {
+  jobId: string;
+  stage: 'queued' | 'audio_engine' | 'engine_render' | 'shorts_export' | 'done' | 'error';
+  message: string;
+  frame: number;
+  totalFrames: number;
+  percent: number;
+  mp4Url?: string;
+  shortUrl?: string;
+  drivePreviewUrl?: string;
+  drivePreviewMb?: number;
+  contactSheetUrl?: string;
+  error?: string;
+  logs: string[];
+}
+
+export interface ChibiProject {
+  id: string;
+  name: string;
+  track: HeroTrack;
+  updatedAt: string;
+  format: FormatSettings;
+  storyBible: StoryBible;
+  sprites: Record<string, SpriteAsset>;
+  sets: Record<string, SetAsset>;
+  vo: VoSettings;
+  storyboard: StoryboardV43;
+}

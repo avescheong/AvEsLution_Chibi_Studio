@@ -1,0 +1,194 @@
+import { Copy, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import type { ChibiProject, HeroTrack } from '../types/studio';
+import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
+import { playUiClick } from '../utils/sfx';
+
+interface ProjectsDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  projects: ChibiProject[];
+  activeProjectId: string;
+  onSelectProject: (id: string) => void;
+  onDuplicateProject: (id: string) => void;
+  onDeleteProject: (id: string) => void;
+  onCreateFromTrackPreset: (
+    track: HeroTrack,
+    presetIndex: number,
+  ) => void;
+  onResetHerculesDemo: () => void;
+}
+
+export function ProjectsDrawer({
+  open,
+  onClose,
+  projects,
+  activeProjectId,
+  onSelectProject,
+  onDuplicateProject,
+  onDeleteProject,
+  onCreateFromTrackPreset,
+  onResetHerculesDemo,
+}: ProjectsDrawerProps) {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Studio Projects Drawer"
+    >
+      <div className="w-full max-w-md h-full bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 flex flex-col">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
+              Studio Projects
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Saved automatically in browser storage · {projects.length} total
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('soft');
+              onClose();
+            }}
+            aria-label="Close projects drawer"
+            className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {/* Saved Projects List */}
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Your Local Workspace
+            </h3>
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+              {projects.map((proj) => {
+                const isActive = proj.id === activeProjectId;
+                return (
+                  <div
+                    key={proj.id}
+                    className={`p-3.5 flex items-center justify-between gap-3 ${
+                      isActive
+                        ? 'bg-amber-50/70 dark:bg-amber-950/20'
+                        : 'bg-white dark:bg-slate-900/40'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiClick('step');
+                        onSelectProject(proj.id);
+                        onClose();
+                      }}
+                      className="text-left min-w-0 flex-1 cursor-pointer"
+                    >
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {proj.name}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                        {proj.storyboard.shots.length} shots · {proj.storyBible.characters.length} cast ·{' '}
+                        {proj.storyboard.meta.duration.toFixed(1)}s
+                        {isActive ? ' · Active' : ''}
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiClick('soft');
+                          onDuplicateProject(proj.id);
+                        }}
+                        aria-label={`Duplicate ${proj.name}`}
+                        title="Duplicate project"
+                        className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      {projects.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playUiClick('soft');
+                            onDeleteProject(proj.id);
+                          }}
+                          aria-label={`Delete ${proj.name}`}
+                          title="Delete project"
+                          className="p-1.5 rounded-md text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Quick-Start from Curated Myth & History Tracks */}
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Start New Episode from Track Preset
+            </h3>
+            <div className="space-y-2">
+              {CURATED_HERO_TRACKS.map((track) => {
+                const preset = track.presets[0];
+                return (
+                  <button
+                    key={track.id}
+                    type="button"
+                    onClick={() => {
+                      playUiClick('confirm');
+                      onCreateFromTrackPreset(track.id, 0);
+                      onClose();
+                    }}
+                    className="w-full text-left p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-amber-500/70 dark:hover:border-amber-500/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {preset.title}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {track.label} · {track.era}
+                      </div>
+                    </div>
+                    <Plus className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('confirm');
+              onResetHerculesDemo();
+              onClose();
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-400 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            Reload Hercules Demo
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

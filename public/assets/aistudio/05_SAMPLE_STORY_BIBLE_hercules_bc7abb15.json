@@ -1,0 +1,196 @@
+{
+  "story_title": "What If You Were Born as Hercules?",
+  "characters": [
+    {
+      "id": "baby_hercules",
+      "name": "Baby Hercules",
+      "anatomy_or_species": "chubby cute Greek demigod toddler",
+      "canonical_traits": [
+        "curly brown hair",
+        "rosy cheeks",
+        "gleeful innocent smile"
+      ],
+      "headgear": "none",
+      "attire": "simple white Greek linen tunic",
+      "signature_prop": "gripping two wriggling bright emerald-green serpents one in each tiny fist",
+      "sources": [
+        "https://uen.pressbooks.pub/mythologyunbound/chapter/heracles/"
+      ]
+    },
+    {
+      "id": "hercules",
+      "name": "Hercules",
+      "anatomy_or_species": "heroic bearded Greek demigod",
+      "canonical_traits": [
+        "warm tanned skin",
+        "short curly brown hair and neat beard",
+        "confident heroic smirk"
+      ],
+      "headgear": "golden Nemean Lion head hood resting back over his shoulders",
+      "attire": "golden Nemean Lion pelt cape over terracotta-brown Greek tunic, bronze belt and leather sandals",
+      "signature_prop": "heavy gnarled wild olive-wood club resting on his shoulder",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Heracles",
+        "https://www.ancientworldmagazine.com/articles/club-heracles-recognizing-hero-ancient-art/"
+      ]
+    },
+    {
+      "id": "hercules_rage",
+      "name": "Hercules (Battle Fury)",
+      "anatomy_or_species": "heroic bearded Greek demigod",
+      "canonical_traits": [
+        "fierce shouting battle cry",
+        "glowing intense amber eyes",
+        "billowing golden lion cape"
+      ],
+      "headgear": "golden Nemean Lion head hood",
+      "attire": "golden Nemean Lion pelt cape over terracotta-brown Greek tunic and leather sandals",
+      "signature_prop": "swinging heavy gnarled wild olive-wood club overhead with both hands",
+      "sources": [
+        "https://www.ancientworldmagazine.com/articles/club-heracles-recognizing-hero-ancient-art/"
+      ]
+    },
+    {
+      "id": "hercules_shocked",
+      "name": "Hercules (Shocked)",
+      "anatomy_or_species": "heroic bearded Greek demigod",
+      "canonical_traits": [
+        "huge wide cartoon shocked white eyes",
+        "anime sweat drop",
+        "jaw dropped open in disbelief"
+      ],
+      "headgear": "golden Nemean Lion head hood",
+      "attire": "golden Nemean Lion pelt cape over terracotta-brown Greek tunic and leather sandals",
+      "signature_prop": "holding gnarled olive-wood club horizontally across his waist",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Labours_of_Hercules"
+      ]
+    },
+    {
+      "id": "hera",
+      "name": "Hera",
+      "anatomy_or_species": "regal Greek goddess",
+      "canonical_traits": [
+        "jealous furious narrowed-eye glare",
+        "long dark wavy hair"
+      ],
+      "headgear": "ornate golden royal diadem crown",
+      "attire": "royal purple and gold flowing Greek chiton with gold shoulder clasps",
+      "signature_prop": "tall golden royal scepter topped with a lotus finial",
+      "sources": [
+        "https://uen.pressbooks.pub/mythologyunbound/chapter/heracles/"
+      ]
+    },
+    {
+      "id": "eurystheus",
+      "name": "King Eurystheus",
+      "anatomy_or_species": "cowardly Greek king",
+      "canonical_traits": [
+        "panicked wide-eyed trembling grimace",
+        "thin neat mustache",
+        "hunched nervous posture"
+      ],
+      "headgear": "golden royal laurel crown",
+      "attire": "crimson and gold royal Mycenaean mantle over ivory tunic",
+      "signature_prop": "unrolled parchment scroll listing the Twelve Labors",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Labours_of_Hercules"
+      ]
+    },
+    {
+      "id": "nemean_lion",
+      "name": "Nemean Lion",
+      "anatomy_or_species": "massive mythological golden lion",
+      "canonical_traits": [
+        "radiant metallic-gold impervious fur",
+        "thick amber-gold mane",
+        "ferocious open-mouthed roar"
+      ],
+      "headgear": "none",
+      "attire": "gleaming golden fur coat and razor-sharp golden claws",
+      "signature_prop": "crouching roaring pounce stance",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Nemean_lion"
+      ]
+    },
+    {
+      "id": "hydra",
+      "name": "Lernaean Hydra",
+      "anatomy_or_species": "three-headed Greek serpent dragon monster",
+      "canonical_traits": [
+        "three distinct emerald-green and jade-teal scaly dragon necks",
+        "glowing yellow eyes",
+        "hissing fangs"
+      ],
+      "headgear": "none",
+      "attire": "emerald-green and teal aquatic dragon scales with curling tail",
+      "signature_prop": "coiled rearing upward with three hissing heads fanned out",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Labours_of_Hercules"
+      ]
+    },
+    {
+      "id": "cerberus",
+      "name": "Cerberus",
+      "anatomy_or_species": "three-headed Underworld guard hound",
+      "canonical_traits": [
+        "three fierce barking charcoal-black dog heads",
+        "glowing fiery orange eyes",
+        "fluffy dark ears"
+      ],
+      "headgear": "none",
+      "attire": "thick charcoal-black fur with heavy spiked bronze collars on all three necks",
+      "signature_prop": "four-legged Underworld guard stance",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Labours_of_Hercules"
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "id": "thebes_nursery",
+      "name": "Thebes Marble Nursery",
+      "lighting": "day",
+      "sources": [
+        "https://uen.pressbooks.pub/mythologyunbound/chapter/heracles/"
+      ],
+      "architecture_and_landmarks": "Sunlit Ancient Greek marble palace nursery in Thebes with carved Corinthian columns, terracotta amphorae, warm cream stone floor, and open balcony overlooking Mediterranean olive hills"
+    },
+    {
+      "id": "mycenae_throne",
+      "name": "Mycenae Throne Room",
+      "lighting": "day",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Labours_of_Hercules"
+      ],
+      "architecture_and_landmarks": "Grand Ancient Mycenaean stone throne room with lion-gate carved pillars, hanging crimson banners, gleaming bronze shields, and a large half-buried bronze pithos jar beside the golden throne"
+    },
+    {
+      "id": "nemean_cavern",
+      "name": "Nemean Gorge & Cavern",
+      "lighting": "day",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Nemean_lion"
+      ],
+      "architecture_and_landmarks": "Dramatic golden-hour Greek mountain gorge in Nemea with rocky limestone cliffs, gnarled wild olive trees, scattered ancient boulders, and a shadowy lion cave entrance bathed in warm sunset light"
+    },
+    {
+      "id": "lernaean_swamp",
+      "name": "Lernaean Marsh at Twilight",
+      "lighting": "night",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Labours_of_Hercules"
+      ],
+      "architecture_and_landmarks": "Misty twilight marshlands of Lerna with dark reflective pools, mossy ancient Greek ruins, twisted cypress roots, glowing amber torchlight, and eerie purple-blue dusk mist"
+    },
+    {
+      "id": "olympus_peaks",
+      "name": "Mount Olympus Golden Summit",
+      "lighting": "day",
+      "sources": [
+        "https://en.wikipedia.org/wiki/Heracles"
+      ],
+      "architecture_and_landmarks": "Radiant celestial marble temples of Mount Olympus rising above fluffy golden-lit clouds, majestic white Greek colonnades, warm heavenly sunbeams, and brilliant azure sky"
+    }
+  ]
+}

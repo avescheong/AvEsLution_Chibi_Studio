@@ -1,0 +1,3399 @@
+{
+  "meta": {
+    "title": "What If You Were Born as Hercules?",
+    "slug": "What_If_You_Were_Born_as_Hercules_v43",
+    "duration": 151.73,
+    "fps": 30,
+    "music_mood": "epic_battle",
+    "captions_mode": "karaoke",
+    "vignette": 0.14
+  },
+  "sprites": {
+    "hercules": "sprites/hercules.png",
+    "hercules_rage": "sprites/hercules_rage.png",
+    "hercules_shocked": "sprites/hercules_shocked.png",
+    "baby_hercules": "sprites/baby_hercules.png",
+    "hera": "sprites/hera.png",
+    "eurystheus": "sprites/eurystheus.png",
+    "nemean_lion": "sprites/nemean_lion.png",
+    "hydra": "sprites/hydra.png",
+    "cerberus": "sprites/cerberus.png"
+  },
+  "custom_sets": {
+    "thebes_nursery": "sets/thebes_nursery.png",
+    "mycenae_throne": "sets/mycenae_throne.png",
+    "nemean_cavern": "sets/nemean_cavern.png",
+    "lernaean_swamp": "sets/lernaean_swamp.png",
+    "olympus_peaks": "sets/olympus_peaks.png"
+  },
+  "character_sheet": [
+    {
+      "id": "hercules",
+      "label": "HERCULES (HERO)"
+    },
+    {
+      "id": "hercules_rage",
+      "label": "HERCULES (FURY)"
+    },
+    {
+      "id": "hercules_shocked",
+      "label": "HERCULES (SHOCKED)"
+    },
+    {
+      "id": "baby_hercules",
+      "label": "BABY HERCULES"
+    },
+    {
+      "id": "hera",
+      "label": "QUEEN HERA"
+    },
+    {
+      "id": "eurystheus",
+      "label": "KING EURYSTHEUS"
+    },
+    {
+      "id": "nemean_lion",
+      "label": "NEMEAN LION"
+    },
+    {
+      "id": "hydra",
+      "label": "LERNAEAN HYDRA"
+    },
+    {
+      "id": "cerberus",
+      "label": "CERBERUS"
+    }
+  ],
+  "corkboard_notes": {
+    "heras_wrath": {
+      "title": "HERA'S WRATH",
+      "subtitle": "(sent 2 snakes to crib)",
+      "icon": "target",
+      "tilt_deg": -2.5
+    },
+    "twelve_labors": {
+      "title": "12 LABORS",
+      "subtitle": "(started as 10!)",
+      "icon": "target",
+      "tilt_deg": 2.5
+    }
+  },
+  "audio_acts": [
+    {
+      "start": 0.0,
+      "end": 9.161,
+      "mood": "epic_battle"
+    },
+    {
+      "start": 9.161,
+      "end": 22.4,
+      "mood": "playful_origin"
+    },
+    {
+      "start": 22.4,
+      "end": 49.984,
+      "mood": "suspense_dark"
+    },
+    {
+      "start": 49.984,
+      "end": 85.012,
+      "mood": "epic_battle"
+    },
+    {
+      "start": 85.012,
+      "end": 100.316,
+      "mood": "playful_origin"
+    },
+    {
+      "start": 100.316,
+      "end": 124.663,
+      "mood": "epic_battle"
+    },
+    {
+      "start": 124.663,
+      "end": 151.73,
+      "mood": "triumphant_finale"
+    }
+  ],
+  "shakes": [
+    {
+      "t": 4.58,
+      "frames": 6,
+      "amp": 12.0
+    },
+    {
+      "t": 22.4,
+      "frames": 7,
+      "amp": 14.0
+    },
+    {
+      "t": 55.981,
+      "frames": 8,
+      "amp": 16.0
+    },
+    {
+      "t": 67.622,
+      "frames": 7,
+      "amp": 14.0
+    },
+    {
+      "t": 92.052,
+      "frames": 7,
+      "amp": 14.0
+    },
+    {
+      "t": 108.86,
+      "frames": 8,
+      "amp": 16.0
+    },
+    {
+      "t": 117.404,
+      "frames": 6,
+      "amp": 12.0
+    }
+  ],
+  "impacts": [
+    {
+      "t": 4.58,
+      "style": "flash"
+    },
+    {
+      "t": 22.4,
+      "style": "chromatic"
+    },
+    {
+      "t": 55.981,
+      "style": "chromatic"
+    },
+    {
+      "t": 76.665,
+      "style": "flash"
+    },
+    {
+      "t": 92.052,
+      "style": "chromatic"
+    },
+    {
+      "t": 108.86,
+      "style": "chromatic"
+    },
+    {
+      "t": 130.846,
+      "style": "flash"
+    }
+  ],
+  "sfx": [
+    {
+      "t": 0.2,
+      "type": "clang",
+      "gain": 0.5
+    },
+    {
+      "t": 4.58,
+      "type": "whoosh",
+      "gain": 0.55
+    },
+    {
+      "t": 9.161,
+      "type": "pop",
+      "gain": 0.5
+    },
+    {
+      "t": 15.251,
+      "type": "boing",
+      "gain": 0.55
+    },
+    {
+      "t": 22.4,
+      "type": "boom",
+      "gain": 0.6
+    },
+    {
+      "t": 38.003,
+      "type": "pop",
+      "gain": 0.5
+    },
+    {
+      "t": 49.984,
+      "type": "whoosh",
+      "gain": 0.55
+    },
+    {
+      "t": 55.981,
+      "type": "boom",
+      "gain": 0.65
+    },
+    {
+      "t": 61.978,
+      "type": "chime",
+      "gain": 0.55
+    },
+    {
+      "t": 67.622,
+      "type": "whoosh",
+      "gain": 0.55
+    },
+    {
+      "t": 76.665,
+      "type": "clang",
+      "gain": 0.6
+    },
+    {
+      "t": 85.012,
+      "type": "whoosh",
+      "gain": 0.5
+    },
+    {
+      "t": 92.052,
+      "type": "boing",
+      "gain": 0.65
+    },
+    {
+      "t": 100.316,
+      "type": "whoosh",
+      "gain": 0.55
+    },
+    {
+      "t": 108.86,
+      "type": "boom",
+      "gain": 0.65
+    },
+    {
+      "t": 117.404,
+      "type": "boing",
+      "gain": 0.6
+    },
+    {
+      "t": 124.663,
+      "type": "chime",
+      "gain": 0.6
+    },
+    {
+      "t": 130.846,
+      "type": "whoosh",
+      "gain": 0.55
+    },
+    {
+      "t": 140.149,
+      "type": "chime",
+      "gain": 0.65
+    }
+  ],
+  "captions": [
+    {
+      "start": 0.0,
+      "end": 1.19,
+      "text": "What if you were born as",
+      "words": [
+        {
+          "w": "What",
+          "start": 0.0,
+          "end": 0.15
+        },
+        {
+          "w": "if",
+          "start": 0.15,
+          "end": 0.42
+        },
+        {
+          "w": "you",
+          "start": 0.42,
+          "end": 0.61
+        },
+        {
+          "w": "were",
+          "start": 0.61,
+          "end": 0.8
+        },
+        {
+          "w": "born",
+          "start": 0.8,
+          "end": 1.08
+        },
+        {
+          "w": "as",
+          "start": 1.08,
+          "end": 1.19
+        }
+      ],
+      "seg_id": 1
+    },
+    {
+      "start": 1.19,
+      "end": 2.705,
+      "text": "Hercules? Son of Zeus,",
+      "words": [
+        {
+          "w": "Hercules?",
+          "start": 1.19,
+          "end": 1.825
+        },
+        {
+          "w": "Son",
+          "start": 2.175,
+          "end": 2.35
+        },
+        {
+          "w": "of",
+          "start": 2.35,
+          "end": 2.46
+        },
+        {
+          "w": "Zeus,",
+          "start": 2.46,
+          "end": 2.645
+        }
+      ],
+      "seg_id": 1
+    },
+    {
+      "start": 2.705,
+      "end": 4.795,
+      "text": "strongest baby in ancient Greece,",
+      "words": [
+        {
+          "w": "strongest",
+          "start": 2.705,
+          "end": 3.31
+        },
+        {
+          "w": "baby",
+          "start": 3.31,
+          "end": 3.82
+        },
+        {
+          "w": "in",
+          "start": 3.82,
+          "end": 3.94
+        },
+        {
+          "w": "ancient",
+          "start": 3.94,
+          "end": 4.51
+        },
+        {
+          "w": "Greece,",
+          "start": 4.51,
+          "end": 4.795
+        }
+      ],
+      "seg_id": 1
+    },
+    {
+      "start": 5.135,
+      "end": 6.53,
+      "text": "and target number one for the",
+      "words": [
+        {
+          "w": "and",
+          "start": 5.135,
+          "end": 5.24
+        },
+        {
+          "w": "target",
+          "start": 5.24,
+          "end": 5.69
+        },
+        {
+          "w": "number",
+          "start": 5.69,
+          "end": 6.07
+        },
+        {
+          "w": "one",
+          "start": 6.07,
+          "end": 6.23
+        },
+        {
+          "w": "for",
+          "start": 6.23,
+          "end": 6.34
+        },
+        {
+          "w": "the",
+          "start": 6.34,
+          "end": 6.53
+        }
+      ],
+      "seg_id": 1
+    },
+    {
+      "start": 6.53,
+      "end": 8.645,
+      "text": "angriest goddess on Mount Olympus.",
+      "words": [
+        {
+          "w": "angriest",
+          "start": 6.53,
+          "end": 7.3
+        },
+        {
+          "w": "goddess",
+          "start": 7.3,
+          "end": 7.77
+        },
+        {
+          "w": "on",
+          "start": 7.77,
+          "end": 7.87
+        },
+        {
+          "w": "Mount",
+          "start": 7.87,
+          "end": 8.09
+        },
+        {
+          "w": "Olympus.",
+          "start": 8.09,
+          "end": 8.645
+        }
+      ],
+      "seg_id": 1
+    },
+    {
+      "start": 9.161,
+      "end": 10.306,
+      "text": "Before you can even walk,",
+      "words": [
+        {
+          "w": "Before",
+          "start": 9.161,
+          "end": 9.591
+        },
+        {
+          "w": "you",
+          "start": 9.591,
+          "end": 9.781
+        },
+        {
+          "w": "can",
+          "start": 9.781,
+          "end": 9.941
+        },
+        {
+          "w": "even",
+          "start": 9.941,
+          "end": 10.121
+        },
+        {
+          "w": "walk,",
+          "start": 10.121,
+          "end": 10.306
+        }
+      ],
+      "seg_id": 2
+    },
+    {
+      "start": 10.816,
+      "end": 12.791,
+      "text": "Queen Hera sneaks two venomous green",
+      "words": [
+        {
+          "w": "Queen",
+          "start": 10.816,
+          "end": 11.081
+        },
+        {
+          "w": "Hera",
+          "start": 11.081,
+          "end": 11.301
+        },
+        {
+          "w": "sneaks",
+          "start": 11.301,
+          "end": 11.591
+        },
+        {
+          "w": "two",
+          "start": 11.591,
+          "end": 11.791
+        },
+        {
+          "w": "venomous",
+          "start": 11.791,
+          "end": 12.521
+        },
+        {
+          "w": "green",
+          "start": 12.521,
+          "end": 12.791
+        }
+      ],
+      "seg_id": 2
+    },
+    {
+      "start": 12.791,
+      "end": 15.076,
+      "text": "serpents into your cradle in Thebes.",
+      "words": [
+        {
+          "w": "serpents",
+          "start": 12.791,
+          "end": 13.441
+        },
+        {
+          "w": "into",
+          "start": 13.441,
+          "end": 13.861
+        },
+        {
+          "w": "your",
+          "start": 13.861,
+          "end": 14.111
+        },
+        {
+          "w": "cradle",
+          "start": 14.111,
+          "end": 14.661
+        },
+        {
+          "w": "in",
+          "start": 14.661,
+          "end": 14.781
+        },
+        {
+          "w": "Thebes.",
+          "start": 14.781,
+          "end": 15.076
+        }
+      ],
+      "seg_id": 2
+    },
+    {
+      "start": 15.746,
+      "end": 16.716,
+      "text": "Most babies cry.",
+      "words": [
+        {
+          "w": "Most",
+          "start": 15.746,
+          "end": 15.951
+        },
+        {
+          "w": "babies",
+          "start": 15.951,
+          "end": 16.531
+        },
+        {
+          "w": "cry.",
+          "start": 16.531,
+          "end": 16.716
+        }
+      ],
+      "seg_id": 2
+    },
+    {
+      "start": 17.416,
+      "end": 19.381,
+      "text": "You giggle, grab one in each",
+      "words": [
+        {
+          "w": "You",
+          "start": 17.416,
+          "end": 17.641
+        },
+        {
+          "w": "giggle,",
+          "start": 17.641,
+          "end": 18.096
+        },
+        {
+          "w": "grab",
+          "start": 18.156,
+          "end": 18.701
+        },
+        {
+          "w": "one",
+          "start": 18.701,
+          "end": 18.901
+        },
+        {
+          "w": "in",
+          "start": 18.901,
+          "end": 19.021
+        },
+        {
+          "w": "each",
+          "start": 19.021,
+          "end": 19.381
+        }
+      ],
+      "seg_id": 2
+    },
+    {
+      "start": 19.381,
+      "end": 21.271,
+      "text": "chubby fist, and use them like",
+      "words": [
+        {
+          "w": "chubby",
+          "start": 19.381,
+          "end": 20.031
+        },
+        {
+          "w": "fist,",
+          "start": 20.031,
+          "end": 20.256
+        },
+        {
+          "w": "and",
+          "start": 20.436,
+          "end": 20.571
+        },
+        {
+          "w": "use",
+          "start": 20.571,
+          "end": 20.781
+        },
+        {
+          "w": "them",
+          "start": 20.781,
+          "end": 21.041
+        },
+        {
+          "w": "like",
+          "start": 21.041,
+          "end": 21.271
+        }
+      ],
+      "seg_id": 2
+    },
+    {
+      "start": 21.271,
+      "end": 21.846,
+      "text": "squeaky toys!",
+      "words": [
+        {
+          "w": "squeaky",
+          "start": 21.271,
+          "end": 21.581
+        },
+        {
+          "w": "toys!",
+          "start": 21.581,
+          "end": 21.846
+        }
+      ],
+      "seg_id": 2
+    },
+    {
+      "start": 22.4,
+      "end": 23.935,
+      "text": "Hera is furious.",
+      "words": [
+        {
+          "w": "Hera",
+          "start": 22.4,
+          "end": 22.65
+        },
+        {
+          "w": "is",
+          "start": 22.65,
+          "end": 22.8
+        },
+        {
+          "w": "furious.",
+          "start": 22.8,
+          "end": 23.935
+        }
+      ],
+      "seg_id": 3
+    },
+    {
+      "start": 24.555,
+      "end": 26.73,
+      "text": "Years later, she strikes you with",
+      "words": [
+        {
+          "w": "Years",
+          "start": 24.555,
+          "end": 24.85
+        },
+        {
+          "w": "later,",
+          "start": 24.85,
+          "end": 25.335
+        },
+        {
+          "w": "she",
+          "start": 25.405,
+          "end": 25.87
+        },
+        {
+          "w": "strikes",
+          "start": 25.87,
+          "end": 26.2
+        },
+        {
+          "w": "you",
+          "start": 26.2,
+          "end": 26.46
+        },
+        {
+          "w": "with",
+          "start": 26.46,
+          "end": 26.73
+        }
+      ],
+      "seg_id": 3
+    },
+    {
+      "start": 26.73,
+      "end": 27.675,
+      "text": "a blinding curse.",
+      "words": [
+        {
+          "w": "a",
+          "start": 26.73,
+          "end": 26.87
+        },
+        {
+          "w": "blinding",
+          "start": 26.87,
+          "end": 27.41
+        },
+        {
+          "w": "curse.",
+          "start": 27.41,
+          "end": 27.675
+        }
+      ],
+      "seg_id": 3
+    },
+    {
+      "start": 28.675,
+      "end": 29.59,
+      "text": "To wash away the guilt and",
+      "words": [
+        {
+          "w": "To",
+          "start": 28.675,
+          "end": 28.78
+        },
+        {
+          "w": "wash",
+          "start": 28.78,
+          "end": 28.98
+        },
+        {
+          "w": "away",
+          "start": 28.98,
+          "end": 29.19
+        },
+        {
+          "w": "the",
+          "start": 29.19,
+          "end": 29.29
+        },
+        {
+          "w": "guilt",
+          "start": 29.29,
+          "end": 29.49
+        },
+        {
+          "w": "and",
+          "start": 29.49,
+          "end": 29.59
+        }
+      ],
+      "seg_id": 3
+    },
+    {
+      "start": 29.59,
+      "end": 32.88,
+      "text": "earn your freedom, the Oracle sends",
+      "words": [
+        {
+          "w": "earn",
+          "start": 29.59,
+          "end": 29.9
+        },
+        {
+          "w": "your",
+          "start": 29.9,
+          "end": 30.34
+        },
+        {
+          "w": "freedom,",
+          "start": 30.34,
+          "end": 30.765
+        },
+        {
+          "w": "the",
+          "start": 30.935,
+          "end": 31.06
+        },
+        {
+          "w": "Oracle",
+          "start": 31.06,
+          "end": 32.4
+        },
+        {
+          "w": "sends",
+          "start": 32.4,
+          "end": 32.88
+        }
+      ],
+      "seg_id": 3
+    },
+    {
+      "start": 32.88,
+      "end": 34.925,
+      "text": "you to serve your cowardly cousin,",
+      "words": [
+        {
+          "w": "you",
+          "start": 32.88,
+          "end": 33.11
+        },
+        {
+          "w": "to",
+          "start": 33.11,
+          "end": 33.23
+        },
+        {
+          "w": "serve",
+          "start": 33.23,
+          "end": 33.46
+        },
+        {
+          "w": "your",
+          "start": 33.46,
+          "end": 33.71
+        },
+        {
+          "w": "cowardly",
+          "start": 33.71,
+          "end": 34.56
+        },
+        {
+          "w": "cousin,",
+          "start": 34.56,
+          "end": 34.925
+        }
+      ],
+      "seg_id": 3
+    },
+    {
+      "start": 35.485,
+      "end": 37.245,
+      "text": "King Eurystheus of Mycenae.",
+      "words": [
+        {
+          "w": "King",
+          "start": 35.485,
+          "end": 35.69
+        },
+        {
+          "w": "Eurystheus",
+          "start": 35.69,
+          "end": 36.4
+        },
+        {
+          "w": "of",
+          "start": 36.4,
+          "end": 36.51
+        },
+        {
+          "w": "Mycenae.",
+          "start": 36.51,
+          "end": 37.245
+        }
+      ],
+      "seg_id": 3
+    },
+    {
+      "start": 38.008,
+      "end": 39.468,
+      "text": "Eurystheus is terrified of you,",
+      "words": [
+        {
+          "w": "Eurystheus",
+          "start": 38.008,
+          "end": 38.473
+        },
+        {
+          "w": "is",
+          "start": 38.473,
+          "end": 38.553
+        },
+        {
+          "w": "terrified",
+          "start": 38.553,
+          "end": 39.243
+        },
+        {
+          "w": "of",
+          "start": 39.243,
+          "end": 39.323
+        },
+        {
+          "w": "you,",
+          "start": 39.323,
+          "end": 39.468
+        }
+      ],
+      "seg_id": 4
+    },
+    {
+      "start": 40.048,
+      "end": 41.703,
+      "text": "so he hides behind a giant",
+      "words": [
+        {
+          "w": "so",
+          "start": 40.048,
+          "end": 40.243
+        },
+        {
+          "w": "he",
+          "start": 40.243,
+          "end": 40.433
+        },
+        {
+          "w": "hides",
+          "start": 40.433,
+          "end": 40.653
+        },
+        {
+          "w": "behind",
+          "start": 40.653,
+          "end": 41.083
+        },
+        {
+          "w": "a",
+          "start": 41.083,
+          "end": 41.203
+        },
+        {
+          "w": "giant",
+          "start": 41.203,
+          "end": 41.703
+        }
+      ],
+      "seg_id": 4
+    },
+    {
+      "start": 41.703,
+      "end": 42.813,
+      "text": "bronze jar and hands you an",
+      "words": [
+        {
+          "w": "bronze",
+          "start": 41.703,
+          "end": 41.943
+        },
+        {
+          "w": "jar",
+          "start": 41.943,
+          "end": 42.133
+        },
+        {
+          "w": "and",
+          "start": 42.133,
+          "end": 42.253
+        },
+        {
+          "w": "hands",
+          "start": 42.253,
+          "end": 42.483
+        },
+        {
+          "w": "you",
+          "start": 42.483,
+          "end": 42.693
+        },
+        {
+          "w": "an",
+          "start": 42.693,
+          "end": 42.813
+        }
+      ],
+      "seg_id": 4
+    },
+    {
+      "start": 42.813,
+      "end": 46.443,
+      "text": "impossible scroll: complete ten deadly",
+      "words": [
+        {
+          "w": "impossible",
+          "start": 42.813,
+          "end": 43.873
+        },
+        {
+          "w": "scroll:",
+          "start": 43.873,
+          "end": 44.628
+        },
+        {
+          "w": "complete",
+          "start": 44.848,
+          "end": 45.643
+        },
+        {
+          "w": "ten",
+          "start": 45.643,
+          "end": 45.843
+        },
+        {
+          "w": "deadly",
+          "start": 45.843,
+          "end": 46.443
+        }
+      ],
+      "seg_id": 4
+    },
+    {
+      "start": 46.443,
+      "end": 48.008,
+      "text": "labors, and you walk free.",
+      "words": [
+        {
+          "w": "labors,",
+          "start": 46.443,
+          "end": 46.708
+        },
+        {
+          "w": "and",
+          "start": 46.908,
+          "end": 47.533
+        },
+        {
+          "w": "you",
+          "start": 47.533,
+          "end": 47.683
+        },
+        {
+          "w": "walk",
+          "start": 47.683,
+          "end": 47.833
+        },
+        {
+          "w": "free.",
+          "start": 47.833,
+          "end": 48.008
+        }
+      ],
+      "seg_id": 4
+    },
+    {
+      "start": 48.788,
+      "end": 48.938,
+      "text": "Easy, right?",
+      "words": [
+        {
+          "w": "Easy,",
+          "start": 48.788,
+          "end": 48.848
+        },
+        {
+          "w": "right?",
+          "start": 48.848,
+          "end": 48.908
+        }
+      ],
+      "seg_id": 4
+    },
+    {
+      "start": 48.938,
+      "end": 49.338,
+      "text": "Not even close.",
+      "words": [
+        {
+          "w": "Not",
+          "start": 48.938,
+          "end": 49.053
+        },
+        {
+          "w": "even",
+          "start": 49.053,
+          "end": 49.183
+        },
+        {
+          "w": "close.",
+          "start": 49.183,
+          "end": 49.338
+        }
+      ],
+      "seg_id": 4
+    },
+    {
+      "start": 49.984,
+      "end": 50.629,
+      "text": "Labor one:",
+      "words": [
+        {
+          "w": "Labor",
+          "start": 49.984,
+          "end": 50.424
+        },
+        {
+          "w": "one:",
+          "start": 50.424,
+          "end": 50.629
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 51.129,
+      "end": 52.549,
+      "text": "slay the Nemean Lion.",
+      "words": [
+        {
+          "w": "slay",
+          "start": 51.129,
+          "end": 51.404
+        },
+        {
+          "w": "the",
+          "start": 51.404,
+          "end": 51.544
+        },
+        {
+          "w": "Nemean",
+          "start": 51.544,
+          "end": 52.084
+        },
+        {
+          "w": "Lion.",
+          "start": 52.084,
+          "end": 52.549
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 53.359,
+      "end": 55.544,
+      "text": "Its golden fur bounces off every",
+      "words": [
+        {
+          "w": "Its",
+          "start": 53.359,
+          "end": 53.554
+        },
+        {
+          "w": "golden",
+          "start": 53.554,
+          "end": 54.004
+        },
+        {
+          "w": "fur",
+          "start": 54.004,
+          "end": 54.364
+        },
+        {
+          "w": "bounces",
+          "start": 54.364,
+          "end": 54.744
+        },
+        {
+          "w": "off",
+          "start": 54.744,
+          "end": 54.934
+        },
+        {
+          "w": "every",
+          "start": 54.934,
+          "end": 55.544
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 55.544,
+      "end": 56.619,
+      "text": "bronze sword and arrow.",
+      "words": [
+        {
+          "w": "bronze",
+          "start": 55.544,
+          "end": 55.794
+        },
+        {
+          "w": "sword",
+          "start": 55.794,
+          "end": 56.034
+        },
+        {
+          "w": "and",
+          "start": 56.034,
+          "end": 56.154
+        },
+        {
+          "w": "arrow.",
+          "start": 56.154,
+          "end": 56.619
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 57.209,
+      "end": 59.164,
+      "text": "So you uproot a wild olive",
+      "words": [
+        {
+          "w": "So",
+          "start": 57.209,
+          "end": 57.424
+        },
+        {
+          "w": "you",
+          "start": 57.424,
+          "end": 57.674
+        },
+        {
+          "w": "uproot",
+          "start": 57.674,
+          "end": 58.534
+        },
+        {
+          "w": "a",
+          "start": 58.534,
+          "end": 58.664
+        },
+        {
+          "w": "wild",
+          "start": 58.664,
+          "end": 58.904
+        },
+        {
+          "w": "olive",
+          "start": 58.904,
+          "end": 59.164
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 59.164,
+      "end": 60.814,
+      "text": "tree, stun the beast with a",
+      "words": [
+        {
+          "w": "tree,",
+          "start": 59.164,
+          "end": 59.439
+        },
+        {
+          "w": "stun",
+          "start": 59.809,
+          "end": 60.034
+        },
+        {
+          "w": "the",
+          "start": 60.034,
+          "end": 60.164
+        },
+        {
+          "w": "beast",
+          "start": 60.164,
+          "end": 60.434
+        },
+        {
+          "w": "with",
+          "start": 60.434,
+          "end": 60.684
+        },
+        {
+          "w": "a",
+          "start": 60.684,
+          "end": 60.814
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 60.814,
+      "end": 62.029,
+      "text": "massive wooden club,",
+      "words": [
+        {
+          "w": "massive",
+          "start": 60.814,
+          "end": 61.304
+        },
+        {
+          "w": "wooden",
+          "start": 61.304,
+          "end": 61.804
+        },
+        {
+          "w": "club,",
+          "start": 61.804,
+          "end": 62.029
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 62.549,
+      "end": 64.704,
+      "text": "wrestle it bare-handed, and wear its",
+      "words": [
+        {
+          "w": "wrestle",
+          "start": 62.549,
+          "end": 62.944
+        },
+        {
+          "w": "it",
+          "start": 62.944,
+          "end": 63.044
+        },
+        {
+          "w": "bare-handed,",
+          "start": 63.044,
+          "end": 63.809
+        },
+        {
+          "w": "and",
+          "start": 64.189,
+          "end": 64.304
+        },
+        {
+          "w": "wear",
+          "start": 64.304,
+          "end": 64.524
+        },
+        {
+          "w": "its",
+          "start": 64.524,
+          "end": 64.704
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 64.704,
+      "end": 66.899,
+      "text": "invulnerable pelt as your new cape!",
+      "words": [
+        {
+          "w": "invulnerable",
+          "start": 64.704,
+          "end": 65.844
+        },
+        {
+          "w": "pelt",
+          "start": 65.844,
+          "end": 66.184
+        },
+        {
+          "w": "as",
+          "start": 66.184,
+          "end": 66.294
+        },
+        {
+          "w": "your",
+          "start": 66.294,
+          "end": 66.514
+        },
+        {
+          "w": "new",
+          "start": 66.514,
+          "end": 66.694
+        },
+        {
+          "w": "cape!",
+          "start": 66.694,
+          "end": 66.899
+        }
+      ],
+      "seg_id": 5
+    },
+    {
+      "start": 67.622,
+      "end": 68.367,
+      "text": "Labor two:",
+      "words": [
+        {
+          "w": "Labor",
+          "start": 67.622,
+          "end": 68.122
+        },
+        {
+          "w": "two:",
+          "start": 68.122,
+          "end": 68.367
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 69.077,
+      "end": 71.292,
+      "text": "the nine-headed Lernaean Hydra in the",
+      "words": [
+        {
+          "w": "the",
+          "start": 69.077,
+          "end": 69.212
+        },
+        {
+          "w": "nine-headed",
+          "start": 69.212,
+          "end": 70.012
+        },
+        {
+          "w": "Lernaean",
+          "start": 70.012,
+          "end": 70.562
+        },
+        {
+          "w": "Hydra",
+          "start": 70.562,
+          "end": 71.022
+        },
+        {
+          "w": "in",
+          "start": 71.022,
+          "end": 71.152
+        },
+        {
+          "w": "the",
+          "start": 71.152,
+          "end": 71.292
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 71.292,
+      "end": 73.357,
+      "text": "misty twilight swamp.",
+      "words": [
+        {
+          "w": "misty",
+          "start": 71.292,
+          "end": 71.952
+        },
+        {
+          "w": "twilight",
+          "start": 71.952,
+          "end": 72.832
+        },
+        {
+          "w": "swamp.",
+          "start": 72.832,
+          "end": 73.087
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 73.357,
+      "end": 75.137,
+      "text": "Chop off one emerald head,",
+      "words": [
+        {
+          "w": "Chop",
+          "start": 73.357,
+          "end": 73.502
+        },
+        {
+          "w": "off",
+          "start": 73.502,
+          "end": 73.612
+        },
+        {
+          "w": "one",
+          "start": 73.612,
+          "end": 73.862
+        },
+        {
+          "w": "emerald",
+          "start": 73.862,
+          "end": 74.852
+        },
+        {
+          "w": "head,",
+          "start": 74.852,
+          "end": 74.997
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 75.137,
+      "end": 77.617,
+      "text": "and two more snap right back!",
+      "words": [
+        {
+          "w": "and",
+          "start": 75.137,
+          "end": 75.362
+        },
+        {
+          "w": "two",
+          "start": 75.362,
+          "end": 75.712
+        },
+        {
+          "w": "more",
+          "start": 75.712,
+          "end": 76.102
+        },
+        {
+          "w": "snap",
+          "start": 76.102,
+          "end": 76.802
+        },
+        {
+          "w": "right",
+          "start": 76.802,
+          "end": 77.222
+        },
+        {
+          "w": "back!",
+          "start": 77.222,
+          "end": 77.617
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 77.977,
+      "end": 81.142,
+      "text": "With blazing torches cauterizing every",
+      "words": [
+        {
+          "w": "With",
+          "start": 77.977,
+          "end": 78.172
+        },
+        {
+          "w": "blazing",
+          "start": 78.172,
+          "end": 79.372
+        },
+        {
+          "w": "torches",
+          "start": 79.372,
+          "end": 79.772
+        },
+        {
+          "w": "cauterizing",
+          "start": 79.772,
+          "end": 80.792
+        },
+        {
+          "w": "every",
+          "start": 80.792,
+          "end": 81.142
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 81.142,
+      "end": 83.982,
+      "text": "neck, you finally bring the serpent",
+      "words": [
+        {
+          "w": "neck,",
+          "start": 81.142,
+          "end": 81.317
+        },
+        {
+          "w": "you",
+          "start": 81.457,
+          "end": 81.662
+        },
+        {
+          "w": "finally",
+          "start": 81.662,
+          "end": 82.922
+        },
+        {
+          "w": "bring",
+          "start": 82.922,
+          "end": 83.122
+        },
+        {
+          "w": "the",
+          "start": 83.122,
+          "end": 83.572
+        },
+        {
+          "w": "serpent",
+          "start": 83.572,
+          "end": 83.982
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 83.982,
+      "end": 84.347,
+      "text": "down.",
+      "words": [
+        {
+          "w": "down.",
+          "start": 83.982,
+          "end": 84.347
+        }
+      ],
+      "seg_id": 6
+    },
+    {
+      "start": 85.012,
+      "end": 87.237,
+      "text": "You crush labor after labor,",
+      "words": [
+        {
+          "w": "You",
+          "start": 85.012,
+          "end": 85.232
+        },
+        {
+          "w": "crush",
+          "start": 85.232,
+          "end": 85.532
+        },
+        {
+          "w": "labor",
+          "start": 85.532,
+          "end": 86.132
+        },
+        {
+          "w": "after",
+          "start": 86.132,
+          "end": 86.742
+        },
+        {
+          "w": "labor,",
+          "start": 86.742,
+          "end": 87.237
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 87.647,
+      "end": 89.532,
+      "text": "dragging monsters straight to the throne",
+      "words": [
+        {
+          "w": "dragging",
+          "start": 87.647,
+          "end": 88.082
+        },
+        {
+          "w": "monsters",
+          "start": 88.082,
+          "end": 88.522
+        },
+        {
+          "w": "straight",
+          "start": 88.522,
+          "end": 88.982
+        },
+        {
+          "w": "to",
+          "start": 88.982,
+          "end": 89.092
+        },
+        {
+          "w": "the",
+          "start": 89.092,
+          "end": 89.282
+        },
+        {
+          "w": "throne",
+          "start": 89.282,
+          "end": 89.532
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 89.532,
+      "end": 89.757,
+      "text": "room.",
+      "words": [
+        {
+          "w": "room.",
+          "start": 89.532,
+          "end": 89.757
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 90.457,
+      "end": 93.082,
+      "text": "Then Eurystheus pulls the ultimate petty",
+      "words": [
+        {
+          "w": "Then",
+          "start": 90.457,
+          "end": 90.652
+        },
+        {
+          "w": "Eurystheus",
+          "start": 90.652,
+          "end": 91.392
+        },
+        {
+          "w": "pulls",
+          "start": 91.392,
+          "end": 91.662
+        },
+        {
+          "w": "the",
+          "start": 91.662,
+          "end": 91.762
+        },
+        {
+          "w": "ultimate",
+          "start": 91.762,
+          "end": 92.572
+        },
+        {
+          "w": "petty",
+          "start": 92.572,
+          "end": 93.082
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 93.082,
+      "end": 93.267,
+      "text": "move:",
+      "words": [
+        {
+          "w": "move:",
+          "start": 93.082,
+          "end": 93.267
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 93.907,
+      "end": 95.852,
+      "text": "he disqualifies two of them and",
+      "words": [
+        {
+          "w": "he",
+          "start": 93.907,
+          "end": 94.092
+        },
+        {
+          "w": "disqualifies",
+          "start": 94.092,
+          "end": 95.022
+        },
+        {
+          "w": "two",
+          "start": 95.022,
+          "end": 95.212
+        },
+        {
+          "w": "of",
+          "start": 95.212,
+          "end": 95.332
+        },
+        {
+          "w": "them",
+          "start": 95.332,
+          "end": 95.742
+        },
+        {
+          "w": "and",
+          "start": 95.742,
+          "end": 95.852
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 95.852,
+      "end": 97.357,
+      "text": "demands twelve labors instead!",
+      "words": [
+        {
+          "w": "demands",
+          "start": 95.852,
+          "end": 96.402
+        },
+        {
+          "w": "twelve",
+          "start": 96.402,
+          "end": 96.642
+        },
+        {
+          "w": "labors",
+          "start": 96.642,
+          "end": 96.882
+        },
+        {
+          "w": "instead!",
+          "start": 96.882,
+          "end": 97.357
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 98.117,
+      "end": 99.547,
+      "text": "Your jaw hits the marble floor.",
+      "words": [
+        {
+          "w": "Your",
+          "start": 98.117,
+          "end": 98.332
+        },
+        {
+          "w": "jaw",
+          "start": 98.332,
+          "end": 98.502
+        },
+        {
+          "w": "hits",
+          "start": 98.502,
+          "end": 98.692
+        },
+        {
+          "w": "the",
+          "start": 98.692,
+          "end": 98.802
+        },
+        {
+          "w": "marble",
+          "start": 98.802,
+          "end": 99.322
+        },
+        {
+          "w": "floor.",
+          "start": 99.322,
+          "end": 99.547
+        }
+      ],
+      "seg_id": 7
+    },
+    {
+      "start": 100.371,
+      "end": 102.641,
+      "text": "For your twelfth and final labor,",
+      "words": [
+        {
+          "w": "For",
+          "start": 100.371,
+          "end": 100.496
+        },
+        {
+          "w": "your",
+          "start": 100.496,
+          "end": 100.746
+        },
+        {
+          "w": "twelfth",
+          "start": 100.746,
+          "end": 101.456
+        },
+        {
+          "w": "and",
+          "start": 101.456,
+          "end": 101.586
+        },
+        {
+          "w": "final",
+          "start": 101.586,
+          "end": 102.196
+        },
+        {
+          "w": "labor,",
+          "start": 102.196,
+          "end": 102.641
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 103.041,
+      "end": 105.596,
+      "text": "you march into the Underworld to",
+      "words": [
+        {
+          "w": "you",
+          "start": 103.041,
+          "end": 103.296
+        },
+        {
+          "w": "march",
+          "start": 103.296,
+          "end": 103.596
+        },
+        {
+          "w": "into",
+          "start": 103.596,
+          "end": 104.066
+        },
+        {
+          "w": "the",
+          "start": 104.066,
+          "end": 104.216
+        },
+        {
+          "w": "Underworld",
+          "start": 104.216,
+          "end": 105.036
+        },
+        {
+          "w": "to",
+          "start": 105.036,
+          "end": 105.596
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 105.596,
+      "end": 108.336,
+      "text": "capture Cerberus, the three-headed guard",
+      "words": [
+        {
+          "w": "capture",
+          "start": 105.596,
+          "end": 106.206
+        },
+        {
+          "w": "Cerberus,",
+          "start": 106.206,
+          "end": 106.771
+        },
+        {
+          "w": "the",
+          "start": 107.041,
+          "end": 107.256
+        },
+        {
+          "w": "three-headed",
+          "start": 107.256,
+          "end": 108.126
+        },
+        {
+          "w": "guard",
+          "start": 108.126,
+          "end": 108.336
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 108.336,
+      "end": 108.571,
+      "text": "hound,",
+      "words": [
+        {
+          "w": "hound,",
+          "start": 108.336,
+          "end": 108.571
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 109.061,
+      "end": 110.501,
+      "text": "using zero weapons.",
+      "words": [
+        {
+          "w": "using",
+          "start": 109.061,
+          "end": 109.546
+        },
+        {
+          "w": "zero",
+          "start": 109.546,
+          "end": 110.016
+        },
+        {
+          "w": "weapons.",
+          "start": 110.016,
+          "end": 110.501
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 111.311,
+      "end": 113.666,
+      "text": "You wrestle all three barking heads",
+      "words": [
+        {
+          "w": "You",
+          "start": 111.311,
+          "end": 111.556
+        },
+        {
+          "w": "wrestle",
+          "start": 111.556,
+          "end": 112.146
+        },
+        {
+          "w": "all",
+          "start": 112.146,
+          "end": 112.356
+        },
+        {
+          "w": "three",
+          "start": 112.356,
+          "end": 112.816
+        },
+        {
+          "w": "barking",
+          "start": 112.816,
+          "end": 113.386
+        },
+        {
+          "w": "heads",
+          "start": 113.386,
+          "end": 113.666
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 113.666,
+      "end": 115.496,
+      "text": "into a bear hug and haul",
+      "words": [
+        {
+          "w": "into",
+          "start": 113.666,
+          "end": 114.116
+        },
+        {
+          "w": "a",
+          "start": 114.116,
+          "end": 114.326
+        },
+        {
+          "w": "bear",
+          "start": 114.326,
+          "end": 114.586
+        },
+        {
+          "w": "hug",
+          "start": 114.586,
+          "end": 115.126
+        },
+        {
+          "w": "and",
+          "start": 115.126,
+          "end": 115.266
+        },
+        {
+          "w": "haul",
+          "start": 115.266,
+          "end": 115.496
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 115.496,
+      "end": 116.861,
+      "text": "him right up to the palace!",
+      "words": [
+        {
+          "w": "him",
+          "start": 115.496,
+          "end": 115.706
+        },
+        {
+          "w": "right",
+          "start": 115.706,
+          "end": 115.956
+        },
+        {
+          "w": "up",
+          "start": 115.956,
+          "end": 116.246
+        },
+        {
+          "w": "to",
+          "start": 116.246,
+          "end": 116.376
+        },
+        {
+          "w": "the",
+          "start": 116.376,
+          "end": 116.586
+        },
+        {
+          "w": "palace!",
+          "start": 116.586,
+          "end": 116.861
+        }
+      ],
+      "seg_id": 8
+    },
+    {
+      "start": 117.404,
+      "end": 118.819,
+      "text": "One look at Cerberus,",
+      "words": [
+        {
+          "w": "One",
+          "start": 117.404,
+          "end": 117.644
+        },
+        {
+          "w": "look",
+          "start": 117.644,
+          "end": 117.974
+        },
+        {
+          "w": "at",
+          "start": 117.974,
+          "end": 118.144
+        },
+        {
+          "w": "Cerberus,",
+          "start": 118.144,
+          "end": 118.819
+        }
+      ],
+      "seg_id": 9
+    },
+    {
+      "start": 119.119,
+      "end": 121.694,
+      "text": "and King Eurystheus dives headfirst into",
+      "words": [
+        {
+          "w": "and",
+          "start": 119.119,
+          "end": 119.244
+        },
+        {
+          "w": "King",
+          "start": 119.244,
+          "end": 119.474
+        },
+        {
+          "w": "Eurystheus",
+          "start": 119.474,
+          "end": 120.254
+        },
+        {
+          "w": "dives",
+          "start": 120.254,
+          "end": 120.494
+        },
+        {
+          "w": "headfirst",
+          "start": 120.494,
+          "end": 121.254
+        },
+        {
+          "w": "into",
+          "start": 121.254,
+          "end": 121.694
+        }
+      ],
+      "seg_id": 9
+    },
+    {
+      "start": 121.694,
+      "end": 123.624,
+      "text": "his bronze jar, screaming for you",
+      "words": [
+        {
+          "w": "his",
+          "start": 121.694,
+          "end": 121.894
+        },
+        {
+          "w": "bronze",
+          "start": 121.894,
+          "end": 122.164
+        },
+        {
+          "w": "jar,",
+          "start": 122.164,
+          "end": 122.369
+        },
+        {
+          "w": "screaming",
+          "start": 122.639,
+          "end": 123.234
+        },
+        {
+          "w": "for",
+          "start": 123.234,
+          "end": 123.374
+        },
+        {
+          "w": "you",
+          "start": 123.374,
+          "end": 123.624
+        }
+      ],
+      "seg_id": 9
+    },
+    {
+      "start": 123.624,
+      "end": 124.609,
+      "text": "to take the dog back!",
+      "words": [
+        {
+          "w": "to",
+          "start": 123.624,
+          "end": 123.764
+        },
+        {
+          "w": "take",
+          "start": 123.764,
+          "end": 124.004
+        },
+        {
+          "w": "the",
+          "start": 124.004,
+          "end": 124.144
+        },
+        {
+          "w": "dog",
+          "start": 124.144,
+          "end": 124.364
+        },
+        {
+          "w": "back!",
+          "start": 124.364,
+          "end": 124.609
+        }
+      ],
+      "seg_id": 9
+    },
+    {
+      "start": 125.609,
+      "end": 128.049,
+      "text": "Twelve impossible labors complete.",
+      "words": [
+        {
+          "w": "Twelve",
+          "start": 125.609,
+          "end": 125.874
+        },
+        {
+          "w": "impossible",
+          "start": 125.874,
+          "end": 127.054
+        },
+        {
+          "w": "labors",
+          "start": 127.054,
+          "end": 127.314
+        },
+        {
+          "w": "complete.",
+          "start": 127.314,
+          "end": 128.049
+        }
+      ],
+      "seg_id": 9
+    },
+    {
+      "start": 128.809,
+      "end": 130.209,
+      "text": "You are finally free.",
+      "words": [
+        {
+          "w": "You",
+          "start": 128.809,
+          "end": 128.994
+        },
+        {
+          "w": "are",
+          "start": 128.994,
+          "end": 129.264
+        },
+        {
+          "w": "finally",
+          "start": 129.264,
+          "end": 130.004
+        },
+        {
+          "w": "free.",
+          "start": 130.004,
+          "end": 130.209
+        }
+      ],
+      "seg_id": 9
+    },
+    {
+      "start": 130.846,
+      "end": 133.221,
+      "text": "Even after your mortal life ends,",
+      "words": [
+        {
+          "w": "Even",
+          "start": 130.846,
+          "end": 131.096
+        },
+        {
+          "w": "after",
+          "start": 131.096,
+          "end": 131.756
+        },
+        {
+          "w": "your",
+          "start": 131.756,
+          "end": 132.076
+        },
+        {
+          "w": "mortal",
+          "start": 132.076,
+          "end": 132.656
+        },
+        {
+          "w": "life",
+          "start": 132.656,
+          "end": 132.936
+        },
+        {
+          "w": "ends,",
+          "start": 132.936,
+          "end": 133.221
+        }
+      ],
+      "seg_id": 10
+    },
+    {
+      "start": 133.621,
+      "end": 135.576,
+      "text": "Zeus lifts you above the golden",
+      "words": [
+        {
+          "w": "Zeus",
+          "start": 133.621,
+          "end": 133.896
+        },
+        {
+          "w": "lifts",
+          "start": 133.896,
+          "end": 134.276
+        },
+        {
+          "w": "you",
+          "start": 134.276,
+          "end": 134.556
+        },
+        {
+          "w": "above",
+          "start": 134.556,
+          "end": 134.856
+        },
+        {
+          "w": "the",
+          "start": 134.856,
+          "end": 135.006
+        },
+        {
+          "w": "golden",
+          "start": 135.006,
+          "end": 135.576
+        }
+      ],
+      "seg_id": 10
+    },
+    {
+      "start": 135.576,
+      "end": 137.901,
+      "text": "clouds to Mount Olympus itself.",
+      "words": [
+        {
+          "w": "clouds",
+          "start": 135.576,
+          "end": 135.926
+        },
+        {
+          "w": "to",
+          "start": 135.926,
+          "end": 136.086
+        },
+        {
+          "w": "Mount",
+          "start": 136.086,
+          "end": 136.636
+        },
+        {
+          "w": "Olympus",
+          "start": 136.636,
+          "end": 137.336
+        },
+        {
+          "w": "itself.",
+          "start": 137.336,
+          "end": 137.901
+        }
+      ],
+      "seg_id": 10
+    },
+    {
+      "start": 139.251,
+      "end": 141.061,
+      "text": "Born hunted by gods,",
+      "words": [
+        {
+          "w": "Born",
+          "start": 139.251,
+          "end": 139.576
+        },
+        {
+          "w": "hunted",
+          "start": 139.576,
+          "end": 140.326
+        },
+        {
+          "w": "by",
+          "start": 140.326,
+          "end": 140.506
+        },
+        {
+          "w": "gods,",
+          "start": 140.506,
+          "end": 140.831
+        }
+      ],
+      "seg_id": 10
+    },
+    {
+      "start": 141.061,
+      "end": 143.421,
+      "text": "you fought through twelve nightmares,",
+      "words": [
+        {
+          "w": "you",
+          "start": 141.061,
+          "end": 141.546
+        },
+        {
+          "w": "fought",
+          "start": 141.546,
+          "end": 142.036
+        },
+        {
+          "w": "through",
+          "start": 142.036,
+          "end": 142.416
+        },
+        {
+          "w": "twelve",
+          "start": 142.416,
+          "end": 142.656
+        },
+        {
+          "w": "nightmares,",
+          "start": 142.656,
+          "end": 143.231
+        }
+      ],
+      "seg_id": 10
+    },
+    {
+      "start": 143.421,
+      "end": 145.756,
+      "text": "reconciled with Hera, and earned",
+      "words": [
+        {
+          "w": "reconciled",
+          "start": 143.421,
+          "end": 144.296
+        },
+        {
+          "w": "with",
+          "start": 144.296,
+          "end": 144.486
+        },
+        {
+          "w": "Hera,",
+          "start": 144.486,
+          "end": 144.661
+        },
+        {
+          "w": "and",
+          "start": 144.821,
+          "end": 144.956
+        },
+        {
+          "w": "earned",
+          "start": 144.956,
+          "end": 145.756
+        }
+      ],
+      "seg_id": 10
+    },
+    {
+      "start": 145.756,
+      "end": 148.756,
+      "text": "immortality as the greatest hero in",
+      "words": [
+        {
+          "w": "immortality",
+          "start": 145.756,
+          "end": 147.376
+        },
+        {
+          "w": "as",
+          "start": 147.376,
+          "end": 147.516
+        },
+        {
+          "w": "the",
+          "start": 147.516,
+          "end": 147.656
+        },
+        {
+          "w": "greatest",
+          "start": 147.656,
+          "end": 148.376
+        },
+        {
+          "w": "hero",
+          "start": 148.376,
+          "end": 148.616
+        },
+        {
+          "w": "in",
+          "start": 148.616,
+          "end": 148.756
+        }
+      ],
+      "seg_id": 10
+    },
+    {
+      "start": 148.756,
+      "end": 149.331,
+      "text": "Greek myth.",
+      "words": [
+        {
+          "w": "Greek",
+          "start": 148.756,
+          "end": 149.056
+        },
+        {
+          "w": "myth.",
+          "start": 149.056,
+          "end": 149.331
+        }
+      ],
+      "seg_id": 10
+    }
+  ],
+  "shots": [
+    {
+      "start": 0.0,
+      "end": 5.29,
+      "bg": "olympus_peaks",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.1
+        ]
+      },
+      "fg_parallax": "clouds",
+      "location_tag": "ANCIENT GREECE",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 960,
+          "y": 940,
+          "height": 640,
+          "glow": 0.75,
+          "motion": "float",
+          "emote": "sparkle",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 170,
+          "color": "gold",
+          "main": "WHAT IF YOU WERE HERCULES?"
+        }
+      ]
+    },
+    {
+      "start": 5.29,
+      "end": 9.161,
+      "bg": "olympus_peaks",
+      "camera": {
+        "zoom": [
+          1.02,
+          1.12
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "sparks",
+      "location_tag": "MOUNT OLYMPUS",
+      "actors": [
+        {
+          "id": "hera",
+          "x": 960,
+          "y": 930,
+          "height": 620,
+          "glow": 0.65,
+          "motion": "bounce",
+          "emote": "anger",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "TARGET #1!",
+          "x": 1350,
+          "y": 290,
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "start": 9.161,
+      "end": 15.781,
+      "bg": "thebes_nursery",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.08
+        ]
+      },
+      "fg_parallax": "dust",
+      "location_tag": "THEBES \u2014 CRADLE",
+      "actors": [
+        {
+          "id": "hera",
+          "x": 540,
+          "y": 930,
+          "height": 580,
+          "motion": "float",
+          "emote": "anger"
+        },
+        {
+          "id": "baby_hercules",
+          "x": 1340,
+          "y": 950,
+          "height": 520,
+          "motion": "hop",
+          "emote": "sparkle",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "corkboard_pin",
+          "note": "heras_wrath"
+        }
+      ]
+    },
+    {
+      "start": 15.781,
+      "end": 22.4,
+      "bg": "thebes_nursery",
+      "camera": {
+        "zoom": [
+          1.04,
+          1.15
+        ]
+      },
+      "fg_parallax": "sparkles",
+      "location_tag": "SQUEAKY TOYS!",
+      "actors": [
+        {
+          "id": "baby_hercules",
+          "x": 960,
+          "y": 945,
+          "height": 640,
+          "glow": 0.6,
+          "motion": "hop",
+          "emote": "sparkle",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "SQUEAK!",
+          "x": 1380,
+          "y": 300,
+          "color": "gold"
+        }
+      ]
+    },
+    {
+      "start": 22.4,
+      "end": 28.83,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.1
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "embers",
+      "location_tag": "HERA'S CURSE",
+      "actors": [
+        {
+          "id": "hera",
+          "x": 600,
+          "y": 930,
+          "height": 600,
+          "glow": 0.7,
+          "motion": "bounce",
+          "emote": "anger"
+        },
+        {
+          "id": "hercules_shocked",
+          "x": 1320,
+          "y": 945,
+          "height": 600,
+          "motion": "shiver",
+          "emote": "sweat",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 175,
+          "color": "red",
+          "main": "BLINDING CURSE"
+        }
+      ]
+    },
+    {
+      "start": 28.83,
+      "end": 38.003,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.09
+        ]
+      },
+      "fg_parallax": "dust",
+      "location_tag": "MYCENAE PALACE",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 620,
+          "y": 945,
+          "height": 610,
+          "motion": "breathe",
+          "lipsync": true
+        },
+        {
+          "id": "eurystheus",
+          "x": 1340,
+          "y": 940,
+          "height": 580,
+          "motion": "shiver",
+          "emote": "sweat"
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 1340,
+          "y": 210,
+          "color": "gold",
+          "main": "KING EURYSTHEUS"
+        }
+      ]
+    },
+    {
+      "start": 38.003,
+      "end": 48.823,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.02,
+          1.12
+        ]
+      },
+      "fg_parallax": "dust",
+      "location_tag": "THE IMPOSSIBLE SCROLL",
+      "actors": [
+        {
+          "id": "eurystheus",
+          "x": 960,
+          "y": 945,
+          "height": 630,
+          "motion": "shiver",
+          "emote": "sweat",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "corkboard_pin",
+          "note": "twelve_labors"
+        }
+      ]
+    },
+    {
+      "start": 48.823,
+      "end": 49.984,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.08
+        ]
+      },
+      "fg_parallax": "sparks",
+      "location_tag": "10 DEADLY LABORS",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 960,
+          "y": 945,
+          "height": 640,
+          "glow": 0.45,
+          "motion": "bounce",
+          "emote": "sparkle",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "NOT EVEN CLOSE!",
+          "x": 1360,
+          "y": 280,
+          "color": "gold"
+        }
+      ]
+    },
+    {
+      "start": 49.984,
+      "end": 57.704,
+      "bg": "nemean_cavern",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.1
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "embers",
+      "location_tag": "LABOR 1: NEMEA",
+      "actors": [
+        {
+          "id": "nemean_lion",
+          "x": 1280,
+          "y": 940,
+          "height": 580,
+          "glow": 0.8,
+          "motion": "bounce",
+          "emote": "anger"
+        },
+        {
+          "id": "hercules",
+          "x": 580,
+          "y": 945,
+          "height": 600,
+          "motion": "breathe",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 170,
+          "color": "gold",
+          "main": "INVULNERABLE GOLDEN FUR"
+        }
+      ]
+    },
+    {
+      "start": 57.704,
+      "end": 63.404,
+      "bg": "nemean_cavern",
+      "camera": {
+        "zoom": [
+          1.05,
+          1.16
+        ]
+      },
+      "fg_parallax": "embers",
+      "location_tag": "OLIVE-WOOD CLUB!",
+      "actors": [
+        {
+          "id": "hercules_rage",
+          "x": 660,
+          "y": 945,
+          "height": 640,
+          "glow": 0.75,
+          "motion": "hop",
+          "emote": "anger",
+          "lipsync": true
+        },
+        {
+          "id": "nemean_lion",
+          "x": 1320,
+          "y": 940,
+          "height": 580,
+          "motion": "shiver"
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "SMASH!",
+          "x": 960,
+          "y": 270,
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "start": 63.404,
+      "end": 67.622,
+      "bg": "nemean_cavern",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.1
+        ]
+      },
+      "fg_parallax": "sparkles",
+      "location_tag": "NEW LION CAPE",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 960,
+          "y": 945,
+          "height": 650,
+          "glow": 0.85,
+          "motion": "float",
+          "emote": "sparkle",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 170,
+          "color": "gold",
+          "main": "LABOR 1 COMPLETE!"
+        }
+      ]
+    },
+    {
+      "start": 67.622,
+      "end": 78.192,
+      "bg": "lernaean_swamp",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.11
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "embers",
+      "location_tag": "LABOR 2: LERNA SWAMP",
+      "actors": [
+        {
+          "id": "hercules_rage",
+          "x": 560,
+          "y": 945,
+          "height": 610,
+          "motion": "hop",
+          "emote": "anger"
+        },
+        {
+          "id": "hydra",
+          "x": 1320,
+          "y": 945,
+          "height": 640,
+          "glow": 0.7,
+          "motion": "float",
+          "emote": "anger",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "CHOP 1 -> GROW 2!",
+          "x": 1300,
+          "y": 230,
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "start": 78.192,
+      "end": 85.012,
+      "bg": "lernaean_swamp",
+      "camera": {
+        "zoom": [
+          1.04,
+          1.14
+        ]
+      },
+      "fg_parallax": "embers",
+      "location_tag": "BLAZING TORCHES!",
+      "actors": [
+        {
+          "id": "hercules_rage",
+          "x": 640,
+          "y": 945,
+          "height": 640,
+          "glow": 0.8,
+          "motion": "bounce",
+          "emote": "sparkle",
+          "lipsync": true
+        },
+        {
+          "id": "hydra",
+          "x": 1340,
+          "y": 950,
+          "height": 580,
+          "motion": "shiver",
+          "emote": "sweat"
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "CAUTERIZED!",
+          "x": 980,
+          "y": 260,
+          "color": "gold"
+        }
+      ]
+    },
+    {
+      "start": 85.012,
+      "end": 94.132,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.09
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "dust",
+      "location_tag": "BACK AT MYCENAE",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 600,
+          "y": 945,
+          "height": 620,
+          "motion": "bounce",
+          "emote": "sparkle"
+        },
+        {
+          "id": "eurystheus",
+          "x": 1340,
+          "y": 940,
+          "height": 580,
+          "motion": "shiver",
+          "emote": "sweat",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 175,
+          "color": "red",
+          "main": "2 LABORS DISQUALIFIED!"
+        }
+      ]
+    },
+    {
+      "start": 94.132,
+      "end": 100.316,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.05,
+          1.16
+        ]
+      },
+      "fg_parallax": "sparks",
+      "location_tag": "PLOT TWIST!",
+      "actors": [
+        {
+          "id": "hercules_shocked",
+          "x": 960,
+          "y": 945,
+          "height": 660,
+          "motion": "shiver",
+          "emote": "sweat",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "12 LABORS?!",
+          "x": 1360,
+          "y": 260,
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "start": 100.316,
+      "end": 111.556,
+      "bg": "lernaean_swamp",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.11
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "embers",
+      "location_tag": "LABOR 12: UNDERWORLD",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 580,
+          "y": 945,
+          "height": 610,
+          "glow": 0.5,
+          "motion": "bounce"
+        },
+        {
+          "id": "cerberus",
+          "x": 1320,
+          "y": 945,
+          "height": 590,
+          "glow": 0.75,
+          "motion": "hop",
+          "emote": "anger",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 170,
+          "color": "gold",
+          "main": "ZERO WEAPONS ALLOWED"
+        }
+      ]
+    },
+    {
+      "start": 111.556,
+      "end": 117.404,
+      "bg": "lernaean_swamp",
+      "camera": {
+        "zoom": [
+          1.05,
+          1.15
+        ]
+      },
+      "fg_parallax": "embers",
+      "location_tag": "TRIPLE BEAR HUG!",
+      "actors": [
+        {
+          "id": "hercules_rage",
+          "x": 660,
+          "y": 945,
+          "height": 640,
+          "glow": 0.8,
+          "motion": "hop",
+          "emote": "anger",
+          "lipsync": true
+        },
+        {
+          "id": "cerberus",
+          "x": 1300,
+          "y": 945,
+          "height": 580,
+          "motion": "shiver",
+          "emote": "sweat"
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "WOOF x3!",
+          "x": 1340,
+          "y": 260,
+          "color": "gold"
+        }
+      ]
+    },
+    {
+      "start": 117.404,
+      "end": 125.644,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.11
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "sparks",
+      "location_tag": "RETURN TO MYCENAE",
+      "actors": [
+        {
+          "id": "cerberus",
+          "x": 580,
+          "y": 945,
+          "height": 580,
+          "motion": "hop",
+          "emote": "anger"
+        },
+        {
+          "id": "eurystheus",
+          "x": 1340,
+          "y": 940,
+          "height": 600,
+          "motion": "shiver",
+          "emote": "sweat",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "sfx_burst",
+          "text": "TAKE HIM BACK!!",
+          "x": 1320,
+          "y": 240,
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "start": 125.644,
+      "end": 130.846,
+      "bg": "mycenae_throne",
+      "camera": {
+        "zoom": [
+          1.02,
+          1.1
+        ]
+      },
+      "fg_parallax": "sparkles",
+      "location_tag": "12/12 COMPLETE",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 960,
+          "y": 945,
+          "height": 650,
+          "glow": 0.85,
+          "motion": "float",
+          "emote": "sparkle",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 175,
+          "color": "gold",
+          "main": "FINALLY FREE!"
+        }
+      ]
+    },
+    {
+      "start": 130.846,
+      "end": 139.286,
+      "bg": "olympus_peaks",
+      "camera": {
+        "zoom": [
+          1.0,
+          1.1
+        ]
+      },
+      "transition": "whip_pan",
+      "fg_parallax": "clouds",
+      "location_tag": "MOUNT OLYMPUS",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 960,
+          "y": 935,
+          "height": 640,
+          "glow": 0.95,
+          "motion": "float",
+          "emote": "sparkle",
+          "lipsync": true
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 170,
+          "color": "gold",
+          "main": "ASCENSION TO OLYMPUS"
+        }
+      ]
+    },
+    {
+      "start": 139.286,
+      "end": 151.73,
+      "bg": "olympus_peaks",
+      "camera": {
+        "zoom": [
+          1.02,
+          1.12
+        ]
+      },
+      "fg_parallax": "sparkles",
+      "location_tag": "IMMORTAL LEGEND",
+      "actors": [
+        {
+          "id": "hercules",
+          "x": 660,
+          "y": 940,
+          "height": 620,
+          "glow": 0.9,
+          "motion": "float",
+          "emote": "sparkle",
+          "lipsync": true
+        },
+        {
+          "id": "hera",
+          "x": 1280,
+          "y": 935,
+          "height": 580,
+          "glow": 0.6,
+          "motion": "float",
+          "emote": "sparkle"
+        }
+      ],
+      "overlays": [
+        {
+          "type": "callout",
+          "x": 960,
+          "y": 170,
+          "color": "gold",
+          "main": "GREATEST HERO IN GREEK MYTH"
+        }
+      ]
+    }
+  ]
+}

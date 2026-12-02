@@ -1,0 +1,6 @@
+{
+  "name": "AvEsLuTion What-If-Born Chibi Studio",
+  "description": "Full-control 6-step Chibi documentary production studio with Smart Chroma QA, onset-locked karaoke captions, interactive stage mixing, and v4.3 Python engine orchestration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

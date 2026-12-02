@@ -1,0 +1,1257 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { GoogleGenAI, Type } from '@google/genai';
+import { compileScoutPrompts } from './src/utils/chromaGuard.ts';
+import {
+  alignCaptionsFromSegments,
+  auditVerbatimCaptions,
+} from './src/utils/captionAligner.ts';
+import type {
+  RenderJobProgress,
+  StoryBible,
+  VoSegment,
+} from './src/types/studio.ts';
+
+const PORT = Number(process.env.PORT || 3000);
+const TEXT_MODEL = 'gemini-4-hydrogen';
+const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const ROOT_DIR = process.cwd();
+const ENGINE_SCRIPTS_DIR = path.resolve(ROOT_DIR, 'engine_v43', 'scripts');
+const JOBS_ROOT = path.resolve(os.tmpdir(), 'aveslution-chibi-studio-jobs');
+
+fs.mkdirSync(JOBS_ROOT, { recursive: true });
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+const CORE_ENGINE_SCRIPTS = [
+  'alpha_auditor.py',
+  'alpha_clean.py',
+  'audio_engine.py',
+  'caption_aligner.py',
+  'chibi_fx.py',
+  'cinema_fx.py',
+  'engine.py',
+  'primitives.py',
+  'reference_scout.py',
+  'rigs.py',
+  'sets.py',
+  'shorts_export.py',
+  'shot_compiler.py',
+  'vo_stitcher.py',
+];
+
+function checkBinary(cmd: string, args: string[]): boolean {
+  try {
+    const res = spawnSync(cmd, args, { stdio: 'ignore', timeout: 3000 });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function checkPythonDeps(
+  required: Array<{ mod: string; pkg: string }> = [
+    { mod: 'cairo', pkg: 'pycairo' },
+    { mod: 'cv2', pkg: 'opencv-python' },
+    { mod: 'numpy', pkg: 'numpy' },
+    { mod: 'scipy', pkg: 'scipy' },
+    { mod: 'pyphen', pkg: 'pyphen' },
+  ],
+): { ready: boolean; missing: string[] } {
+  const probe = `
+import json, importlib
+mods = ${JSON.stringify(required)}
+missing = []
+for item in mods:
+    try:
+        importlib.import_module(item["mod"])
+    except Exception:
+        missing.append(item["pkg"])
+print(json.dumps(missing))
+`;
+  try {
+    const res = spawnSync('python3', ['-c', probe], {
+      encoding: 'utf-8',
+      timeout: 5000,
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    if (res.status === 0 && res.stdout.trim()) {
+      const missing = JSON.parse(res.stdout.trim()) as string[];
+      return { ready: missing.length === 0, missing };
+    }
+  } catch {
+    // fall through
+  }
+  return { ready: false, missing: required.map((r) => r.pkg) };
+}
+
+function countInstalledEngineScripts(): number {
+  return CORE_ENGINE_SCRIPTS.filter((s) => Boolean(resolveEngineScript(s))).length;
+}
+
+function resolveEngineScript(scriptName: string): string | null {
+  if (!/^[a-z0-9_]+\.py$/.test(scriptName)) return null;
+  const full = path.resolve(ENGINE_SCRIPTS_DIR, scriptName);
+  if (!full.startsWith(ENGINE_SCRIPTS_DIR + path.sep)) return null;
+  return fs.existsSync(full) ? full : null;
+}
+
+function safeJobDir(jobId: string): string | null {
+  if (!/^[a-f0-9-]{36}$/.test(jobId)) return null;
+  const full = path.resolve(JOBS_ROOT, jobId);
+  if (!full.startsWith(JOBS_ROOT + path.sep)) return null;
+  return full;
+}
+
+function safeJobFile(jobId: string, filename: string): string | null {
+  const dir = safeJobDir(jobId);
+  if (!dir) return null;
+  if (!/^[a-zA-Z0-9._-]+$/.test(filename)) return null;
+  const outDir = path.resolve(dir, 'output');
+  const full = path.resolve(outDir, filename);
+  if (!full.startsWith(outDir + path.sep)) return null;
+  return full;
+}
+
+function runPythonScript(
+  scriptPath: string,
+  args: string[],
+  onLine?: (line: string) => void,
+  cwd?: string,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn('python3', [scriptPath, ...args], {
+      shell: false,
+      cwd,
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    let stdout = '';
+    let stderr = '';
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      const text = chunk.toString();
+      stdout += text;
+      if (onLine) {
+        text
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .forEach(onLine);
+      }
+    });
+
+    child.stderr.on('data', (chunk: Buffer) => {
+      const text = chunk.toString();
+      stderr += text;
+      if (onLine) {
+        text
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .forEach(onLine);
+      }
+    });
+
+    child.on('close', (code) => {
+      resolve({ code: code ?? 1, stdout, stderr });
+    });
+
+    child.on('error', (err) => {
+      resolve({ code: 1, stdout, stderr: err.message });
+    });
+  });
+}
+
+function stageStoryboardForEngine(
+  storyboard: Record<string, any>,
+  writtenSprites: Record<string, string>,
+  writtenSets: Record<string, string>,
+): Record<string, any> {
+  const moodMap: Record<string, string> = {
+    epic_battle: 'epic_battle',
+    playful_origin: 'playful_baby',
+    suspense_dark: 'tense_pulse',
+    triumphant_finale: 'warm_sunrise',
+  };
+  const sfxMap: Record<string, string> = {
+    clang: 'clang',
+    boom: 'impact_boom',
+    whoosh: 'whoosh',
+    pop: 'pop',
+    boing: 'pop',
+    chime: 'ding',
+    record_scratch: 'record_scratch',
+  };
+  const motionMap: Record<string, string> = {
+    hop: 'hop',
+    bounce: 'hop',
+    float: 'float',
+    breathe: 'idle',
+    shiver: 'shake_nervous',
+  };
+  const parallaxMap: Record<string, string | undefined> = {
+    clouds: 'clouds',
+    embers: 'embers',
+    sparks: 'embers',
+    sparkles: 'petals',
+    dust: 'clouds',
+    none: undefined,
+  };
+  const transitionMap: Record<string, string | undefined> = {
+    cut: undefined,
+    whip_pan: 'whip_left',
+  };
+
+  const stagedSprites: Record<string, string> = {};
+  for (const [id, absPath] of Object.entries(writtenSprites)) {
+    stagedSprites[id] = absPath;
+  }
+
+  const stagedSets: Record<string, string> = {};
+  for (const [id, absPath] of Object.entries(writtenSets)) {
+    stagedSets[id] = absPath;
+  }
+
+  const shots = Array.isArray(storyboard.shots)
+    ? storyboard.shots.map((shot: Record<string, any>) => ({
+        ...shot,
+        bg: stagedSets[shot.bg] ? shot.bg : 'cliffs',
+        transition: transitionMap[String(shot.transition || 'cut')],
+        fg_parallax: parallaxMap[String(shot.fg_parallax || 'none')],
+        actors: Array.isArray(shot.actors)
+          ? shot.actors.map((actor: Record<string, any>) => ({
+              ...actor,
+              facing: actor.flip_x ? -1 : Number(actor.facing || 1),
+              motion: motionMap[String(actor.motion || 'breathe')] || 'idle',
+              emote: actor.emote === 'none' ? null : actor.emote,
+            }))
+          : [],
+        overlays: Array.isArray(shot.overlays)
+          ? shot.overlays
+              .filter((ov: Record<string, any>) => ov.type !== 'corkboard_pin')
+              .map((ov: Record<string, any>) =>
+                ov.type === 'sfx_burst'
+                  ? {
+                      ...ov,
+                      type: 'comic_sfx',
+                      color: ov.color === 'red' ? 'crimson' : 'gold_light',
+                    }
+                  : ov,
+              )
+          : [],
+      }))
+    : [];
+
+  return {
+    ...storyboard,
+    meta: {
+      ...storyboard.meta,
+      music_mood: moodMap[String(storyboard.meta?.music_mood || '')] || 'epic_minor',
+    },
+    sprites: stagedSprites,
+    custom_sets: stagedSets,
+    audio_acts: Array.isArray(storyboard.audio_acts)
+      ? storyboard.audio_acts.map((act: Record<string, any>) => ({
+          ...act,
+          mood: moodMap[String(act.mood || '')] || 'epic_minor',
+        }))
+      : [],
+    sfx: Array.isArray(storyboard.sfx)
+      ? storyboard.sfx.map((ev: Record<string, any>) => ({
+          ...ev,
+          type: sfxMap[String(ev.type || '')] || ev.type || 'pop',
+        }))
+      : [],
+    impacts: Array.isArray(storyboard.impacts)
+      ? storyboard.impacts.filter((imp: Record<string, any>) => imp.style !== 'none')
+      : [],
+    shots,
+  };
+}
+
+// In-memory render job store + SSE listeners
+const jobs = new Map<string, RenderJobProgress>();
+const jobSubscribers = new Map<string, Set<Response>>();
+
+function emitJobUpdate(job: RenderJobProgress): void {
+  jobs.set(job.jobId, job);
+  const subs = jobSubscribers.get(job.jobId);
+  if (!subs) return;
+  const payload = `data: ${JSON.stringify(job)}\n\n`;
+  for (const res of subs) {
+    res.write(payload);
+    if (job.stage === 'done' || job.stage === 'error') {
+      res.end();
+    }
+  }
+  if (job.stage === 'done' || job.stage === 'error') {
+    jobSubscribers.delete(job.jobId);
+  }
+}
+
+function writeDataUrlToFile(dataUrl: string, targetPath: string): boolean {
+  const idx = dataUrl.indexOf(',');
+  if (idx === -1) return false;
+  const payload = dataUrl.slice(idx + 1);
+  const buf = Buffer.from(payload, 'base64');
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  fs.writeFileSync(targetPath, buf);
+  return true;
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '30mb' }));
+
+  // 1. GET /api/health
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const geminiConfigured = Boolean(getGeminiClient());
+    const pythonReady = checkBinary('python3', ['--version']);
+    const ffmpegReady = checkBinary('ffmpeg', ['-version']);
+    const engineScriptCount = countInstalledEngineScripts();
+    const engineScriptsReady = engineScriptCount === CORE_ENGINE_SCRIPTS.length;
+    const pyDeps = pythonReady
+      ? checkPythonDeps()
+      : { ready: false, missing: ['pycairo', 'opencv-python', 'numpy', 'scipy', 'pyphen'] };
+
+    res.json({
+      ok: true,
+      geminiConfigured,
+      textModel: TEXT_MODEL,
+      ttsModel: TTS_MODEL,
+      pythonReady,
+      pythonDepsReady: pyDeps.ready,
+      missingPythonDeps: pyDeps.missing,
+      ffmpegReady,
+      engineScriptsReady,
+      engineScriptCount,
+      engineVersion: 'v4.3',
+    });
+  });
+
+  // 2. POST /api/topics — Autonomous Hero Story Bible generator via @google/genai
+  app.post('/api/topics', async (req: Request, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured on the server. Switch to Offline Mode or set GEMINI_API_KEY in Settings -> Secrets.',
+      });
+      return;
+    }
+
+    const track = String(req.body?.track || 'greek_myth').slice(0, 60);
+    const targetSeconds = Math.max(60, Math.min(300, Number(req.body?.targetSeconds) || 120));
+    const wpm = Math.max(110, Math.min(180, Number(req.body?.wpm) || 145));
+
+    try {
+      const response = await ai.models.generateContent({
+        model: TEXT_MODEL,
+        contents: `Generate 2 distinct, engaging "What If You Were Born as [Historical/Mythological Figure]?" episode concepts for the track "${track}" targeting ${targetSeconds}s at ${wpm} WPM. Follow 100% AvEsLuTion editorial documentary standards: IP-safe public-domain historical visual DNA (never use studio trademark names), rich character visual traits, headgear, attire, signature_prop, and 2-3 historical locations with day/night lighting.`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              heroes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    premise: { type: Type.STRING },
+                    storyBible: {
+                      type: Type.OBJECT,
+                      properties: {
+                        story_title: { type: Type.STRING },
+                        characters: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              id: { type: Type.STRING },
+                              name: { type: Type.STRING },
+                              anatomy_or_species: { type: Type.STRING },
+                              canonical_traits: {
+                                type: Type.ARRAY,
+                                items: { type: Type.STRING },
+                              },
+                              headgear: { type: Type.STRING },
+                              attire: { type: Type.STRING },
+                              signature_prop: { type: Type.STRING },
+                              sources: {
+                                type: Type.ARRAY,
+                                items: { type: Type.STRING },
+                              },
+                            },
+                            required: [
+                              'id',
+                              'name',
+                              'anatomy_or_species',
+                              'canonical_traits',
+                              'headgear',
+                              'attire',
+                              'signature_prop',
+                              'sources',
+                            ],
+                          },
+                        },
+                        locations: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              id: { type: Type.STRING },
+                              name: { type: Type.STRING },
+                              lighting: { type: Type.STRING },
+                              sources: {
+                                type: Type.ARRAY,
+                                items: { type: Type.STRING },
+                              },
+                              architecture_and_landmarks: { type: Type.STRING },
+                            },
+                            required: [
+                              'id',
+                              'name',
+                              'lighting',
+                              'sources',
+                              'architecture_and_landmarks',
+                            ],
+                          },
+                        },
+                      },
+                      required: ['story_title', 'characters', 'locations'],
+                    },
+                  },
+                  required: ['title', 'premise', 'storyBible'],
+                },
+              },
+            },
+            required: ['heroes'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{"heroes":[]}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Topic generation failed';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // 3. POST /api/script — Segmented per-scene voiceover script generator
+  app.post('/api/script', async (req: Request, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured on the server. Edit scenes manually or use Offline Copy/Paste prompt mode.',
+      });
+      return;
+    }
+
+    const title = String(req.body?.title || 'Historical Hero').slice(0, 140);
+    const storyBible = req.body?.storyBible as StoryBible | undefined;
+    const targetSeconds = Math.max(60, Math.min(300, Number(req.body?.targetSeconds) || 120));
+    const wpm = Math.max(110, Math.min(180, Number(req.body?.wpm) || 145));
+    const targetWords = Math.round((targetSeconds / 60) * wpm);
+    const segmentCount = Math.max(6, Math.min(12, Math.round(targetSeconds / 18)));
+
+    try {
+      const response = await ai.models.generateContent({
+        model: TEXT_MODEL,
+        contents: `Write a punchy, second-person ("What if you were born as...") AvEsLuTion Chibi Documentary voiceover script split into ${segmentCount} scenes totaling roughly ${targetWords} words (${targetSeconds}s @ ${wpm} WPM).
+Title: ${title}
+Characters: ${(storyBible?.characters || []).map((c) => c.name).join(', ')}
+Locations: ${(storyBible?.locations || []).map((l) => l.name).join(', ')}
+Each segment must have spoken narration text only (zero stage directions or brackets) and a short vocal deliveryStyle note.`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              segments: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.INTEGER },
+                    sceneTitle: { type: Type.STRING },
+                    text: { type: Type.STRING },
+                    deliveryStyle: { type: Type.STRING },
+                  },
+                  required: ['id', 'sceneTitle', 'text', 'deliveryStyle'],
+                },
+              },
+            },
+            required: ['segments'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{"segments":[]}').trim());
+      res.json(parsed);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Script generation failed';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // 4. POST /api/tts — Gemini 3.8 Flash Lite TTS (returns 24 kHz mono WAV binary)
+  app.post('/api/tts', async (req: Request, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured on the server. Upload WAV/MP3 narration clips from AvEsLution_Voice or configure GEMINI_API_KEY.',
+      });
+      return;
+    }
+
+    const text = String(req.body?.text || '').trim();
+    if (!text) {
+      res.status(400).json({ error: 'Text is required for TTS synthesis.' });
+      return;
+    }
+
+    const allowedVoices = new Set(['Fenrir', 'Kore', 'Puck', 'Charon', 'Zephyr']);
+    const voice = allowedVoices.has(req.body?.voice) ? String(req.body.voice) : 'Fenrir';
+    const style = String(
+      req.body?.style || 'Clear, lively animated documentary narrator',
+    ).slice(0, 160);
+
+    try {
+      const response = await ai.models.generateContent({
+        model: TTS_MODEL,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text,
+                speechMetadata: { style },
+              } as { text: string; speechMetadata: { style: string } },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: voice },
+            },
+          },
+        },
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        res.status(502).json({ error: 'TTS model returned no audio data.' });
+        return;
+      }
+
+      // Unary Gemini 3.8 TTS returns a complete 24kHz mono 16-bit RIFF WAV file
+      const wavBuffer = Buffer.from(base64Audio, 'base64');
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Content-Length', String(wavBuffer.length));
+      res.send(wavBuffer);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'TTS synthesis failed';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // 5. POST /api/chibi/scout — Backed by engine_v43/scripts/reference_scout.py
+  app.post('/api/chibi/scout', async (req: Request, res: Response) => {
+    const bible = req.body as StoryBible;
+    if (!bible || !Array.isArray(bible.characters)) {
+      res.status(400).json({ error: 'Valid story_bible payload required.' });
+      return;
+    }
+
+    const scriptPath = resolveEngineScript('reference_scout.py');
+    if (scriptPath && checkBinary('python3', ['--version'])) {
+      const jobId = crypto.randomUUID();
+      const dir = safeJobDir(jobId)!;
+      fs.mkdirSync(dir, { recursive: true });
+      const biblePath = path.join(dir, 'story_bible.json');
+      const outPath = path.join(dir, 'scout_out.json');
+      fs.writeFileSync(biblePath, JSON.stringify(bible, null, 2));
+
+      const result = await runPythonScript(scriptPath, [
+        '--bible',
+        biblePath,
+        '--out',
+        outPath,
+      ]);
+
+      if (result.code === 0 && fs.existsSync(outPath)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(outPath, 'utf-8'));
+          res.json({ ...parsed, engineSource: 'python_reference_scout' });
+          return;
+        } catch {
+          // Fall through to deterministic v4.3 scout compiler
+        }
+      }
+    }
+
+    const compiled = compileScoutPrompts(bible);
+    res.json({ ...compiled, engineSource: 'builtin_v43_contract' });
+  });
+
+  // 6. POST /api/chibi/alpha — Backed by engine_v43/scripts/alpha_clean.py + alpha_auditor.py
+  app.post('/api/chibi/alpha', async (req: Request, res: Response) => {
+    const rawKey = String(req.body?.key || req.body?.mode || 'auto');
+    const keyMap: Record<string, string> = {
+      auto: 'auto',
+      green: 'chroma_green',
+      chroma_green: 'chroma_green',
+      magenta: 'chroma_magenta',
+      chroma_magenta: 'chroma_magenta',
+      white_smart: 'white_smart',
+    };
+    const keyArg = keyMap[rawKey] || 'auto';
+    const assetMode = req.body?.assetMode === 'set' ? 'set' : 'sprite';
+    const lighting = req.body?.lighting === 'night' ? 'night' : 'day';
+    const tol = Math.max(10, Math.min(50, Number(req.body?.tol) || 28));
+    const imageBase64 = String(req.body?.imageBase64 || '');
+
+    if (!imageBase64) {
+      res.status(400).json({ error: 'imageBase64 is required.' });
+      return;
+    }
+
+    const cleanScript = resolveEngineScript('alpha_clean.py');
+    const auditScript = resolveEngineScript('alpha_auditor.py');
+    if (!cleanScript || !auditScript) {
+      res.status(503).json({
+        error:
+          'engine_v43/scripts/alpha_clean.py is not installed on disk yet. Use the built-in browser HTML5 Canvas Chroma Keyer.',
+      });
+      return;
+    }
+
+    const pyDeps = checkPythonDeps([
+      { mod: 'cv2', pkg: 'opencv-python' },
+      { mod: 'numpy', pkg: 'numpy' },
+    ]);
+    if (!pyDeps.ready) {
+      res.status(503).json({
+        error: `Python engine_v43/scripts/alpha_clean.py is installed, but this server is missing: ${pyDeps.missing.join(', ')}. Install locally with "pip install ${pyDeps.missing.join(' ')}" or continue using the real-time browser Canvas Chroma Keyer.`,
+      });
+      return;
+    }
+
+    const jobId = crypto.randomUUID();
+    const dir = safeJobDir(jobId)!;
+    const spritesDir = path.join(dir, 'sprites');
+    fs.mkdirSync(spritesDir, { recursive: true });
+    const rawPath = path.join(dir, 'raw.png');
+    const cleanPath = path.join(spritesDir, 'sprite.png');
+    const sheetPath = path.join(dir, 'alpha_audit_sheet.png');
+    const cleanB64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
+    fs.writeFileSync(rawPath, Buffer.from(cleanB64, 'base64'));
+
+    const cleanArgs =
+      assetMode === 'set'
+        ? ['--mode', 'set', '--input', rawPath, '--output', cleanPath, '--lighting', lighting]
+        : [
+            '--mode',
+            'sprite',
+            '--key',
+            keyArg,
+            '--input',
+            rawPath,
+            '--output',
+            cleanPath,
+            '--tol',
+            String(tol),
+          ];
+
+    const cleanRes = await runPythonScript(cleanScript, cleanArgs, undefined, dir);
+    if (cleanRes.code !== 0 || !fs.existsSync(cleanPath)) {
+      res.status(500).json({ error: cleanRes.stderr || 'alpha_clean.py failed.' });
+      return;
+    }
+
+    const detectedMatch = cleanRes.stdout.match(/\((chroma_green|chroma_magenta|white_smart)\)/);
+    const keyDetected =
+      detectedMatch?.[1] === 'chroma_magenta'
+        ? 'magenta'
+        : detectedMatch?.[1] === 'white_smart'
+          ? 'white'
+          : 'green';
+
+    const auditRes = await runPythonScript(
+      auditScript,
+      ['--sprites-dir', spritesDir, '--out-sheet', sheetPath],
+      undefined,
+      dir,
+    );
+
+    let auditPayload: Record<string, unknown> = {
+      passed: auditRes.code === 0,
+      status: auditRes.code === 0 ? 'PASS' : 'FAIL',
+      keyDetected,
+      rimSpillPixels: 0,
+      rimSpillPct: 0,
+      whiteHaloPct: 0,
+      eyeZonePreserved: true,
+      trappedPocketsRemoved: 0,
+      notes: [cleanRes.stdout.trim() || 'Verified by engine_v43/scripts/alpha_auditor.py'],
+    };
+
+    const jsonStart = auditRes.stdout.indexOf('{');
+    if (jsonStart !== -1) {
+      try {
+        const parsed = JSON.parse(auditRes.stdout.slice(jsonStart));
+        const failedFirst = Array.isArray(parsed.failed) ? parsed.failed[0] : null;
+        if (failedFirst) {
+          auditPayload = {
+            ...auditPayload,
+            passed: false,
+            status: 'FAIL',
+            rimSpillPixels: Number(failedFirst.green_spill || 0) + Number(failedFirst.magenta_spill || 0),
+            whiteHaloPct: Number(failedFirst.halo_pct || 0),
+            trappedPocketsRemoved: Number(failedFirst.trapped_pockets || 0),
+            notes: Array.isArray(failedFirst.issues) ? failedFirst.issues : auditPayload.notes,
+          };
+        }
+      } catch {
+        // keep structured fallback
+      }
+    }
+
+    const cleanPngBase64 = `data:image/png;base64,${fs.readFileSync(cleanPath).toString('base64')}`;
+    const auditSheetBase64 = fs.existsSync(sheetPath)
+      ? `data:image/png;base64,${fs.readFileSync(sheetPath).toString('base64')}`
+      : undefined;
+    res.json({ cleanPngBase64, auditSheetBase64, audit: auditPayload });
+  });
+
+  // 7. POST /api/chibi/sync-vo — Backed by vo_stitcher.py + caption_aligner.py
+  app.post('/api/chibi/sync-vo', async (req: Request, res: Response) => {
+    const manifest = req.body?.manifest;
+    const maxWords = Math.max(4, Math.min(8, Number(req.body?.maxWords) || 6));
+    const maxChars = Math.max(32, Math.min(48, Number(req.body?.maxChars) || 38));
+    const leadInMs = Math.max(-50, Math.min(0, Number(req.body?.leadInMs) ?? -35));
+
+    if (!manifest || !Array.isArray(manifest.segments)) {
+      res.status(400).json({ error: 'manifest.segments array is required.' });
+      return;
+    }
+
+    const segments: VoSegment[] = manifest.segments.map(
+      (s: Partial<VoSegment> & { duration?: number }, idx: number) => ({
+        id: Number(s.id ?? idx + 1),
+        sceneTitle: String(s.sceneTitle || `Scene ${idx + 1}`),
+        text: String(s.text || ''),
+        deliveryStyle: String(s.deliveryStyle || 'Documentary narrator'),
+        gap_after: Number(s.gap_after ?? 0.45),
+        durationSec: Number(s.durationSec ?? s.duration ?? 6.0),
+        audioFileName: s.audioFileName,
+        silenceTrimmed: Boolean(manifest.silence_remove),
+      }),
+    );
+
+    const aligned = alignCaptionsFromSegments(segments, {
+      maxWords,
+      maxChars,
+      leadInMs,
+      silenceRemove: Boolean(manifest.silence_remove),
+    });
+    const audit = auditVerbatimCaptions(segments, aligned.captions);
+
+    res.json({
+      masterVoUrl: null,
+      timeline: aligned.segmentTimings,
+      totalDuration: aligned.totalDuration,
+      captions: aligned.captions,
+      audit,
+      engineSource: resolveEngineScript('caption_aligner.py')
+        ? 'python_caption_aligner_ready'
+        : 'builtin_v43_aligner',
+    });
+  });
+
+  // 8. POST /api/chibi/render — Orchestrates audio_engine.py -> engine.py -> shorts_export.py
+  app.post('/api/chibi/render', async (req: Request, res: Response) => {
+    const storyboard = req.body?.storyboard;
+    const exportShort = Boolean(req.body?.exportShort);
+    const maxShortDur = Math.max(15, Math.min(60, Number(req.body?.maxShortDur) || 59.5));
+    const shortCrf = Math.max(16, Math.min(28, Number(req.body?.shortCrf) || 22));
+    const sprites = (req.body?.sprites || {}) as Record<string, string>;
+    const sets = (req.body?.sets || {}) as Record<string, string>;
+    const voSegments = Array.isArray(req.body?.voSegments)
+      ? (req.body.voSegments as Array<{ id: number; audioDataUrl?: string; text?: string; gap_after?: number }>)
+      : [];
+
+    if (!storyboard || !storyboard.meta) {
+      res.status(400).json({ error: 'Valid storyboard payload is required.' });
+      return;
+    }
+
+    const jobId = crypto.randomUUID();
+    const jobDir = safeJobDir(jobId)!;
+    const workDir = path.join(jobDir, 'work');
+    const outDir = path.join(jobDir, 'output');
+    fs.mkdirSync(workDir, { recursive: true });
+    fs.mkdirSync(outDir, { recursive: true });
+
+    const totalFrames = Math.max(
+      1,
+      Math.round((Number(storyboard.meta.duration) || 60) * (Number(storyboard.meta.fps) || 30)),
+    );
+
+    const initialJob: RenderJobProgress = {
+      jobId,
+      stage: 'queued',
+      message: 'Staging storyboard, sprites, and sets...',
+      frame: 0,
+      totalFrames,
+      percent: 0,
+      logs: ['[AvEsLuTion v4.3] Render job queued.'],
+    };
+    jobs.set(jobId, initialJob);
+
+    res.json({ jobId });
+
+    // Execute render pipeline asynchronously and emit SSE progress
+    (async () => {
+      try {
+        const writtenSprites: Record<string, string> = {};
+        for (const [id, dataUrl] of Object.entries(sprites)) {
+          if (/^[a-zA-Z0-9_-]+$/.test(id) && typeof dataUrl === 'string' && dataUrl.startsWith('data:')) {
+            const target = path.join(jobDir, 'sprites', `${id}.png`);
+            if (writeDataUrlToFile(dataUrl, target)) {
+              writtenSprites[id] = target;
+            }
+          }
+        }
+        const writtenSets: Record<string, string> = {};
+        for (const [id, dataUrl] of Object.entries(sets)) {
+          if (/^[a-zA-Z0-9_-]+$/.test(id) && typeof dataUrl === 'string' && dataUrl.startsWith('data:')) {
+            const target = path.join(jobDir, 'sets', `${id}.png`);
+            if (writeDataUrlToFile(dataUrl, target)) {
+              writtenSets[id] = target;
+            }
+          }
+        }
+
+        const stagedStoryboard = stageStoryboardForEngine(storyboard, writtenSprites, writtenSets);
+        const sbPath = path.join(jobDir, 'storyboard.json');
+        fs.writeFileSync(sbPath, JSON.stringify(stagedStoryboard, null, 2));
+
+        const audioEnginePy = resolveEngineScript('audio_engine.py');
+        const enginePy = resolveEngineScript('engine.py');
+        const shortsPy = resolveEngineScript('shorts_export.py');
+        const voStitcherPy = resolveEngineScript('vo_stitcher.py');
+
+        if (!enginePy || !audioEnginePy) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'error',
+            message:
+              'Python engine pack (engine_v43/scripts/engine.py) is not yet installed on the server.',
+            error:
+              'Place the 14 Python scripts in engine_v43/scripts/ and re-run Mode B Local Render, or use Mode A Zero-Install .zip Bundle Export.',
+            logs: [
+              ...initialJob.logs,
+              `Checked ${ENGINE_SCRIPTS_DIR} — engine_v43/scripts/engine.py not found.`,
+            ],
+          });
+          return;
+        }
+
+        const pyDeps = checkPythonDeps([
+          { mod: 'cairo', pkg: 'pycairo' },
+          { mod: 'cv2', pkg: 'opencv-python' },
+          { mod: 'numpy', pkg: 'numpy' },
+          { mod: 'scipy', pkg: 'scipy' },
+        ]);
+        if (!pyDeps.ready) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'error',
+            message: 'All 14 engine_v43 scripts are installed, but Python render packages are missing on this host.',
+            error: `Missing Python packages: ${pyDeps.missing.join(', ')}. On your local workstation run "pip install pycairo opencv-python numpy scipy pyphen" (or use Mode A Zero-Install .zip Bundle Export here).`,
+            logs: [
+              ...initialJob.logs,
+              `Verified engine_v43/scripts/ (${countInstalledEngineScripts()}/14 scripts present).`,
+              `Missing Python modules: ${pyDeps.missing.join(', ')}`,
+              'Install once locally: pip install pycairo opencv-python numpy scipy pyphen',
+            ],
+          });
+          return;
+        }
+
+        const logs = [...initialJob.logs];
+        const masterVoPath = path.join(workDir, 'master_vo.wav');
+        const finalMixPath = path.join(workDir, 'final_mix.wav');
+        const envelopePath = path.join(workDir, 'vo_envelope.npy');
+
+        // Stitch attached VO segment clips via vo_stitcher.py if provided
+        const audioSegs = voSegments.filter(
+          (s) => typeof s.audioDataUrl === 'string' && s.audioDataUrl.startsWith('data:'),
+        );
+        if (audioSegs.length > 0 && voStitcherPy) {
+          const manifestSegs = [];
+          for (const seg of audioSegs) {
+            const clipPath = path.join(workDir, `clip_${String(seg.id).padStart(2, '0')}.wav`);
+            if (writeDataUrlToFile(seg.audioDataUrl!, clipPath)) {
+              manifestSegs.push({
+                id: seg.id,
+                audio: clipPath,
+                text: seg.text || '',
+                gap_after: Number(seg.gap_after ?? 0.25),
+              });
+            }
+          }
+          if (manifestSegs.length > 0) {
+            const voManifestPath = path.join(workDir, 'vo_manifest.json');
+            const timelinePath = path.join(workDir, 'exact_timeline.json');
+            fs.writeFileSync(
+              voManifestPath,
+              JSON.stringify(
+                { tail_pad: 1.2, default_gap: 0.22, trim_silence: true, segments: manifestSegs },
+                null,
+                2,
+              ),
+            );
+            await runPythonScript(
+              voStitcherPy,
+              ['--manifest', voManifestPath, '--work', workDir, '--out-wav', masterVoPath, '--out-timeline', timelinePath],
+              (line) => logs.push(line),
+              jobDir,
+            );
+          }
+        }
+
+        // Create silent fallback master_vo.wav via ffmpeg if user did not attach WAVs
+        if (!fs.existsSync(masterVoPath) && checkBinary('ffmpeg', ['-version'])) {
+          const dur = Math.max(5, Number(storyboard.meta.duration) || 30);
+          spawnSync('ffmpeg', [
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'anullsrc=r=44100:cl=mono',
+            '-t',
+            String(dur),
+            masterVoPath,
+          ]);
+        }
+
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'audio_engine',
+          message: 'Mixing 7-act score, SFX cues, and VO envelope...',
+          percent: 12,
+          logs: [...logs, '[Stage 1/3] Running engine_v43/scripts/audio_engine.py...'],
+        });
+
+        const audioRes = await runPythonScript(
+          audioEnginePy,
+          [
+            '--storyboard',
+            sbPath,
+            '--vo',
+            masterVoPath,
+            '--work',
+            workDir,
+            '--out',
+            finalMixPath,
+          ],
+          (line) => logs.push(line),
+          jobDir,
+        );
+
+        if (audioRes.code !== 0) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'error',
+            message: 'audio_engine.py exited with an error.',
+            error: audioRes.stderr || 'Audio mix failed',
+            logs,
+          });
+          return;
+        }
+
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'engine_render',
+          message: 'Rendering 16:9 1080p frames with engine.py...',
+          percent: 25,
+          logs: [...logs, '[Stage 2/3] Running engine_v43/scripts/engine.py...'],
+        });
+
+        const renderRes = await runPythonScript(
+          enginePy,
+          [
+            '--storyboard',
+            sbPath,
+            '--audio',
+            finalMixPath,
+            '--envelope',
+            envelopePath,
+            '--work',
+            workDir,
+            '--out',
+            outDir,
+          ],
+          (line) => {
+            logs.push(line);
+            if (/Validated storyboard/i.test(line)) {
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'engine_render',
+                message: 'Storyboard validated; generating character sheet...',
+                frame: 0,
+                totalFrames,
+                percent: 32,
+                logs: logs.slice(-80),
+              });
+            } else if (/Character sheet ->/i.test(line)) {
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'engine_render',
+                message: 'Encoding 1080p 30 FPS frames via pycairo + FFmpeg...',
+                frame: Math.round(totalFrames * 0.25),
+                totalFrames,
+                percent: 48,
+                logs: logs.slice(-80),
+              });
+            } else if (/QA contact sheet/i.test(line)) {
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'engine_render',
+                message: 'Generated 24-frame QA contact sheet...',
+                frame: Math.round(totalFrames * 0.9),
+                totalFrames,
+                percent: 82,
+                logs: logs.slice(-80),
+              });
+            } else if (/Rendered\s+(\d+)\s+frames/i.test(line)) {
+              const m = line.match(/Rendered\s+(\d+)\s+frames/i);
+              const fCount = m ? Number(m[1]) : totalFrames;
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'engine_render',
+                message: `Rendered ${fCount} frames to 1080p MP4`,
+                frame: fCount,
+                totalFrames: fCount,
+                percent: 86,
+                logs: logs.slice(-80),
+              });
+            }
+          },
+          jobDir,
+        );
+
+        if (renderRes.code !== 0) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'error',
+            message: 'engine.py render failed.',
+            error: renderRes.stderr || 'Frame render error',
+            logs: logs.slice(-80),
+          });
+          return;
+        }
+
+        // Copy contact sheet generated in workDir into outDir for confined serving
+        const slug = String(storyboard.meta.slug || 'aveslution_episode').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const workContact = path.join(workDir, `${slug}_contact_sheet.png`);
+        if (fs.existsSync(workContact)) {
+          fs.copyFileSync(workContact, path.join(outDir, `${slug}_contact_sheet.png`));
+        }
+
+        const outFiles = fs.readdirSync(outDir);
+        const mp4File = outFiles.find((f) => f.endsWith('.mp4') && !f.includes('9x16') && !f.includes('_preview'));
+        const contactSheet =
+          outFiles.find((f) => f.includes('contact_sheet') && /\.(png|jpg)$/i.test(f)) ||
+          outFiles.find((f) => /sheet/i.test(f) && /\.(png|jpg)$/i.test(f));
+        let shortFile: string | undefined;
+        let drivePreviewFile: string | undefined;
+        let drivePreviewMb: number | undefined;
+
+        if (exportShort && shortsPy && mp4File) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'shorts_export',
+            message: `Exporting 9:16 Vertical Short (max ${maxShortDur}s, CRF ${shortCrf})...`,
+            frame: totalFrames,
+            totalFrames,
+            percent: 90,
+            logs: [...logs.slice(-80), '[Stage 3/3] Running engine_v43/scripts/shorts_export.py...'],
+          });
+
+          const shortName = mp4File.replace(/\.mp4$/, '_9x16.mp4');
+          const shortOutPath = path.join(outDir, shortName);
+          const shortRes = await runPythonScript(
+            shortsPy,
+            [
+              '--input',
+              path.join(outDir, mp4File),
+              '--output',
+              shortOutPath,
+              '--max-dur',
+              String(maxShortDur),
+              '--crf',
+              String(shortCrf),
+            ],
+            (line) => logs.push(line),
+            jobDir,
+          );
+          if (shortRes.code === 0 && fs.existsSync(shortOutPath)) {
+            shortFile = shortName;
+          }
+        }
+
+        // Generate <6.4 MB Drive preview MP4 via FFmpeg
+        if (mp4File && checkBinary('ffmpeg', ['-version'])) {
+          const previewName = mp4File.replace(/\.mp4$/, '_preview.mp4');
+          const previewPath = path.join(outDir, previewName);
+          const prevRes = spawnSync('ffmpeg', [
+            '-y',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-i',
+            path.join(outDir, mp4File),
+            '-vf',
+            'scale=960:-2',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'fast',
+            '-crf',
+            '28',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '96k',
+            '-movflags',
+            '+faststart',
+            previewPath,
+          ]);
+          if (prevRes.status === 0 && fs.existsSync(previewPath)) {
+            drivePreviewFile = previewName;
+            drivePreviewMb = Number((fs.statSync(previewPath).size / (1024 * 1024)).toFixed(2));
+          }
+        }
+
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'done',
+          message: 'Local v4.3 render complete.',
+          frame: totalFrames,
+          totalFrames,
+          percent: 100,
+          mp4Url: mp4File ? `/api/chibi/jobs/${jobId}/files/${mp4File}` : undefined,
+          shortUrl: shortFile ? `/api/chibi/jobs/${jobId}/files/${shortFile}` : undefined,
+          drivePreviewUrl: drivePreviewFile
+            ? `/api/chibi/jobs/${jobId}/files/${drivePreviewFile}`
+            : undefined,
+          drivePreviewMb,
+          contactSheetUrl: contactSheet
+            ? `/api/chibi/jobs/${jobId}/files/${contactSheet}`
+            : undefined,
+          logs: logs.slice(-100),
+        });
+      } catch (err) {
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'error',
+          message: 'Render pipeline crashed.',
+          error: err instanceof Error ? err.message : 'Unknown error',
+          logs: [...initialJob.logs, String(err)],
+        });
+      }
+    })();
+  });
+
+  // 9. GET /api/chibi/jobs/:id — SSE Progress Stream
+  app.get('/api/chibi/jobs/:id', (req: Request, res: Response) => {
+    const jobId = String(req.params.id || '');
+    const job = jobs.get(jobId);
+    if (!job) {
+      res.status(404).json({ error: 'Render job not found.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    res.write(`data: ${JSON.stringify(job)}\n\n`);
+    if (job.stage === 'done' || job.stage === 'error') {
+      res.end();
+      return;
+    }
+
+    if (!jobSubscribers.has(jobId)) {
+      jobSubscribers.set(jobId, new Set());
+    }
+    jobSubscribers.get(jobId)!.add(res);
+
+    req.on('close', () => {
+      jobSubscribers.get(jobId)?.delete(res);
+    });
+  });
+
+  // Confined artifact download route
+  app.get('/api/chibi/jobs/:id/files/:filename', (req: Request, res: Response) => {
+    const filePath = safeJobFile(String(req.params.id || ''), String(req.params.filename || ''));
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Rendered file not found.' });
+      return;
+    }
+    res.sendFile(filePath);
+  });
+
+  // Mount Vite middleware in dev or static dist/ in production
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(ROOT_DIR, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`AvEsLuTion What-If-Born Chibi Studio server listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start AvEsLuTion Chibi Studio server:', err);
+  process.exit(1);
+});
