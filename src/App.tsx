@@ -160,9 +160,7 @@ function loadInitialProjects(): ChibiProject[] {
 
 export default function App() {
   const [projects, setProjects] = useState<ChibiProject[]>(() => loadInitialProjects());
-  const [activeProjectId, setActiveProjectId] = useState<string>(
-    () => loadInitialProjects()[0].id,
-  );
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => projects[0]?.id ?? '');
   const [activeStep, setActiveStep] = useState<number>(() => {
     const params = new URLSearchParams(window.location.search);
     const s = Number(params.get('step'));
@@ -277,7 +275,7 @@ export default function App() {
 
   const handleUpdateStoryBible = (bible: StoryBible) => {
     updateActiveProject((p) => {
-      const nextSprites = { ...p.sprites };
+      const nextSprites: Record<string, SpriteAsset> = {};
       const spritePaths: Record<string, string> = {};
       const sheet: Array<{ id: string; label: string }> = [];
 
@@ -285,7 +283,8 @@ export default function App() {
         spritePaths[c.id] = `sprites/${c.id}.png`;
         sheet.push({ id: c.id, label: c.name.toUpperCase() });
         const chroma = analyzeSmartChroma(c);
-        if (!nextSprites[c.id]) {
+        const existingSprite = p.sprites[c.id];
+        if (!existingSprite) {
           nextSprites[c.id] = {
             id: c.id,
             label: c.name.toUpperCase(),
@@ -309,14 +308,20 @@ export default function App() {
             },
             source: 'procedural',
           };
+        } else {
+          nextSprites[c.id] = {
+            ...existingSprite,
+            label: c.name.toUpperCase(),
+          };
         }
       }
 
-      const nextSets = { ...p.sets };
+      const nextSets: ChibiProject['sets'] = {};
       const customSets: Record<string, string> = {};
       for (const loc of bible.locations) {
         customSets[loc.id] = `sets/${loc.id}.png`;
-        if (!nextSets[loc.id]) {
+        const existingSet = p.sets[loc.id];
+        if (!existingSet) {
           nextSets[loc.id] = {
             id: loc.id,
             name: loc.name,
@@ -326,7 +331,7 @@ export default function App() {
           };
         } else {
           nextSets[loc.id] = {
-            ...nextSets[loc.id],
+            ...existingSet,
             name: loc.name,
             lighting: loc.lighting,
           };
@@ -356,17 +361,23 @@ export default function App() {
     if (preset.title === 'What If You Were Born as Hercules?') {
       const fresh = createHerculesSampleProject();
       fresh.id = activeProject.id;
+      fresh.format = { ...activeProject.format };
       updateActiveProject(() => fresh);
       setCurrentTime(0.45);
       setSelectedShotIndex(0);
+      setSelectedActorIndex(0);
+      setSelectedOverlayIndex(null);
       showToast('Loaded Hercules (Heracles) full v4.3 sample episode.');
       return;
     }
     const created = createBlankProjectFromPreset(track, preset);
     created.id = activeProject.id;
+    created.format = { ...activeProject.format };
     updateActiveProject(() => created);
     setCurrentTime(0.2);
     setSelectedShotIndex(0);
+    setSelectedActorIndex(0);
+    setSelectedOverlayIndex(null);
     showToast(`Loaded preset: ${preset.title}`);
   };
 
@@ -384,6 +395,8 @@ export default function App() {
     setHasExplicitHeroSelection(false);
     setCurrentTime(0.2);
     setSelectedShotIndex(0);
+    setSelectedActorIndex(0);
+    setSelectedOverlayIndex(null);
     showToast(`Created project: ${created.name}`);
   };
 
@@ -402,6 +415,7 @@ export default function App() {
       storyBible: hero.storyBible,
     });
     created.id = activeProject.id;
+    created.format = { ...activeProject.format };
 
     // Apply full All-in-One Episode Pack fields (VO Script, Music Mood/Acts, Storyboard Shots)
     if (hero.segments && hero.segments.length > 0) {
@@ -1146,13 +1160,17 @@ export default function App() {
       // Ignore storage quota warning if user uploaded very large audio files
     }
 
+    const safeSlug = (activeProject.storyboard.meta.slug || 'chibi_episode').replace(
+      /[^a-zA-Z0-9_-]/g,
+      '_',
+    );
     const blob = new Blob([JSON.stringify({ ...activeProject, updatedAt: stampedAt }, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activeProject.storyboard.meta.slug}_project.json`;
+    a.download = `${safeSlug}_project.json`;
     a.click();
     URL.revokeObjectURL(url);
     setJustSaved(true);
@@ -1178,6 +1196,9 @@ export default function App() {
         setActiveProjectId(hydrated.id);
         setCurrentTime(0.2);
         setSelectedShotIndex(0);
+        setSelectedActorIndex(0);
+        setSelectedOverlayIndex(null);
+        setVoWaveform([]);
         showToast(`Loaded project: ${hydrated.name}`);
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Failed to load JSON file.');

@@ -107,7 +107,7 @@ const readmeContent = `AvEsLuTion What-If-Born Chibi Studio (v4.3) — Windows O
 
 1. PREREQUISITES
    - Node.js v18 or newer (required to run the local Studio server).
-   - Optional (only needed for local v4.3 Python MP4 video rendering in Step 5):
+   - Optional (only needed for local v4.3 Python MP4 video rendering in Step 9: Export):
      * Python 3 with packages: pip install pycairo opencv-python numpy scipy pyphen
      * FFmpeg on your system PATH
 
@@ -117,8 +117,8 @@ const readmeContent = `AvEsLuTion What-If-Born Chibi Studio (v4.3) — Windows O
    - All runtime Node dependencies are pre-bundled in node_modules/ — no internet required.
 
 3. GEMINI BRIDGE VS. DIRECT API MODE (OPTIONAL)
-   - The Studio works out of the box offline in "Gemini Bridge" mode.
-   - To enable "Direct API" mode, copy .env.example to .env and set GEMINI_API_KEY.
+   - The Studio works out of the box offline in "Gemini Bridge" mode (toggleable in the top bar).
+   - To enable "API" mode, copy .env.example to .env and set GEMINI_API_KEY.
 `;
 
 fs.writeFileSync(path.join(RELEASE_DIR, 'README_OFFLINE.txt'), readmeContent, 'utf-8');

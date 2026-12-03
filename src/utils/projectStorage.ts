@@ -38,8 +38,15 @@ export async function loadProjectsFromIdb(): Promise<ChibiProject[] | null> {
         const val = req.result;
         resolve(Array.isArray(val) && val.length > 0 ? (val as ChibiProject[]) : null);
       };
-      req.onerror = () => reject(req.error);
+      req.onerror = () => {
+        db.close();
+        reject(req.error);
+      };
       tx.oncomplete = () => db.close();
+      tx.onabort = () => {
+        db.close();
+        reject(tx.error || new Error('IndexedDB read aborted'));
+      };
     });
   } catch {
     return null;
@@ -65,6 +72,10 @@ export async function saveProjectsToIdb(projects: ChibiProject[]): Promise<void>
       tx.onerror = () => {
         db.close();
         reject(tx.error);
+      };
+      tx.onabort = () => {
+        db.close();
+        reject(tx.error || new Error('IndexedDB write aborted'));
       };
     });
   } catch {

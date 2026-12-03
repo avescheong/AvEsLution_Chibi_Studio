@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Copy, Download, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import type { ChibiProject, HeroTrack } from '../types/studio';
 import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
@@ -35,6 +35,19 @@ export function ProjectsDrawer({
   onLoadJsonFile,
 }: ProjectsDrawerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        playUiClick('soft');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (

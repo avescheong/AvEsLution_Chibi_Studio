@@ -152,8 +152,8 @@ export function Step5StagePlanner({
       isBatchModeActive
         ? `Copied AI Stage Plan Batch ${safeStageBatch + 1}/${stageBatchCount} (Shots ${
             batchStartIdx + 1
-          }–${batchStartIdx + batchShotCount}) & opened Gemini! Paste Gemini’s JSON reply into Step B below.`
-        : 'Copied AI Stage Placement Prompt (aligned 1-to-1 with Step 4 Scene Plan) & opened Gemini! Paste Gemini’s JSON reply into Step B below.',
+          }–${batchStartIdx + batchShotCount}) & opened Gemini! Paste Gemini’s JSON reply into 02 below.`
+        : 'Copied AI Stage Placement Prompt (aligned 1-to-1 with Step 4 Scene Plan) & opened Gemini! Paste Gemini’s JSON reply into 02 below.',
     );
     setTimeout(() => replyTextareaRef.current?.focus(), 80);
     setTimeout(() => setCopiedPrompt(false), 2400);

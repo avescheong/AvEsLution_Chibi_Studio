@@ -115,6 +115,10 @@ export function LiveChibiPreview({
   const voAudioRef = useRef<HTMLAudioElement | null>(null);
   const voFileInputRef = useRef<HTMLInputElement | null>(null);
   const lastTimeRef = useRef<number>(currentTime);
+  const currentTimeRef = useRef<number>(currentTime);
+  const onTimeChangeRef = useRef(onTimeChange);
+  currentTimeRef.current = currentTime;
+  onTimeChangeRef.current = onTimeChange;
 
   const dragRef = useRef<
     | {
@@ -166,7 +170,10 @@ export function LiveChibiPreview({
     else if (project.format.aspectRatio === '16:9') setPreviewAspect('16:9');
   }, [project.format.aspectRatio]);
 
-  // Keep <audio> element synced with play/pause, mute, and scrubbing
+  const durationRef = useRef<number>(duration);
+  durationRef.current = duration;
+
+  // Keep <audio> element synced with play/pause, mute, and explicit timeline scrubs
   useEffect(() => {
     const audio = voAudioRef.current;
     if (!audio) return;
@@ -177,14 +184,11 @@ export function LiveChibiPreview({
       return;
     }
 
+    const t = currentTimeRef.current;
     if (isPlaying) {
-      if (
-        Number.isFinite(audio.duration) &&
-        audio.duration > 0 &&
-        currentTime < audio.duration - 0.1
-      ) {
-        if (Math.abs(audio.currentTime - currentTime) > 0.35) {
-          audio.currentTime = currentTime;
+      if (Number.isFinite(audio.duration) && audio.duration > 0 && t < audio.duration - 0.1) {
+        if (Math.abs(audio.currentTime - t) > 0.45) {
+          audio.currentTime = t;
         }
         if (audio.paused) {
           audio.play().catch(() => {});
@@ -197,14 +201,24 @@ export function LiveChibiPreview({
       if (
         Number.isFinite(audio.duration) &&
         audio.duration > 0 &&
-        Math.abs(audio.currentTime - currentTime) > 0.2
+        Math.abs(audio.currentTime - t) > 0.2
       ) {
-        audio.currentTime = Math.min(currentTime, Math.max(0, audio.duration - 0.05));
+        audio.currentTime = Math.min(t, Math.max(0, audio.duration - 0.05));
       }
     }
-  }, [isPlaying, activeVoUrl, voMuted, currentTime]);
+  }, [isPlaying, activeVoUrl, voMuted]);
 
-  // Playback loop (prefers active VO audio clock for zero-drift audio/caption sync)
+  // Sync <audio> seek when user scrubs while paused or jumps significantly during playback
+  useEffect(() => {
+    const audio = voAudioRef.current;
+    if (!audio || !activeVoUrl || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    const driftThreshold = isPlaying ? 0.55 : 0.15;
+    if (Math.abs(audio.currentTime - currentTime) > driftThreshold) {
+      audio.currentTime = Math.min(currentTime, Math.max(0, audio.duration - 0.05));
+    }
+  }, [currentTime, activeVoUrl, isPlaying]);
+
+  // Playback loop (mounts once per play session using refs for zero RAF churn and zero-drift sync)
   useEffect(() => {
     if (!isPlaying) return;
     let last = performance.now();
@@ -218,6 +232,7 @@ export function LiveChibiPreview({
         setAnimTick((t) => t + dt);
 
         const audio = voAudioRef.current;
+        const dur = durationRef.current;
         if (
           activeVoUrl &&
           audio &&
@@ -226,22 +241,26 @@ export function LiveChibiPreview({
           Number.isFinite(audio.currentTime)
         ) {
           const audioT = Number(audio.currentTime.toFixed(3));
-          if (audioT >= duration) {
+          if (audioT >= dur) {
             audio.currentTime = 0;
-            onTimeChange(0);
+            currentTimeRef.current = 0;
+            onTimeChangeRef.current(0);
           } else {
-            onTimeChange(audioT);
+            currentTimeRef.current = audioT;
+            onTimeChangeRef.current(audioT);
           }
         } else {
-          const nextT = currentTime + dt >= duration ? 0 : Number((currentTime + dt).toFixed(3));
-          onTimeChange(nextT);
+          const baseT = currentTimeRef.current;
+          const nextT = baseT + dt >= dur ? 0 : Number((baseT + dt).toFixed(3));
+          currentTimeRef.current = nextT;
+          onTimeChangeRef.current(nextT);
         }
       }
       rafId = requestAnimationFrame(step);
     };
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, currentTime, duration, activeVoUrl, onTimeChange]);
+  }, [isPlaying, activeVoUrl]);
 
   // Trigger SFX cues during playback when crossing cue.t
   useEffect(() => {
@@ -492,7 +511,7 @@ export function LiveChibiPreview({
           <p className="text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5 pl-4">
             Shot {activeShotIndex + 1}/{Math.max(1, project.storyboard.shots.length)} ·{' '}
             {activeShot?.location_tag || activeShot?.bg || 'Stage'} ·{' '}
-            {activeAudioAct?.mood.replace('_', ' ') || project.storyboard.meta.music_mood.replace('_', ' ')}
+            {activeAudioAct?.mood.replace(/_/g, ' ') || project.storyboard.meta.music_mood.replace(/_/g, ' ')}
           </p>
         </div>
 

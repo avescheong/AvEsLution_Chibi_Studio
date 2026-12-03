@@ -323,6 +323,7 @@ export function auditionStudioSfx(type: SfxType, volume = 0.72): void {
 
 let activeMusicTimer: number | null = null;
 let activeMusicGain: GainNode | null = null;
+let activeMusicSessionId = 0;
 
 interface MoodPattern {
   stepMs: number;
@@ -364,6 +365,7 @@ const MOOD_PATTERNS: Record<AudioMood, MoodPattern> = {
 };
 
 export function stopMoodMusicPreview(): void {
+  activeMusicSessionId++;
   if (activeMusicTimer !== null && typeof window !== 'undefined') {
     window.clearInterval(activeMusicTimer);
     activeMusicTimer = null;
@@ -391,8 +393,10 @@ export function setMoodMusicVolume(volume: number): void {
 export function startMoodMusicPreview(mood: AudioMood, volume = 0.65): void {
   stopMoodMusicPreview();
   if (typeof window === 'undefined') return;
+  const sessionId = activeMusicSessionId;
 
   runWithAudioContext((ctx) => {
+    if (sessionId !== activeMusicSessionId) return;
     const pattern = MOOD_PATTERNS[mood];
     const bus = ctx.createGain();
     bus.gain.setValueAtTime(Math.max(0.02, Math.min(1, volume)) * 0.25, ctx.currentTime);
@@ -402,7 +406,7 @@ export function startMoodMusicPreview(mood: AudioMood, volume = 0.65): void {
     let step = 0;
 
     const triggerStep = () => {
-      if (!activeMusicGain) return;
+      if (sessionId !== activeMusicSessionId || !activeMusicGain) return;
       const now = ctx.currentTime;
       const idx = step % pattern.bassNotes.length;
       const bassFreq = pattern.bassNotes[idx];

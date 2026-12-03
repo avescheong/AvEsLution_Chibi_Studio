@@ -92,7 +92,7 @@ export function Step3ScenePlanner({
     setCopiedPrompt(true);
     setErrorMsg(null);
     setStatusMsg(
-      `Copied ~${pacingSec}s Scene Planner Prompt (${targetSceneCount} scenes in ${activeBatches}× 3×3 batches) & opened Gemini! Paste Gemini’s JSON reply in Step B below.`,
+      `Copied ~${pacingSec}s Scene Planner Prompt (${targetSceneCount} scenes in ${activeBatches}× 3×3 batches) & opened Gemini! Paste Gemini’s JSON reply in 02 below.`,
     );
     setTimeout(() => replyTextareaRef.current?.focus(), 80);
     setTimeout(() => setCopiedPrompt(false), 2400);

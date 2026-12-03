@@ -72,26 +72,45 @@ export function VisualTimeline({
     return Math.max(5, storyboard.meta.duration || 0, maxShotEnd);
   }, [storyboard.meta.duration, storyboard.shots]);
 
+  const latestRef = useRef({
+    currentTime,
+    totalDuration,
+    shots: storyboard.shots,
+    onTimeChange,
+    onSelectShotIndex,
+    onResizeShot,
+  });
+  latestRef.current = {
+    currentTime,
+    totalDuration,
+    shots: storyboard.shots,
+    onTimeChange,
+    onSelectShotIndex,
+    onResizeShot,
+  };
+
   const timeFromClientX = (clientX: number): number => {
     const el = trackContainerRef.current;
-    if (!el) return currentTime;
+    const latest = latestRef.current;
+    if (!el) return latest.currentTime;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return currentTime;
+    if (rect.width <= 0) return latest.currentTime;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return Number((ratio * totalDuration).toFixed(2));
+    return Number((ratio * latest.totalDuration).toFixed(2));
   };
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const mode = dragModeRef.current;
       if (!mode) return;
+      const latest = latestRef.current;
       const t = timeFromClientX(e.clientX);
       if (mode.type === 'scrub') {
-        onTimeChange(t);
-        const sIdx = storyboard.shots.findIndex((s) => t >= s.start && t < s.end);
-        if (sIdx !== -1) onSelectShotIndex(sIdx);
+        latest.onTimeChange(t);
+        const sIdx = latest.shots.findIndex((s) => t >= s.start && t < s.end);
+        if (sIdx !== -1) latest.onSelectShotIndex(sIdx);
       } else {
-        onResizeShot(mode.shotIndex, mode.edge, t);
+        latest.onResizeShot(mode.shotIndex, mode.edge, t);
       }
     };
     const onUp = () => {
@@ -103,7 +122,7 @@ export function VisualTimeline({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  });
+  }, []);
 
   const rulerTicks = useMemo(() => {
     const step = totalDuration <= 30 ? 2 : totalDuration <= 90 ? 5 : 10;

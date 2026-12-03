@@ -198,12 +198,23 @@ export function Step3ProductionHub({
   const storyboardFileInputRef = useRef<HTMLInputElement | null>(null);
   const musicFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Cleanly stop synth loop when unmounting or switching tabs
+  // Cleanly stop synth loop when switching away from Music tab or unmounting
   useEffect(() => {
+    if (activeTab !== 'music') {
+      stopMoodMusicPreview();
+      setPlayingMood(null);
+    }
     return () => {
       stopMoodMusicPreview();
     };
-  }, []);
+  }, [activeTab]);
+
+  // Revoke custom music blob URL when replaced or unmounted
+  useEffect(() => {
+    return () => {
+      if (customMusicUrl) URL.revokeObjectURL(customMusicUrl);
+    };
+  }, [customMusicUrl]);
 
   // Full Gemini Voiceover generation prompt (asks Gemini to generate audio & provide download link)
   const voGenerationPrompt = useMemo(() => buildVoiceoverGenerationPrompt(project), [project]);
