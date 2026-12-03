@@ -29,6 +29,7 @@ interface Step3ScenePlannerProps {
   project: ChibiProject;
   onApplyScenePlan: (plan: ParsedScenePlanResult) => void;
   onUploadVoiceoverFile: (file: File) => void;
+  onJumpToStep?: (step: number) => void;
   onNextStep: () => void;
 }
 
@@ -43,6 +44,7 @@ export function Step3ScenePlanner({
   project,
   onApplyScenePlan,
   onUploadVoiceoverFile,
+  onJumpToStep,
   onNextStep,
 }: Step3ScenePlannerProps) {
   const [pacingSec, setPacingSec] = useState<number>(project.storyBible.scene_pacing_sec || 3);
@@ -166,10 +168,10 @@ export function Step3ScenePlanner({
             id="step3-scene-planner-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            3. ~{pacingSec}s Scene &amp; Cast Planner
+            4. ~{pacingSec}s Scene &amp; Cast Planner
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Expand your locked VO Script into rich ~{pacingSec}-second visual scenes (9 to 45 scenes across 1–5 clean 3×3 batches) + expanded cast poses before generating art.
+            Break your locked Step 3 Voiceover timeline into rich ~{pacingSec}-second visual scenes (9 to 45 scenes across 1–5 clean 3×3 batches) + expanded cast poses — which Step 5 (Scenes), Step 6 (Cast), and Step 7 (AI Stage Plan) follow 1-to-1.
           </p>
         </div>
 
@@ -243,27 +245,54 @@ export function Step3ScenePlanner({
           </div>
         </div>
 
-        {/* Option A: Optional Early Voiceover Upload */}
+        {/* Step 3 Voiceover Lock Status */}
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300 min-w-0">
-            <FileAudio className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-            <span className="truncate">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileAudio
+              className={`w-4 h-4 shrink-0 ${
+                project.vo.masterAudioFileName
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-amber-600 dark:text-amber-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span
+              className={`truncate ${
+                project.vo.masterAudioFileName
+                  ? 'font-semibold text-emerald-800 dark:text-emerald-300'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
               {project.vo.masterAudioFileName
-                ? `Voiceover locked (${project.vo.masterAudioFileName} · ${(project.vo.masterDurationSec || estDuration).toFixed(1)}s)`
-                : `VO Script length: ~${estDuration.toFixed(1)}s (${project.vo.segments.length} beats) — optional: load final MP3/WAV early for exact seconds`}
+                ? `Step 3 Voiceover Locked (${project.vo.masterAudioFileName} · ${(project.vo.masterDurationSec || estDuration).toFixed(1)}s · ${project.storyboard.captions.length} synced captions)`
+                : `Using script estimate (~${estDuration.toFixed(1)}s · ${project.vo.segments.length} beats) — lock real audio in 3. Voice & Music first for exact second-by-second sync`}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              playUiClick('soft');
-              voEarlyInputRef.current?.click();
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer shrink-0"
-          >
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            {project.vo.masterAudioFileName ? 'Replace Early VO' : 'Optional: Load VO Audio'}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onJumpToStep && (
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('soft');
+                  onJumpToStep(3);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 font-semibold cursor-pointer"
+              >
+                {project.vo.masterAudioFileName ? '3. Voice' : 'Go to 3. Voice'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick('soft');
+                voEarlyInputRef.current?.click();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              {project.vo.masterAudioFileName ? 'Replace VO' : 'Load VO Here'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -372,7 +401,7 @@ export function Step3ScenePlanner({
               Current Planned Scenes ({project.storyBible.locations.length} scenes · {groupedSceneBatches.length} batch{groupedSceneBatches.length === 1 ? '' : 'es'}) &amp; {project.storyBible.characters.length} Cast Poses
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Each batch of 9 maps cleanly to one 3×3 16:9 Gemini image sheet in Step 4.
+              Each batch of 9 maps cleanly to one 3×3 16:9 Gemini image sheet in Step 5, and every planned shot locks directly into Step 7’s AI Stage Plan.
             </p>
           </div>
 
@@ -384,7 +413,7 @@ export function Step3ScenePlanner({
             }}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
           >
-            Continue to 4. Background Scenes
+            Continue to 5. Background Scenes
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>

@@ -10,11 +10,11 @@ export interface WizardStepMeta {
 export const WIZARD_STEPS: WizardStepMeta[] = [
   { step: 1, shortLabel: 'Hero', fullLabel: '1. Hero' },
   { step: 2, shortLabel: 'Story', fullLabel: '2. Story & Script' },
-  { step: 3, shortLabel: 'Scene Plan', fullLabel: '3. Scene Planner (~3s)' },
-  { step: 4, shortLabel: 'Scenes', fullLabel: '4. Background Scenes' },
-  { step: 5, shortLabel: 'Cast', fullLabel: '5. Cast Characters' },
-  { step: 6, shortLabel: 'Stage Plan', fullLabel: '6. AI Stage Plan' },
-  { step: 7, shortLabel: 'Voice', fullLabel: '7. Voice & Music' },
+  { step: 3, shortLabel: 'Voice', fullLabel: '3. Voice & Music' },
+  { step: 4, shortLabel: 'Scene Plan', fullLabel: '4. Scene Planner (~3s)' },
+  { step: 5, shortLabel: 'Scenes', fullLabel: '5. Background Scenes' },
+  { step: 6, shortLabel: 'Cast', fullLabel: '6. Cast Characters' },
+  { step: 7, shortLabel: 'Stage Plan', fullLabel: '7. AI Stage Plan' },
   { step: 8, shortLabel: 'Editor', fullLabel: '8. Stage Editor' },
   { step: 9, shortLabel: 'Export', fullLabel: '9. Export' },
 ];

@@ -699,11 +699,7 @@ export default function App() {
               ...p.storyboard,
               meta: {
                 ...p.storyboard.meta,
-                duration: Math.max(
-                  effectiveDur,
-                  aligned.totalDuration,
-                  p.storyboard.shots.at(-1)?.end ?? 10,
-                ),
+                duration: Number(Math.max(effectiveDur, aligned.totalDuration).toFixed(2)),
               },
               captions: aligned.captions,
             },
@@ -1041,10 +1037,13 @@ export default function App() {
           customSets[loc.id] = `sets/${loc.id}.png`;
         }
 
-        const nextDur = Math.max(
-          p.storyboard.meta.duration,
-          plan.shots.at(-1)?.end ?? p.storyboard.meta.duration,
-        );
+        const planEnd = plan.shots.at(-1)?.end ?? 0;
+        const nextDur =
+          p.vo.masterDurationSec && p.vo.masterDurationSec > 1
+            ? Math.max(p.vo.masterDurationSec, planEnd)
+            : planEnd > 1
+              ? planEnd
+              : p.storyboard.meta.duration;
 
         return {
           ...p,
@@ -1069,7 +1068,7 @@ export default function App() {
       setSelectedOverlayIndex(null);
       setCurrentTime(0.2);
       showToast(
-        `Applied ~${plan.scenePacingSec}s Scene Plan (${plan.locations.length} scenes in ${plan.batchCount}× 3×3 batches, ${plan.characters.length} cast poses)!`,
+        `Applied ~${plan.scenePacingSec}s Scene Plan (${plan.locations.length} scenes in ${plan.batchCount}× 3×3 batches, ${plan.characters.length} cast poses, ${plan.shots.length} pre-timed shots)!`,
       );
     },
     [updateActiveProject, showToast],
@@ -1078,10 +1077,13 @@ export default function App() {
   const handleApplyStagePlan = useCallback(
     (plan: ParsedStagePlacementPlan) => {
       updateActiveProject((p) => {
-        const nextDur = Math.max(
-          p.storyboard.meta.duration,
-          plan.shots.at(-1)?.end ?? p.storyboard.meta.duration,
-        );
+        const planEnd = plan.shots.at(-1)?.end ?? 0;
+        const nextDur =
+          p.vo.masterDurationSec && p.vo.masterDurationSec > 1
+            ? Math.max(p.vo.masterDurationSec, planEnd)
+            : planEnd > 1
+              ? planEnd
+              : p.storyboard.meta.duration;
         return {
           ...p,
           storyboard: {
@@ -1102,12 +1104,29 @@ export default function App() {
           },
         };
       });
-      setSelectedShotIndex(0);
-      setSelectedActorIndex(0);
-      setSelectedOverlayIndex(null);
-      setCurrentTime(0.25);
+      if (!plan.alignment?.isBatchMerge) {
+        setSelectedShotIndex(0);
+        setSelectedActorIndex(0);
+        setSelectedOverlayIndex(null);
+        setCurrentTime(0.25);
+      } else if (plan.alignment.batchRange) {
+        const firstIdx = Math.max(0, plan.alignment.batchRange[0] - 1);
+        const firstShot = plan.shots[firstIdx];
+        setSelectedShotIndex(firstIdx);
+        setSelectedActorIndex(0);
+        setSelectedOverlayIndex(null);
+        if (firstShot) {
+          setCurrentTime(Number((firstShot.start + 0.1).toFixed(2)));
+        }
+      }
+      const batchNote =
+        plan.alignment?.isBatchMerge && plan.alignment.batchRange
+          ? ` (Shots ${plan.alignment.batchRange[0]}–${plan.alignment.batchRange[1]} merged · ${plan.alignment.matchedBgCount}/${plan.alignment.plannedShotCount} Scene Plan aligned)`
+          : plan.alignment
+            ? ` (${plan.alignment.matchedBgCount}/${plan.alignment.plannedShotCount} Scene Plan aligned)`
+            : '';
       showToast(
-        `Applied Stage Plan (${plan.summary.shotCount} shots, ${plan.summary.speechBubbles} bubbles, ${plan.summary.graphicAssets} FX/callouts).`,
+        `Applied Stage Plan${batchNote}: ${plan.summary.shotCount} shots, ${plan.summary.speechBubbles} bubbles, ${plan.summary.graphicAssets} FX/callouts.`,
       );
     },
     [updateActiveProject, showToast],
@@ -1372,57 +1391,6 @@ export default function App() {
               )}
 
               {activeStep === 3 && (
-                <Step3ScenePlanner
-                  project={activeProject}
-                  onApplyScenePlan={handleApplyScenePlan}
-                  onUploadVoiceoverFile={handleUploadVoiceoverFile}
-                  onNextStep={() => setActiveStep(4)}
-                />
-              )}
-
-              {activeStep === 4 && (
-                <Step2ArtStudio
-                  key="scenes"
-                  section="scenes"
-                  project={activeProject}
-                  studioMode={studioMode}
-                  onUpdateSprite={handleUpdateSprite}
-                  onCloneExpression={handleCloneExpression}
-                  onUploadSetImage={handleUploadSetImage}
-                  onNextStep={() => setActiveStep(5)}
-                />
-              )}
-
-              {activeStep === 5 && (
-                <Step2ArtStudio
-                  key="cast"
-                  section="cast"
-                  project={activeProject}
-                  studioMode={studioMode}
-                  onUpdateSprite={handleUpdateSprite}
-                  onCloneExpression={handleCloneExpression}
-                  onUploadSetImage={handleUploadSetImage}
-                  onNextStep={() => setActiveStep(6)}
-                />
-              )}
-
-              {activeStep === 6 && (
-                <Step5StagePlanner
-                  project={activeProject}
-                  selectedShotIndex={selectedShotIndex}
-                  onSelectShotIndex={(idx) => {
-                    setSelectedShotIndex(idx);
-                    setSelectedOverlayIndex(null);
-                  }}
-                  onSeekToTime={setCurrentTime}
-                  onApplyStagePlan={handleApplyStagePlan}
-                  onJumpToStep={setActiveStep}
-                  onNextStep={() => setActiveStep(7)}
-                  onOpenStageEditor={() => setActiveStep(8)}
-                />
-              )}
-
-              {activeStep === 7 && (
                 <Step3ProductionHub
                   project={activeProject}
                   studioMode={studioMode}
@@ -1447,7 +1415,59 @@ export default function App() {
                       storyboard: updater(p.storyboard),
                     }))
                   }
+                  onNextStep={() => setActiveStep(4)}
+                />
+              )}
+
+              {activeStep === 4 && (
+                <Step3ScenePlanner
+                  project={activeProject}
+                  onApplyScenePlan={handleApplyScenePlan}
+                  onUploadVoiceoverFile={handleUploadVoiceoverFile}
+                  onJumpToStep={setActiveStep}
+                  onNextStep={() => setActiveStep(5)}
+                />
+              )}
+
+              {activeStep === 5 && (
+                <Step2ArtStudio
+                  key="scenes"
+                  section="scenes"
+                  project={activeProject}
+                  studioMode={studioMode}
+                  onUpdateSprite={handleUpdateSprite}
+                  onCloneExpression={handleCloneExpression}
+                  onUploadSetImage={handleUploadSetImage}
+                  onNextStep={() => setActiveStep(6)}
+                />
+              )}
+
+              {activeStep === 6 && (
+                <Step2ArtStudio
+                  key="cast"
+                  section="cast"
+                  project={activeProject}
+                  studioMode={studioMode}
+                  onUpdateSprite={handleUpdateSprite}
+                  onCloneExpression={handleCloneExpression}
+                  onUploadSetImage={handleUploadSetImage}
+                  onNextStep={() => setActiveStep(7)}
+                />
+              )}
+
+              {activeStep === 7 && (
+                <Step5StagePlanner
+                  project={activeProject}
+                  selectedShotIndex={selectedShotIndex}
+                  onSelectShotIndex={(idx) => {
+                    setSelectedShotIndex(idx);
+                    setSelectedOverlayIndex(null);
+                  }}
+                  onSeekToTime={setCurrentTime}
+                  onApplyStagePlan={handleApplyStagePlan}
+                  onJumpToStep={setActiveStep}
                   onNextStep={() => setActiveStep(8)}
+                  onOpenStageEditor={() => setActiveStep(8)}
                 />
               )}
 
@@ -1481,7 +1501,7 @@ export default function App() {
                   selectedActorIndex={selectedActorIndex}
                   onSelectActorIndex={setSelectedActorIndex}
                   onUpdateActor={handleUpdateActorOnStage}
-                  showStageGuides={activeStep === 6 || activeStep === 7}
+                  showStageGuides={activeStep === 7}
                   selectedOverlayIndex={selectedOverlayIndex}
                   onSelectOverlayIndex={setSelectedOverlayIndex}
                   onUpdateOverlay={handleUpdateOverlayOnStage}

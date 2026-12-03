@@ -38,6 +38,7 @@ import {
   computeBulkGridSpec,
   computeRecommendedScenePlanTargets,
   extractHeroDisplayName,
+  getSpokenTextForWindow,
   parseDetailedScenePlanResponse,
   parseEpisodePackResponse,
   parseHeroBridgeResponse,
@@ -959,6 +960,219 @@ test('Character fade-in and fade-out transitions compute eased opacity and motio
     3.0,
   );
   assert.equal(instantState.opacity, 1);
+});
+
+test('Step 3 Master VO -> Step 4 Scene Plan -> Step 7 AI Stage Plan align 1-to-1 and support 9-shot batch merge', () => {
+  const baseProject = createBlankProjectFromPreset('greek_myth', {
+    title: HERCULES_STORY_BIBLE.story_title,
+    premise: 'Born with impossible strength.',
+    storyBible: HERCULES_STORY_BIBLE,
+  });
+
+  const segments = HERCULES_VO_SEGMENTS.slice(0, 6);
+  const masterAligned = alignCaptionsToMasterAudio(segments, {
+    totalDurationSec: 54.0,
+    speechStartSec: 0.4,
+    speechEndSec: 53.6,
+    maxWords: 6,
+    maxChars: 38,
+    leadInMs: -35,
+    offsetSec: 0,
+    stretch: 1,
+  });
+
+  let project = {
+    ...baseProject,
+    vo: {
+      ...baseProject.vo,
+      segments: masterAligned.updatedSegments,
+      masterAudioFileName: 'hercules_vo.mp3',
+      masterDurationSec: 54.0,
+      speechStartSec: 0.4,
+      speechEndSec: 53.6,
+    },
+    storyboard: {
+      ...baseProject.storyboard,
+      meta: { ...baseProject.storyboard.meta, duration: 54.0 },
+      captions: masterAligned.captions,
+    },
+  };
+
+  // Step 3 Music brief uses locked masterDurationSec
+  const musicPrompt = buildMusicBridgePrompt(project);
+  assert.ok(musicPrompt.includes('~54 seconds'));
+
+  // Step 4 Scene Plan locks to 54.0s (2 batches = 18 scenes & 18 shots)
+  const scenePrompt = buildDetailedScenePlanPrompt(project, 3);
+  assert.ok(scenePrompt.includes('Step 4'));
+  assert.ok(scenePrompt.includes('hercules_vo.mp3'));
+  assert.ok(scenePrompt.includes('54.0s exact duration'));
+  assert.ok(scenePrompt.includes('EXACTLY 18'));
+  assert.ok(scenePrompt.includes('EXACTLY 18 contiguous'));
+  assert.equal(auditBridgeExportSafety([], scenePrompt).sealed, true);
+
+  const fakeLocations = Array.from({ length: 18 }, (_, i) => ({
+    id: `scene_${String(i + 1).padStart(2, '0')}`,
+    name: `Stage Scene ${i + 1}`,
+    lighting: i % 3 === 0 ? 'night' : 'day',
+    architecture_and_landmarks: `Angle ${i + 1} Ancient Greek stage.`,
+  }));
+  const fakeCharacters = Array.from({ length: 12 }, (_, i) => ({
+    id: `hercules_pose_${i + 1}`,
+    name: `Hercules Pose ${i + 1}`,
+    base_character: 'Hercules',
+    expression: `expr_${i + 1}`,
+    emotion: 'heroic',
+    action_pose: `pose_${i + 1}`,
+    anatomy_or_species: 'Greek demigod chibi',
+    canonical_traits: ['curly brown hair'],
+    headgear: 'lion hood',
+    attire: 'terracotta tunic',
+    signature_prop: 'olive-wood club',
+  }));
+  // Deliberately give unscaled 2.5s shots (45s total) -> parser rescales cleanly to 54.0s
+  const fakeShots = fakeLocations.map((loc, i) => ({
+    shot_number: i + 1,
+    start: i * 2.5,
+    end: (i + 1) * 2.5,
+    bg: loc.id,
+    actors: [fakeCharacters[i % fakeCharacters.length].id],
+    location_tag: `BEAT ${i + 1}`,
+    scene_note: `Stage beat ${i + 1} visual intent`,
+  }));
+
+  const parsedScenePlan = parseDetailedScenePlanResponse(
+    JSON.stringify({
+      scene_pacing_sec: 3,
+      locations: fakeLocations,
+      characters: fakeCharacters,
+      shots: fakeShots,
+    }),
+    project,
+    3,
+  );
+  assert.equal(parsedScenePlan.shots.length, 18);
+  assert.equal(parsedScenePlan.shots[0].start, 0);
+  assert.equal(parsedScenePlan.shots[17].end, 54);
+  assert.equal(parsedScenePlan.shots[0].notes, 'Stage beat 1 visual intent');
+
+  // Apply Scene Plan onto project
+  project = {
+    ...project,
+    storyBible: {
+      ...project.storyBible,
+      scene_pacing_sec: parsedScenePlan.scenePacingSec,
+      locations: parsedScenePlan.locations,
+      characters: parsedScenePlan.characters,
+    },
+    storyboard: {
+      ...project.storyboard,
+      shots: parsedScenePlan.shots,
+    },
+  };
+
+  // Verify spoken window extraction matches locked captions
+  const shot1Spoken = getSpokenTextForWindow(project, 0, 3);
+  assert.ok(shot1Spoken.length > 0);
+  assert.ok(shot1Spoken.toLowerCase().includes('hercules'));
+
+  // Step 7 Stage Plan prompt in Full Mode locks 1-to-1 to all 18 Step 4 shots
+  const stagePrompt = buildStagePlacementPlanPrompt(project, { lockScenePlanLayout: true });
+  assert.ok(stagePrompt.includes('Step 7'));
+  assert.ok(stagePrompt.includes('EXACTLY 18 shot(s)'));
+  assert.ok(stagePrompt.includes('Shot 1 [0.00s–3.00s] | LOCKED bg: "scene_01"'));
+  assert.ok(stagePrompt.includes('Shot 18 [51.00s–54.00s] | LOCKED bg: "scene_18"'));
+  assert.ok(stagePrompt.includes('Stage beat 1 visual intent'));
+  assert.ok(stagePrompt.includes('VO spoken:'));
+  assert.ok(!stagePrompt.includes('Produce 6 to'));
+  assert.equal(auditBridgeExportSafety([], stagePrompt).sealed, true);
+
+  // Even if Gemini typos a bg or omits Shot 18, lockScenePlanLayout keeps all 18 planned timings & scenes intact
+  const partialStageReply = JSON.stringify({
+    director_notes: 'Aligned to all 18 Scene Plan beats.',
+    shots: Array.from({ length: 17 }, (_, i) => ({
+      shot_number: i + 1,
+      start: 99, // should be overridden by locked Scene Plan start
+      end: 105, // should be overridden by locked Scene Plan end
+      bg: i === 0 ? 'wrong_hallucinated_bg' : fakeLocations[i].id,
+      actors: [{ id: fakeCharacters[i % fakeCharacters.length].id, x: 640, y: 935, height: 620 }],
+      overlays:
+        i === 0
+          ? [{ type: 'speech_bubble', text: 'BORN STRONG!', x: 960, y: 310, style: 'shout', tail: 'bottom-left', color: 'gold' }]
+          : [],
+    })),
+    sfx: [{ t: 1.5, type: 'pop', gain: 0.7 }],
+  });
+
+  const parsedLockedStage = parseStagePlacementPlanResponse(partialStageReply, project, {
+    lockScenePlanLayout: true,
+  });
+  assert.equal(parsedLockedStage.shots.length, 18);
+  assert.equal(parsedLockedStage.shots[0].bg, 'scene_01');
+  assert.equal(parsedLockedStage.shots[0].start, 0);
+  assert.equal(parsedLockedStage.shots[0].end, 3);
+  assert.equal(parsedLockedStage.shots[17].bg, 'scene_18');
+  assert.equal(parsedLockedStage.shots[17].start, 51);
+  assert.equal(parsedLockedStage.shots[17].end, 54);
+  assert.equal(parsedLockedStage.alignment?.plannedShotCount, 18);
+  assert.equal(parsedLockedStage.alignment?.matchedBgCount, 17);
+  assert.equal(parsedLockedStage.alignment?.timingAligned, true);
+
+  // Apply Stage Plan & verify Batch 2 (Shots 10..18) merges without disturbing Shots 1..9 or early SFX
+  project = {
+    ...project,
+    storyboard: {
+      ...project.storyboard,
+      shots: parsedLockedStage.shots,
+      sfx: parsedLockedStage.sfx,
+    },
+  };
+
+  const batch2Prompt = buildStagePlacementPlanPrompt(project, {
+    startShotIndex: 9,
+    shotCount: 9,
+    batchNumber: 2,
+    totalBatches: 2,
+    lockScenePlanLayout: true,
+  });
+  assert.ok(batch2Prompt.includes('Batch 2 of 2 (Shots 10–18 of 18)'));
+  assert.ok(batch2Prompt.includes('EXACTLY 9 shot(s) matching Shots 10–18'));
+  assert.ok(batch2Prompt.includes('Shot 10 [27.00s–30.00s] | LOCKED bg: "scene_10"'));
+  assert.ok(!batch2Prompt.includes('Shot 1 [0.00s–3.00s]'));
+  assert.equal(auditBridgeExportSafety([], batch2Prompt).sealed, true);
+
+  const batch2Reply = JSON.stringify({
+    shots: Array.from({ length: 9 }, (_, i) => ({
+      shot_number: 10 + i,
+      bg: fakeLocations[9 + i].id,
+      actors: [{ id: fakeCharacters[(9 + i) % fakeCharacters.length].id, x: 1200, y: 935, height: 610 }],
+      overlays:
+        i === 0
+          ? [{ type: 'graphic_asset', assetId: 'callout_plot_twist', x: 960, y: 260, size: 360 }]
+          : [],
+    })),
+    sfx: [{ t: 28.5, type: 'vine_boom', gain: 0.8 }],
+  });
+
+  const mergedBatch2 = parseStagePlacementPlanResponse(batch2Reply, project, {
+    startShotIndex: 9,
+    shotCount: 9,
+    batchNumber: 2,
+    totalBatches: 2,
+    lockScenePlanLayout: true,
+  });
+  assert.equal(mergedBatch2.shots.length, 18);
+  // Shot 1 from Batch 1 untouched
+  assert.equal(mergedBatch2.shots[0].overlays?.[0]?.type, 'speech_bubble');
+  // Shot 10 updated by Batch 2
+  assert.equal(mergedBatch2.shots[9].bg, 'scene_10');
+  assert.equal(mergedBatch2.shots[9].actors[0].x, 1200);
+  assert.equal(mergedBatch2.shots[9].overlays?.[0]?.type, 'graphic_asset');
+  // Early SFX (1.5s) preserved + Batch 2 SFX (28.5s) added
+  assert.equal(mergedBatch2.sfx.length, 2);
+  assert.equal(mergedBatch2.sfx[0].t, 1.5);
+  assert.equal(mergedBatch2.sfx[1].t, 28.5);
+  assert.deepEqual(mergedBatch2.alignment?.batchRange, [10, 18]);
 });
 
 

@@ -316,7 +316,7 @@ export function Step2StoryBlueprint({
               2. Story Blueprint
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Copy the Hero Episode Pack prompt to Gemini, then paste Gemini’s reply below to build your full cast, scenes, voiceover script, and storyboard.
+              Copy the Hero Episode Pack prompt to Gemini, then paste Gemini’s reply below to build your full cast, starter scenes, spoken script, and storyboard before Step 3: Voice &amp; Music.
             </p>
           </div>
         </div>
@@ -329,7 +329,7 @@ export function Step2StoryBlueprint({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Next: Scene Planner
+          Next: Voice &amp; Music
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -484,7 +484,7 @@ export function Step2StoryBlueprint({
               }}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Continue to Step 3: Background Scenes
+              Continue to 3. Voice &amp; Music
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>

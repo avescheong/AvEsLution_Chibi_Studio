@@ -369,6 +369,7 @@ export interface StoryboardShot {
   transition?: TransitionType;
   fg_parallax?: ParallaxType;
   location_tag?: string;
+  notes?: string;
   actors: StageActor[];
   overlays?: ShotOverlay[];
 }

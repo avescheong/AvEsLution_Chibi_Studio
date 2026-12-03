@@ -110,7 +110,7 @@ export function Step2ArtStudio({
   const spriteList = useMemo(() => Object.values(project.sprites), [project.sprites]);
   const setList = useMemo(() => Object.values(project.sets), [project.sets]);
 
-  // Dedicated page mode: 'scenes' (Step 2) or 'cast' (Step 3)
+  // Dedicated page mode: 'scenes' (Step 5) or 'cast' (Step 6)
   const activeTab = section;
   const [selectedId, setSelectedId] = useState<string>(
     section === 'cast' ? spriteList[0]?.id || '' : setList[0]?.id || '',
@@ -548,7 +548,7 @@ export function Step2ArtStudio({
             id="step2-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            {activeTab === 'scenes' ? '4. Background Scenes' : '5. Cast Characters'}
+            {activeTab === 'scenes' ? '5. Background Scenes' : '6. Cast Characters'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {activeTab === 'scenes' ? (
@@ -580,7 +580,7 @@ export function Step2ArtStudio({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          {activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: Stage Plan'}
+          {activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>

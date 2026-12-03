@@ -99,14 +99,14 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       detail: `${Object.values(project.sprites).filter((s) => s.audit.passed).length}/${
         Object.values(project.sprites).length
       } sprites PASS`,
-      fixStep: 5,
+      fixStep: 6,
     },
     {
       id: 'captions',
       label: '0-Missing-Words Verbatim Caption Gate',
       passed: captionAudit.passed,
       detail: `${captionAudit.missingWords.length} missing · ${captionAudit.overlaps} overlaps`,
-      fixStep: 7,
+      fixStep: 3,
     },
     {
       id: 'ip',

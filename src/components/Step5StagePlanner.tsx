@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Clapperboard,
   ExternalLink,
   Layers,
+  Lock,
   MessageCircle,
   Sliders,
   Sparkles,
@@ -27,6 +29,7 @@ import {
   buildStagePlacementPlanPrompt,
   parseStagePlacementPlanResponse,
   type ParsedStagePlacementPlan,
+  type StagePlanBatchOptions,
 } from '../utils/geminiBridge';
 import { playUiClick } from '../utils/sfx';
 
@@ -51,17 +54,66 @@ export function Step5StagePlanner({
   onNextStep,
   onOpenStageEditor,
 }: Step5StagePlannerProps) {
+  const totalShotCount = project.storyboard.shots.length;
+  const stageBatchCount = Math.max(1, Math.ceil(totalShotCount / 9));
+
   const [geminiReply, setGeminiReply] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [appliedPlan, setAppliedPlan] = useState<ParsedStagePlacementPlan | null>(null);
+  const [lockToScenePlan, setLockToScenePlan] = useState<boolean>(true);
+  const [stageBatchMode, setStageBatchMode] = useState<'all' | 'batch9'>(() =>
+    totalShotCount > 18 ? 'batch9' : 'all',
+  );
+  const [activeStageBatch, setActiveStageBatch] = useState<number>(0);
+  const [appliedBatches, setAppliedBatches] = useState<number[]>([]);
+
+  useEffect(() => {
+    setAppliedBatches([]);
+    setAppliedPlan(null);
+    setActiveStageBatch(0);
+    setStageBatchMode(project.storyboard.shots.length > 18 ? 'batch9' : 'all');
+  }, [project.id, project.storyboard.shots.length]);
+
+  const safeStageBatch = Math.min(activeStageBatch, stageBatchCount - 1);
+  const isBatchModeActive = totalShotCount > 9 && stageBatchMode === 'batch9';
+  const batchStartIdx = isBatchModeActive ? safeStageBatch * 9 : 0;
+  const batchShotCount = isBatchModeActive
+    ? Math.min(9, Math.max(1, totalShotCount - batchStartIdx))
+    : totalShotCount;
+
+  const batchOptions = useMemo<StagePlanBatchOptions>(
+    () =>
+      isBatchModeActive
+        ? {
+            startShotIndex: batchStartIdx,
+            shotCount: batchShotCount,
+            batchNumber: safeStageBatch + 1,
+            totalBatches: stageBatchCount,
+            lockScenePlanLayout: lockToScenePlan,
+          }
+        : {
+            lockScenePlanLayout: lockToScenePlan,
+          },
+    [
+      isBatchModeActive,
+      batchStartIdx,
+      batchShotCount,
+      safeStageBatch,
+      stageBatchCount,
+      lockToScenePlan,
+    ],
+  );
 
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const replyFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const stagePlanPrompt = useMemo(() => buildStagePlacementPlanPrompt(project), [project]);
+  const stagePlanPrompt = useMemo(
+    () => buildStagePlacementPlanPrompt(project, batchOptions),
+    [project, batchOptions],
+  );
 
   const setList = Object.values(project.sets);
   const spriteList = Object.values(project.sprites);
@@ -97,7 +149,11 @@ export function Step5StagePlanner({
     setCopiedPrompt(true);
     setErrorMsg(null);
     setStatusMsg(
-      'Copied AI Stage Placement Prompt & opened Gemini! Paste Gemini’s JSON reply into Step B below.',
+      isBatchModeActive
+        ? `Copied AI Stage Plan Batch ${safeStageBatch + 1}/${stageBatchCount} (Shots ${
+            batchStartIdx + 1
+          }–${batchStartIdx + batchShotCount}) & opened Gemini! Paste Gemini’s JSON reply into Step B below.`
+        : 'Copied AI Stage Placement Prompt (aligned 1-to-1 with Step 4 Scene Plan) & opened Gemini! Paste Gemini’s JSON reply into Step B below.',
     );
     setTimeout(() => replyTextareaRef.current?.focus(), 80);
     setTimeout(() => setCopiedPrompt(false), 2400);
@@ -113,12 +169,24 @@ export function Step5StagePlanner({
     }
 
     try {
-      const parsed = parseStagePlacementPlanResponse(trimmed, project);
+      const parsed = parseStagePlacementPlanResponse(trimmed, project, batchOptions);
       onApplyStagePlan(parsed);
       setAppliedPlan(parsed);
       setGeminiReply('');
+      if (isBatchModeActive) {
+        setAppliedBatches((prev) =>
+          prev.includes(safeStageBatch) ? prev : [...prev, safeStageBatch],
+        );
+      }
+      const alignMsg = parsed.alignment
+        ? ` · Scene Plan Aligned (${parsed.alignment.matchedBgCount}/${parsed.alignment.plannedShotCount} planned scenes)`
+        : '';
+      const rangeMsg =
+        parsed.alignment?.isBatchMerge && parsed.alignment.batchRange
+          ? `Shots ${parsed.alignment.batchRange[0]}–${parsed.alignment.batchRange[1]} merged`
+          : `${parsed.summary.shotCount} shots`;
       setStatusMsg(
-        `Applied AI Stage Plan: ${parsed.summary.shotCount} shots · ${parsed.summary.actorPlacements} character placements · ${parsed.summary.speechBubbles} speech bubbles · ${parsed.summary.graphicAssets} Callouts/FX · ${parsed.summary.sfxCount} SFX!`,
+        `Applied AI Stage Plan (${rangeMsg}${alignMsg}) · ${parsed.summary.actorPlacements} character placements · ${parsed.summary.speechBubbles} bubbles · ${parsed.summary.graphicAssets} Callouts/FX · ${parsed.summary.sfxCount} SFX!`,
       );
       playUiClick('confirm');
     } catch (err) {
@@ -157,10 +225,10 @@ export function Step5StagePlanner({
             id="step5-planner-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            6. AI Stage Placement Plan
+            7. AI Stage Placement Plan
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Let Gemini choreograph character sizes, positions, speech bubbles, Comic FX, callouts, props, camera moves, and SFX using your locked scenes &amp; cast—then move to Voice &amp; Story and fine-tune in Stage Editor.
+            Choreograph character positions, sizes, speech bubbles, Comic FX, callouts, props, camera moves, and SFX directly inside your locked Step 4 Scene Plan &amp; Step 3 Voiceover — then polish in 8. Stage Editor.
           </p>
         </div>
 
@@ -172,7 +240,7 @@ export function Step5StagePlanner({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Next: Voice &amp; Story
+          Next: Stage Editor
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -182,7 +250,7 @@ export function Step5StagePlanner({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             <Layers className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
-            Locked Stage Inputs Sent to Gemini
+            Locked Upstream Inputs Sent to Gemini
           </span>
           <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
             Frame: 1920×1080 ({project.format.aspectRatio})
@@ -194,15 +262,32 @@ export function Step5StagePlanner({
             type="button"
             onClick={() => {
               playUiClick('soft');
+              onJumpToStep(3);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer ${
+              project.vo.masterDurationSec && project.vo.masterDurationSec > 1
+                ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-amber-500 text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            <span className="font-semibold">3. Voice:</span>
+            <span>
+              {project.vo.masterDurationSec && project.vo.masterDurationSec > 1
+                ? `VO Locked (${project.vo.masterDurationSec.toFixed(1)}s)`
+                : `${project.vo.segments.length} VO Beats`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('soft');
               onJumpToStep(4);
             }}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-amber-500 transition-colors cursor-pointer"
           >
             <span className="font-semibold text-slate-900 dark:text-slate-100">
-              {setList.length} Scenes
-            </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              ({uploadedScenes} uploaded)
+              4. Scene Plan: {totalShotCount} Planned Shots
             </span>
           </button>
 
@@ -215,21 +300,117 @@ export function Step5StagePlanner({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-amber-500 transition-colors cursor-pointer"
           >
             <span className="font-semibold text-slate-900 dark:text-slate-100">
-              {spriteList.length} Cast Poses
+              5. {setList.length} Scenes
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              ({uploadedScenes} uploaded)
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('soft');
+              onJumpToStep(6);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-amber-500 transition-colors cursor-pointer"
+          >
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              6. {spriteList.length} Cast Poses
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
               ({uploadedCast} uploaded)
             </span>
           </button>
 
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300">
-            {project.vo.segments.length} Narration Beats
-          </span>
-
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300">
             {CALLOUT_GRAPHIC_ASSETS.length} Callouts · {COMIC_FX_ASSETS.length} Comic FX · {SPEECH_BUBBLE_TEMPLATES.length} Bubble Styles · {SFX_LIBRARY.length} SFX
           </span>
         </div>
+
+        {/* Scene Plan Alignment Lock & Batch Mode Bar */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <label className="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={lockToScenePlan}
+              onChange={(e) => setLockToScenePlan(e.target.checked)}
+              className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+            />
+            <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span>Lock shots, timings &amp; scenes 1-to-1 to Step 4 Scene Plan (recommended)</span>
+          </label>
+
+          {totalShotCount > 9 && (
+            <div
+              role="group"
+              aria-label="Stage plan batch mode"
+              className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px]"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('soft');
+                  setStageBatchMode('all');
+                }}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  !isBatchModeActive
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                All {totalShotCount} Shots (1 Prompt)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('soft');
+                  setStageBatchMode('batch9');
+                }}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  isBatchModeActive
+                    ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                9-Shot Batches (Matches 3×3 Scenes)
+              </button>
+            </div>
+          )}
+        </div>
+
+        {isBatchModeActive && stageBatchCount > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {Array.from({ length: stageBatchCount }).map((_, bIdx) => {
+              const sIdx = bIdx * 9;
+              const eIdx = Math.min(totalShotCount, sIdx + 9);
+              const isCurr = bIdx === safeStageBatch;
+              const isDone = appliedBatches.includes(bIdx);
+              return (
+                <button
+                  key={bIdx}
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setActiveStageBatch(bIdx);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    isCurr
+                      ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                      : isDone
+                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-amber-500'
+                  }`}
+                >
+                  <span>Batch {bIdx + 1}</span>
+                  <span className="font-mono text-[10px] opacity-85">
+                    (Shots {sIdx + 1}–{eIdx})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 2-STEP GEMINI AI STAGE DIRECTOR CARD */}
@@ -238,7 +419,7 @@ export function Step5StagePlanner({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <Wand2 className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
-              Step A · Send Locked Scenes, Cast &amp; Asset Manifest to Gemini
+              Step A · Send Locked Scene Plan, Voiceover &amp; Asset Manifest to Gemini
             </span>
 
             <button
@@ -270,7 +451,11 @@ export function Step5StagePlanner({
             <span>
               {copiedPrompt
                 ? 'AI Stage Plan Prompt Copied · Opening Gemini'
-                : '1. Copy AI Stage Plan Prompt & Open Gemini'}
+                : isBatchModeActive
+                  ? `1. Copy Stage Plan Batch ${safeStageBatch + 1}/${stageBatchCount} (Shots ${
+                      batchStartIdx + 1
+                    }–${batchStartIdx + batchShotCount}) & Open Gemini`
+                  : `1. Copy AI Stage Plan Prompt (${totalShotCount} Planned Shots) & Open Gemini`}
             </span>
             <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
           </a>
@@ -317,7 +502,9 @@ export function Step5StagePlanner({
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
             >
               <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
-              2. Apply Stage Plan to Live Stage
+              {isBatchModeActive
+                ? `2. Merge Batch ${safeStageBatch + 1} Into Live Stage`
+                : '2. Apply Stage Plan to Live Stage'}
             </button>
           </div>
         </div>
@@ -374,6 +561,8 @@ export function Step5StagePlanner({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
           {project.storyboard.shots.map((shot, idx) => {
             const isSelected = idx === selectedShotIndex;
+            const inActiveBatch =
+              isBatchModeActive && idx >= batchStartIdx && idx < batchStartIdx + batchShotCount;
             const bubbleCount = (shot.overlays || []).filter((o) => o.type === 'speech_bubble').length;
             const fxCount = (shot.overlays || []).filter(
               (o) => o.type === 'graphic_asset' || o.type === 'prop_sticker',
@@ -392,7 +581,9 @@ export function Step5StagePlanner({
                 className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
                   isSelected
                     ? 'border-amber-500 bg-amber-50/60 dark:bg-amber-500/10'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
+                    : inActiveBatch
+                      ? 'border-amber-300/70 dark:border-amber-800/70 bg-amber-50/25 dark:bg-amber-950/15 hover:border-amber-500'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -403,6 +594,14 @@ export function Step5StagePlanner({
                     {shot.start.toFixed(1)}s–{shot.end.toFixed(1)}s
                   </span>
                 </div>
+                <div className="mt-1 text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                  Scene: {sceneName} ({shot.bg})
+                </div>
+                {shot.notes && (
+                  <div className="mt-0.5 text-[10px] text-slate-600 dark:text-slate-300 truncate">
+                    {shot.notes}
+                  </div>
+                )}
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
                   <span>{shot.actors.map((a) => `${a.id} (${a.height}px)`).join(', ')}</span>
                 </div>
@@ -427,29 +626,31 @@ export function Step5StagePlanner({
           })}
         </div>
 
-        {/* Guided Dual Next Step Footer */}
+        {/* Guided Dual Footer */}
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => {
               playUiClick('soft');
-              onOpenStageEditor();
+              onJumpToStep(4);
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 transition-colors cursor-pointer"
           >
-            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-            Jump Straight to 8. Stage Editor
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            Back to 4. Scene Plan
           </button>
 
           <button
             type="button"
             onClick={() => {
               playUiClick('step');
+              onOpenStageEditor();
               onNextStep();
             }}
             className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
           >
-            Next: 7. Voice &amp; Music
+            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+            Next: 8. Stage Editor
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>

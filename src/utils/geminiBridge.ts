@@ -421,9 +421,9 @@ export function buildHeroBridgePrompt(
     ``,
     `Rules:`,
     `- Include 8 to 12 cast sprite entries in "characters": create 3 to 4 distinct expression/emotion/action variants for the main hero (e.g. "hero", "hero_rage", "hero_shocked", "hero_laughing") plus expressive supporting characters—keeping headgear, attire, and signature_prop consistent across variants of the same "base_character".`,
-    `- Include 4 to 9 distinct starter 16:9 locations ("day" or "night") tailored to key story chapters (the next step's ~3s Scene Planner will expand every narration line into full 3×3 scene batches!).`,
+    `- Include 4 to 9 distinct starter 16:9 locations ("day" or "night") tailored to key story chapters (Step 3 locks spoken Voiceover audio & real duration, and Step 4's ~3s Scene Planner will expand every locked voiceover beat into full 3×3 scene batches!).`,
     `- In "shots", pick the matching expressive character IDs from "characters", plus fitting "motion" ("hop", "bounce", "float", "breathe", "shiver", "leap", "walk_in_left", "walk_in_right", "sway") and "emote" ("sparkle", "anger", "sweat", "shock", "question", "heart", "none").`,
-    `- Write ${sceneCount} engaging second-person spoken narration beats in "segments" (~${targetWords} total words). Make the story & script complete first — every segment "text" must be 100% pure spoken narration ready for voiceover generation (NO brackets, NO scene labels, NO sound cues inside "text").`,
+    `- Write ${sceneCount} engaging second-person spoken narration beats in "segments" (~${targetWords} total words). Step 3 immediately sends these exact "segments" lines to Voiceover generation — every segment "text" must be 100% pure spoken narration ready for voiceover generation (NO brackets, NO scene labels, NO sound cues inside "text").`,
     `- Allowed moods for "music_mood" and "music_acts": "epic_battle", "playful_origin", "suspense_dark", "triumphant_finale".`,
     `- Keep all visual descriptions 100% public-domain historical or mythological (never reference modern movie or cartoon studio trademarks).`,
   ].join('\n');
@@ -1108,7 +1108,11 @@ export function parseStoryboardBridgeResponse(
  * Clean Music Generation Prompt for Gemini / Music AI matching the episode's era, mood & duration.
  */
 export function buildMusicBridgePrompt(project: ChibiProject): string {
-  const dur = Math.round(project.storyboard.meta.duration || project.format.runtimeSec);
+  const dur = Math.round(
+    project.vo.masterDurationSec && project.vo.masterDurationSec > 1
+      ? project.vo.masterDurationSec
+      : project.storyboard.meta.duration || project.format.runtimeSec,
+  );
   const moodLabel = project.storyboard.meta.music_mood.replace(/_/g, ' ');
   const acts = project.storyboard.audio_acts
     .map((a, i) => `- Act ${i + 1} (${Math.round(a.start)}s–${Math.round(a.end)}s): ${a.mood.replace(/_/g, ' ')}`)
@@ -1272,6 +1276,22 @@ export interface StagePlacementPlanSummary {
   shakeCount: number;
 }
 
+export interface StagePlanBatchOptions {
+  startShotIndex?: number;
+  shotCount?: number;
+  batchNumber?: number;
+  totalBatches?: number;
+  lockScenePlanLayout?: boolean;
+}
+
+export interface StagePlanAlignmentReport {
+  plannedShotCount: number;
+  matchedBgCount: number;
+  timingAligned: boolean;
+  isBatchMerge: boolean;
+  batchRange?: [number, number];
+}
+
 export interface ParsedStagePlacementPlan {
   directorNotes?: string;
   shots: StoryboardShot[];
@@ -1281,6 +1301,7 @@ export interface ParsedStagePlacementPlan {
   impacts: ImpactCue[];
   shakes: ShakeCue[];
   summary: StagePlacementPlanSummary;
+  alignment?: StagePlanAlignmentReport;
 }
 
 const VALID_MOTIONS: MotionStyle[] = [
@@ -1406,11 +1427,61 @@ function clampNum(val: unknown, min: number, max: number, fallback: number): num
 function computeTimedVoBeats(project: ChibiProject): {
   beats: Array<{ id: number; start: number; end: number; sceneTitle: string; text: string }>;
   totalDuration: number;
+  isMasterAudioLocked: boolean;
 } {
+  const hasMasterDur = Boolean(project.vo.masterDurationSec && project.vo.masterDurationSec > 1);
+  if (hasMasterDur) {
+    const totalDuration = Number(project.vo.masterDurationSec!.toFixed(2));
+    let cursor = Math.max(0, Number(project.vo.speechStartSec ?? 0) || 0);
+    const beats = project.vo.segments.map((seg) => {
+      const matchingChunks = project.storyboard.captions.filter((c) => c.seg_id === seg.id);
+      if (
+        matchingChunks.length > 0 &&
+        matchingChunks[0].start >= cursor - 0.5 &&
+        matchingChunks[matchingChunks.length - 1].end <= totalDuration + 0.5
+      ) {
+        const start = Number(Math.max(0, matchingChunks[0].start).toFixed(2));
+        const end = Number(
+          Math.min(
+            totalDuration,
+            Math.max(start + 0.3, matchingChunks[matchingChunks.length - 1].end),
+          ).toFixed(2),
+        );
+        cursor = end;
+        return {
+          id: seg.id,
+          start,
+          end,
+          sceneTitle: seg.sceneTitle,
+          text: sanitizeSpokenNarration(seg.text),
+        };
+      }
+
+      const start = Number(Math.min(cursor, Math.max(0, totalDuration - 0.3)).toFixed(2));
+      const dur = Math.max(
+        0.4,
+        Number(seg.durationSec) || estimateSegmentDuration(seg.text, project.format.wpm),
+      );
+      const end = Number(Math.min(totalDuration, start + dur).toFixed(2));
+      cursor = end;
+      return {
+        id: seg.id,
+        start,
+        end,
+        sceneTitle: seg.sceneTitle,
+        text: sanitizeSpokenNarration(seg.text),
+      };
+    });
+    return { beats, totalDuration, isMasterAudioLocked: true };
+  }
+
   let cursor = 0;
   const beats = project.vo.segments.map((seg) => {
     const start = Number(cursor.toFixed(2));
-    const dur = Math.max(1.2, Number(seg.durationSec) || estimateSegmentDuration(seg.text, project.format.wpm));
+    const dur = Math.max(
+      1.2,
+      Number(seg.durationSec) || estimateSegmentDuration(seg.text, project.format.wpm),
+    );
     const end = Number((start + dur).toFixed(2));
     cursor = end + Math.max(0.1, Number(seg.gap_after) || 0.35);
     return {
@@ -1424,17 +1495,86 @@ function computeTimedVoBeats(project: ChibiProject): {
   const totalDuration = Number(
     Math.max(project.storyboard.meta.duration || 0, cursor, 12).toFixed(2),
   );
-  return { beats, totalDuration };
+  return { beats, totalDuration, isMasterAudioLocked: false };
 }
 
 /**
- * AI Stage Director & Asset Placement Prompt (Step 5 — right before Voice & Story / Stage Editor).
- * Gives Gemini the locked 1920x1080 frame rules, locked Scenes, locked Cast IDs, built-in Studio Assets
- * (Callout PNGs, Comic FX SVGs, Speech Bubbles, Emoji Props, Motions, Emotes, Camera Presets, SFX),
- * and timed narration beats so Gemini returns a complete placement JSON ready to load onto Live Stage.
+ * Extracts the exact spoken narration words falling inside [start, end] from aligned captions
+ * (or proportional VO beat fallback) so Step 7 AI Stage Plan aligns SFX & bubbles to what is actually spoken.
  */
-export function buildStagePlacementPlanPrompt(project: ChibiProject): string {
-  const { beats, totalDuration } = computeTimedVoBeats(project);
+export function getSpokenTextForWindow(
+  project: ChibiProject,
+  start: number,
+  end: number,
+  isFinalWindow = false,
+): string {
+  const words: string[] = [];
+  for (const chunk of project.storyboard.captions) {
+    if (chunk.words && chunk.words.length > 0) {
+      for (const w of chunk.words) {
+        const mid = (w.start + w.end) * 0.5;
+        if (mid >= start && (isFinalWindow ? mid <= end + 0.2 : mid < end)) {
+          words.push(w.w);
+        }
+      }
+    } else {
+      const mid = (chunk.start + chunk.end) * 0.5;
+      if (mid >= start && (isFinalWindow ? mid <= end + 0.2 : mid < end)) {
+        words.push(chunk.text);
+      }
+    }
+  }
+
+  const fromCaptions = words.join(' ').replace(/\s+/g, ' ').trim();
+  if (fromCaptions) {
+    return fromCaptions.slice(0, 220);
+  }
+
+  const { beats } = computeTimedVoBeats(project);
+  const fallbackWords: string[] = [];
+  for (const b of beats) {
+    const overlapStart = Math.max(b.start, start);
+    const overlapEnd = Math.min(b.end, end);
+    if (overlapEnd - overlapStart <= 0.05) continue;
+    const tokens = b.text.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) continue;
+    const span = Math.max(0.2, b.end - b.start);
+    const i0 = Math.max(0, Math.floor(((overlapStart - b.start) / span) * tokens.length));
+    const i1 = Math.min(
+      tokens.length,
+      Math.max(i0 + 1, Math.ceil(((overlapEnd - b.start) / span) * tokens.length)),
+    );
+    fallbackWords.push(...tokens.slice(i0, i1));
+  }
+  return fallbackWords.join(' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+}
+
+/**
+ * Step 7 AI Stage Director & Asset Placement Prompt:
+ * Gives Gemini the locked 1920x1080 frame rules, locked Step 4 Scene Plan shot skeleton,
+ * locked Step 3 spoken VO lines per shot, locked Step 5 Scenes, locked Step 6 Cast IDs,
+ * and built-in Studio Assets so Gemini choreographs directly inside the planned scenes.
+ */
+export function buildStagePlacementPlanPrompt(
+  project: ChibiProject,
+  options?: StagePlanBatchOptions,
+): string {
+  const { beats, totalDuration, isMasterAudioLocked } = computeTimedVoBeats(project);
+  const allPlannedShots = project.storyboard.shots;
+  const hasBatchSlice =
+    options?.startShotIndex !== undefined &&
+    options?.shotCount !== undefined &&
+    allPlannedShots.length > 0;
+  const startIdx = hasBatchSlice
+    ? Math.max(0, Math.min(allPlannedShots.length - 1, options!.startShotIndex!))
+    : 0;
+  const targetShots = hasBatchSlice
+    ? allPlannedShots.slice(startIdx, startIdx + Math.max(1, options!.shotCount!))
+    : allPlannedShots;
+  const isBatchMode = targetShots.length > 0 && targetShots.length < allPlannedShots.length;
+  const windowStart = targetShots[0]?.start ?? 0;
+  const windowEnd = targetShots[targetShots.length - 1]?.end ?? totalDuration;
+
   const aspectHint =
     project.format.aspectRatio === '9:16'
       ? '9:16 vertical crop — keep primary hero/action inside center safe band x=680..1240'
@@ -1442,16 +1582,37 @@ export function buildStagePlacementPlanPrompt(project: ChibiProject): string {
         ? '16:9 + 9:16 Dual Export — frame hero action near x=680..1240 when possible, side props at x=300..1620'
         : '16:9 widescreen — full horizontal stage x=240..1680 available';
 
-  const sceneCatalog = project.storyBible.locations.map(
-    (loc) => `- "${loc.id}" | ${loc.name} [${loc.lighting}] — ${loc.architecture_and_landmarks}`,
-  );
+  const usedBgIds = new Set(targetShots.map((s) => s.bg));
+  const locCatalogRows: string[] = [];
+  const otherLocIds: string[] = [];
+
+  for (const loc of project.storyBible.locations) {
+    if (!isBatchMode || usedBgIds.has(loc.id)) {
+      locCatalogRows.push(
+        `- "${loc.id}" | ${loc.name} [${loc.lighting}] — ${loc.architecture_and_landmarks}`,
+      );
+    } else {
+      otherLocIds.push(loc.id);
+    }
+  }
   const fallbackSetIds = Object.keys(project.sets).filter(
     (id) => !project.storyBible.locations.some((l) => l.id === id),
   );
   fallbackSetIds.forEach((id) => {
     const st = project.sets[id];
-    sceneCatalog.push(`- "${id}" | ${st.name} [${st.lighting}]`);
+    if (!isBatchMode || usedBgIds.has(id)) {
+      locCatalogRows.push(`- "${id}" | ${st.name} [${st.lighting}]`);
+    } else {
+      otherLocIds.push(id);
+    }
   });
+  if (isBatchMode && otherLocIds.length > 0) {
+    locCatalogRows.push(
+      `- (Other episode scenes outside this batch: ${otherLocIds.slice(0, 12).join(', ')}${
+        otherLocIds.length > 12 ? ` +${otherLocIds.length - 12} more` : ''
+      })`,
+    );
+  }
 
   const castCatalog = project.storyBible.characters.map((c) => {
     const expr = [c.expression, c.emotion, c.action_pose].filter(Boolean).join(' · ');
@@ -1468,17 +1629,151 @@ export function buildStagePlacementPlanPrompt(project: ChibiProject): string {
   const comicFxList = COMIC_FX_ASSETS.map((a) => `${a.id} (${a.label})`).join(', ');
   const bubbleStyles = SPEECH_BUBBLE_TEMPLATES.map((b) => b.id).join(' | ');
   const sfxList = SFX_LIBRARY.map((s) => s.type).join(', ');
-  const beatLines =
-    beats.length > 0
-      ? beats.map((b) => `- Beat ${b.id} [${b.start.toFixed(1)}s–${b.end.toFixed(1)}s] ${b.sceneTitle}: "${b.text}"`)
-      : [`- Beat 1 [0.0s–${totalDuration.toFixed(1)}s] Episode Opening: "${project.storyBible.story_title}"`];
+
+  const section5Title =
+    targetShots.length > 0
+      ? `5. LOCKED STEP 4 SCENE PLAN SHOT SKELETON & MATCHED STEP 3 VOICEOVER:`
+      : `5. TIMED NARRATION BEATS (align shot start/end & SFX timings to these beats):`;
+
+  const section5Lines =
+    targetShots.length > 0
+      ? targetShots.map((shot, localIdx) => {
+          const globalNum = startIdx + localIdx + 1;
+          const sceneName =
+            project.storyBible.locations.find((l) => l.id === shot.bg)?.name ||
+            project.sets[shot.bg]?.name ||
+            shot.bg;
+          const plannedActors =
+            shot.actors.map((a) => a.id).join(', ') ||
+            project.storyBible.characters[0]?.id ||
+            'hero';
+          const spoken = getSpokenTextForWindow(
+            project,
+            shot.start,
+            shot.end,
+            startIdx + localIdx === allPlannedShots.length - 1,
+          );
+          return `- Shot ${globalNum} [${shot.start.toFixed(2)}s–${shot.end.toFixed(2)}s] | LOCKED bg: "${shot.bg}" (${sceneName}) | planned_actors: [${plannedActors}] | tag: "${shot.location_tag || sceneName}"${
+            shot.notes ? ` | scene_note: "${shot.notes}"` : ''
+          }${spoken ? ` | VO spoken: "${spoken}"` : ''}`;
+        })
+      : beats.length > 0
+        ? beats.map(
+            (b) =>
+              `- Beat ${b.id} [${b.start.toFixed(1)}s–${b.end.toFixed(1)}s] ${b.sceneTitle}: "${b.text}"`,
+          )
+        : [
+            `- Beat 1 [0.0s–${totalDuration.toFixed(1)}s] Episode Opening: "${project.storyBible.story_title}"`,
+          ];
+
+  const firstTargetShot = targetShots[0];
+  const exampleStart = firstTargetShot ? Number(firstTargetShot.start.toFixed(2)) : 0.0;
+  const exampleEnd = firstTargetShot
+    ? Number(firstTargetShot.end.toFixed(2))
+    : Math.min(3.5, totalDuration);
+  const exampleBg =
+    firstTargetShot?.bg ||
+    project.storyBible.locations[0]?.id ||
+    Object.keys(project.sets)[0] ||
+    'main_stage';
+  const exampleActor =
+    firstTargetShot?.actors[0]?.id ||
+    project.storyBible.characters[0]?.id ||
+    Object.keys(project.sprites)[0] ||
+    'hero';
+  const exampleSfxT = Number((exampleStart + Math.min(1.2, Math.max(0.3, (exampleEnd - exampleStart) * 0.4))).toFixed(2));
+  const exampleHitT = Number((exampleStart + Math.min(2.2, Math.max(0.5, (exampleEnd - exampleStart) * 0.7))).toFixed(2));
+
+  const headerTitle = isBatchMode
+    ? `AvEsLuTion Studio — Step 7: AI Stage Director & Visual Placement Plan — Batch ${
+        options?.batchNumber ?? Math.floor(startIdx / Math.max(1, targetShots.length)) + 1
+      } of ${options?.totalBatches ?? Math.ceil(allPlannedShots.length / Math.max(1, targetShots.length))} (Shots ${
+        startIdx + 1
+      }–${startIdx + targetShots.length} of ${allPlannedShots.length})`
+    : `AvEsLuTion Studio — Step 7: AI Stage Director & Visual Placement Plan (Aligned 1-to-1 with Step 4 Scene Plan)`;
+
+  const includeMusicFields = !isBatchMode || startIdx === 0;
+  const jsonLines: string[] = [
+    `6. REQUIRED OUTPUT — RETURN ONLY VALID JSON (NO MARKDOWN PROSE OUTSIDE JSON):`,
+    `{`,
+    `  "director_notes": "Brief 1-2 sentence staging concept explaining sizes, callout timing, and comedic/dramatic contrast.",`,
+  ];
+  if (includeMusicFields) {
+    jsonLines.push(
+      `  "music_mood": "${project.storyboard.meta.music_mood}",`,
+      `  "music_acts": [`,
+      `    { "start": 0, "end": ${(totalDuration * 0.45).toFixed(1)}, "mood": "playful_origin" },`,
+      `    { "start": ${(totalDuration * 0.45).toFixed(1)}, "end": ${totalDuration.toFixed(1)}, "mood": "epic_battle" }`,
+      `  ],`,
+    );
+  }
+  jsonLines.push(
+    `  "shots": [`,
+    `    {`,
+    `      "shot_number": ${startIdx + 1},`,
+    `      "start": ${exampleStart},`,
+    `      "end": ${exampleEnd},`,
+    `      "bg": "${exampleBg}",`,
+    `      "location_tag": "SHORT PLACE / YEAR TAG",`,
+    `      "transition": "cut",`,
+    `      "fg_parallax": "sparkles",`,
+    `      "camera": { "preset": "dramatic_push" },`,
+    `      "actors": [`,
+    `        { "id": "${exampleActor}", "x": 640, "y": 935, "height": 610, "flip_x": false, "motion": "hop", "emote": "sparkle", "glow": 0.6, "lipsync": true, "enter_transition": "fade_pop", "exit_transition": "fade", "fade_in": 0.35, "fade_out": 0.35 }`,
+    `      ],`,
+    `      "overlays": [`,
+    `        { "type": "callout", "main": "2-4 WORD HOOK", "x": 960, "y": 175, "color": "gold" },`,
+    `        { "type": "speech_bubble", "text": "WAIT—WHAT?!", "x": 980, "y": 330, "style": "shout", "tail": "bottom-left", "color": "gold", "scale": 1.0 },`,
+    `        { "type": "graphic_asset", "assetId": "fx_shock_lines", "x": 790, "y": 390, "size": 160, "animation": "shake" },`,
+    `        { "type": "prop_sticker", "icon": "👑", "x": 450, "y": 540, "size": 120, "rotation": -10, "animation": "float" }`,
+    `      ]`,
+    `    }`,
+    `  ],`,
+    `  "sfx": [`,
+    `    { "t": ${exampleSfxT}, "type": "pop", "gain": 0.7 }`,
+    `  ],`,
+    `  "impacts": [`,
+    `    { "t": ${exampleHitT}, "style": "flash" }`,
+    `  ],`,
+    `  "shakes": [`,
+    `    { "t": ${exampleHitT}, "frames": 8, "amp": 14 }`,
+    `  ]`,
+    `}`,
+  );
+
+  const directorRules =
+    targetShots.length > 0
+      ? [
+          `Strict Director Alignment Rules (DO NOT BREAK SCENE PLAN ALIGNMENT):`,
+          `- Return EXACTLY ${targetShots.length} shot(s) matching Shots ${startIdx + 1}–${
+            startIdx + targetShots.length
+          } from Section 5 IN EXACT ORDER (${windowStart.toFixed(2)}s through ${windowEnd.toFixed(
+            2,
+          )}s).`,
+          `- Preserve every shot's exact "shot_number", "start", "end", and LOCKED "bg" scene ID from Section 5. NEVER merge, drop, skip, or invent extra shots, and NEVER replace a planned "bg" with another scene.`,
+          `- Start from each shot's "planned_actors" and optionally swap to a better expression/action variant from Section 3 or add a reacting 2nd/3rd actor (1–3 actors/shot). Set "fade_in": 0 and "enter_transition": "none" if the SAME character stays standing from the immediately previous shot so they never blink.`,
+          `- Keep ~3s shots clean and readable: at most 1 short speech bubble + 1–2 Comic FX / Callout PNGs / props on peak beats (leave calmer beats clean without clutter).`,
+          `- Place "sfx", "impacts", and "shakes" at exact timestamps inside [${windowStart.toFixed(
+            2,
+          )}s..${windowEnd.toFixed(2)}s] synced to key spoken words and Callout PNGs (callout_pow, callout_boom, callout_plot_twist, callout_betrayal, callout_gasps).`,
+        ]
+      : [
+          `Director Pacing Rules:`,
+          `- Produce 6 to ${Math.max(8, beats.length + 2)} well-paced shots covering 0.0s through ${totalDuration.toFixed(1)}s with contiguous start/end times.`,
+          `- Keep each shot clean and readable: 1–3 actors, at most 1 speech bubble + 1–2 Comic FX / Callout PNGs / props per shot. Never overcrowd.`,
+          `- Use expression variants from Section 3 (e.g. rage/shocked/laughing) whenever tone shifts, vary character height (560–680 for hero close-ups vs 440–540 for wider two-shots), and pair "graphic_asset" callouts (callout_pow, callout_boom, callout_plot_twist, callout_betrayal, callout_gasps) with matching "sfx" & "shakes" timestamps.`,
+        ];
 
   return [
-    `AvEsLuTion Studio — AI Stage Director & Visual Placement Plan Request`,
+    headerTitle,
     `=====================================================================`,
-    `Episode: "${project.storyBible.story_title}" (${totalDuration.toFixed(1)}s total)`,
+    `Episode: "${project.storyBible.story_title}" (${totalDuration.toFixed(1)}s total${
+      isMasterAudioLocked && project.vo.masterAudioFileName
+        ? ` · Locked Step 3 VO: "${project.vo.masterAudioFileName}"`
+        : ''
+    })`,
     `Locked Frame Coordinate System: 1920×1080 virtual canvas (${aspectHint}).`,
-    `Note: Scenes and Cast Sprites are ALREADY LOCKED. Your job is to act as Visual Director & Stage Choreographer — deciding EXACTLY which character variant appears in each shot, their screen position (x, y), size (height px), facing direction (flip_x), body motion, emote badge, comic speech bubbles, Callout PNGs, Comic FX icons, emoji props, camera moves, transitions, and synced SFX before final fine-tuning.`,
+    `Note: Step 3 (Voiceover), Step 4 (Scene Plan), Step 5 (Background Scenes), and Step 6 (Cast Sprites) are ALREADY LOCKED. Your job is to choreograph character variants, screen positions (x, y), sizes (height px), facing (flip_x), motion, emotes, speech bubbles, Callout PNGs, Comic FX, props, camera moves, and SFX directly INSIDE the locked shot skeleton in Section 5.`,
     ``,
     `1. STAGE COORDINATE & SIZING RULES (1920×1080):`,
     `- Actor horizontal x: 260 (far left) | 600 (left-center) | 960 (dead center) | 1320 (right-center) | 1660 (far right).`,
@@ -1487,8 +1782,8 @@ export function buildStagePlacementPlanPrompt(project: ChibiProject): string {
     `- flip_x: false faces default right/forward; true mirrors horizontally (use true on right-side characters so two characters face each other cleanly!).`,
     `- Keep y=940..1055 CLEAR of overlays (bottom karaoke caption safe zone). Place Speech Bubbles & Comic FX around y=180..540 near the speaker.`,
     ``,
-    `2. LOCKED BACKGROUND SCENE IDs ("bg" — use ONLY these exact IDs):`,
-    ...sceneCatalog,
+    `2. LOCKED BACKGROUND SCENE IDs ("bg" — use ONLY the locked ID assigned to each shot):`,
+    ...locCatalogRows,
     ``,
     `3. LOCKED CAST SPRITE IDs ("actors[].id" — swap expression/action variants across shots):`,
     ...castCatalog,
@@ -1508,52 +1803,12 @@ export function buildStagePlacementPlanPrompt(project: ChibiProject): string {
     `- Sound Effects ("sfx[].type"): ${sfxList}`,
     `- Music Moods ("music_mood" / "music_acts[].mood"): ${VALID_MOODS.join(' | ')}`,
     ``,
-    `5. TIMED NARRATION BEATS (align shot start/end & SFX timings to these beats):`,
-    ...beatLines,
+    section5Title,
+    ...section5Lines,
     ``,
-    `6. REQUIRED OUTPUT — RETURN ONLY VALID JSON (NO MARKDOWN PROSE OUTSIDE JSON):`,
-    `{`,
-    `  "director_notes": "Brief 1-2 sentence staging concept explaining sizes, callout timing, and comedic/dramatic contrast.",`,
-    `  "music_mood": "${project.storyboard.meta.music_mood}",`,
-    `  "music_acts": [`,
-    `    { "start": 0, "end": ${(totalDuration * 0.45).toFixed(1)}, "mood": "playful_origin" },`,
-    `    { "start": ${(totalDuration * 0.45).toFixed(1)}, "end": ${totalDuration.toFixed(1)}, "mood": "epic_battle" }`,
-    `  ],`,
-    `  "shots": [`,
-    `    {`,
-    `      "start": 0.0,`,
-    `      "end": 6.5,`,
-    `      "bg": "${project.storyBible.locations[0]?.id || Object.keys(project.sets)[0] || 'main_stage'}",`,
-    `      "location_tag": "SHORT PLACE / YEAR TAG",`,
-    `      "transition": "cut",`,
-    `      "fg_parallax": "sparkles",`,
-    `      "camera": { "preset": "dramatic_push" },`,
-    `      "actors": [`,
-    `        { "id": "${project.storyBible.characters[0]?.id || Object.keys(project.sprites)[0] || 'hero'}", "x": 640, "y": 935, "height": 610, "flip_x": false, "motion": "hop", "emote": "sparkle", "glow": 0.6, "lipsync": true, "enter_transition": "fade_pop", "exit_transition": "fade", "fade_in": 0.35, "fade_out": 0.35 }`,
-    `      ],`,
-    `      "overlays": [`,
-    `        { "type": "callout", "main": "2-4 WORD HOOK", "x": 960, "y": 175, "color": "gold" },`,
-    `        { "type": "speech_bubble", "text": "WAIT—WHAT?!", "x": 980, "y": 330, "style": "shout", "tail": "bottom-left", "color": "gold", "scale": 1.0 },`,
-    `        { "type": "graphic_asset", "assetId": "fx_shock_lines", "x": 790, "y": 390, "size": 160, "animation": "shake" },`,
-    `        { "type": "prop_sticker", "icon": "👑", "x": 450, "y": 540, "size": 120, "rotation": -10, "animation": "float" }`,
-    `      ]`,
-    `    }`,
-    `  ],`,
-    `  "sfx": [`,
-    `    { "t": 1.4, "type": "pop", "gain": 0.7 }`,
-    `  ],`,
-    `  "impacts": [`,
-    `    { "t": 3.2, "style": "flash" }`,
-    `  ],`,
-    `  "shakes": [`,
-    `    { "t": 3.2, "frames": 8, "amp": 14 }`,
-    `  ]`,
-    `}`,
+    ...jsonLines,
     ``,
-    `Director Pacing Rules:`,
-    `- Produce 6 to ${Math.max(8, beats.length + 2)} well-paced shots covering 0.0s through ${totalDuration.toFixed(1)}s with contiguous start/end times.`,
-    `- Keep each shot clean and readable: 1–3 actors, at most 1 speech bubble + 1–2 Comic FX / Callout PNGs / props per shot. Never overcrowd.`,
-    `- Use expression variants from Section 3 (e.g. rage/shocked/laughing) whenever tone shifts, vary character height (560–680 for hero close-ups vs 440–540 for wider two-shots), and pair "graphic_asset" callouts (callout_pow, callout_boom, callout_plot_twist, callout_betrayal, callout_gasps) with matching "sfx" & "shakes" timestamps.`,
+    ...directorRules,
   ].join('\n');
 }
 
@@ -1575,12 +1830,15 @@ function resolveGraphicAssetItem(rawId: unknown, rawLabel?: unknown) {
 }
 
 /**
- * Parses Gemini's Step 5 AI Stage Placement Plan JSON and validates all scene IDs,
+ * Parses Gemini's Step 7 AI Stage Placement Plan JSON and validates all scene IDs,
  * cast IDs, Studio Graphic Assets, Speech Bubbles, Props, Camera Presets, and SFX cues.
+ * When `lockScenePlanLayout` or batch options are provided, locks shots 1-to-1 to the
+ * Step 4 Scene Plan's exact timings and background scenes (and merges batch slices safely).
  */
 export function parseStagePlacementPlanResponse(
   rawText: string,
   project: ChibiProject,
+  options?: StagePlanBatchOptions,
 ): ParsedStagePlacementPlan {
   const raw = extractJsonFromBridgeReply(rawText) as Record<string, unknown>;
   const root =
@@ -1633,7 +1891,12 @@ export function parseStagePlacementPlanResponse(
   };
 
   const { totalDuration } = computeTimedVoBeats(project);
-  const evenShotDur = Number((totalDuration / rawShots.length).toFixed(2));
+  const plannedShots = project.storyboard.shots;
+  const isBatchMode =
+    options?.startShotIndex !== undefined &&
+    options?.shotCount !== undefined &&
+    plannedShots.length > 0;
+  const lockLayout = Boolean((options?.lockScenePlanLayout || isBatchMode) && plannedShots.length > 0);
 
   let actorPlacements = 0;
   let speechBubbles = 0;
@@ -1641,26 +1904,23 @@ export function parseStagePlacementPlanResponse(
   let propStickers = 0;
   let callouts = 0;
 
-  let cursor = 0;
-  const shots: StoryboardShot[] = rawShots.map((sh: any, idx: number) => {
-    const rawStart = Number(sh?.start);
-    const rawEnd = Number(sh?.end);
-    const start =
-      Number.isFinite(rawStart) && rawStart >= cursor - 0.5
-        ? Number(Math.max(0, idx === 0 ? Math.min(rawStart, 0.25) : cursor).toFixed(2))
-        : Number(cursor.toFixed(2));
-    const plannedDur =
-      Number.isFinite(rawEnd) && rawEnd > start + 0.5
-        ? rawEnd - start
-        : evenShotDur;
-    const end = Number((start + Math.max(0.8, plannedDur)).toFixed(2));
-    cursor = end;
-
-    const bg = resolveBg(sh?.bg ?? sh?.location ?? sh?.scene, idx);
+  const parseSingleShot = (
+    sh: any,
+    idx: number,
+    start: number,
+    end: number,
+    lockedBg?: string,
+    plannedRef?: StoryboardShot,
+  ): StoryboardShot => {
+    const bg = lockedBg || resolveBg(sh?.bg ?? sh?.location ?? sh?.scene ?? plannedRef?.bg, idx);
     const locObj = project.storyBible.locations.find((l) => l.id === bg);
 
     // Actors
-    const rawActors = Array.isArray(sh?.actors) ? sh.actors : [fallbackChar];
+    const fallbackActors =
+      plannedRef && plannedRef.actors.length > 0
+        ? plannedRef.actors.map((a) => a.id)
+        : [fallbackChar];
+    const rawActors = Array.isArray(sh?.actors) && sh.actors.length > 0 ? sh.actors : fallbackActors;
     const actors: StageActor[] = (rawActors.length > 0 ? rawActors : [fallbackChar])
       .slice(0, 4)
       .map((a: any, aIdx: number, arr: any[]) => {
@@ -1693,7 +1953,9 @@ export function parseStagePlacementPlanResponse(
           flip_x: isObj ? Boolean(a.flip_x ?? a.flipX) : aIdx === 1,
           motion: VALID_MOTIONS.includes(motionCandidate) ? motionCandidate : 'breathe',
           emote: VALID_EMOTES.includes(emoteCandidate) ? emoteCandidate : 'none',
-          glow: Number(clampNum(isObj ? a.glow : aIdx === 0 ? 0.5 : 0.25, 0, 1, aIdx === 0 ? 0.5 : 0.25).toFixed(2)),
+          glow: Number(
+            clampNum(isObj ? a.glow : aIdx === 0 ? 0.5 : 0.25, 0, 1, aIdx === 0 ? 0.5 : 0.25).toFixed(2),
+          ),
           lipsync: isObj && a.lipsync !== undefined ? Boolean(a.lipsync) : aIdx === 0,
           rotation:
             isObj && a.rotation !== undefined
@@ -1717,7 +1979,7 @@ export function parseStagePlacementPlanResponse(
 
     // Camera
     const camRaw = sh?.camera && typeof sh.camera === 'object' ? sh.camera : {};
-    const presetKey = String(camRaw.preset || '') as CameraPreset;
+    const presetKey = String(camRaw.preset || plannedRef?.camera?.preset || '') as CameraPreset;
     const presetSpec = VALID_CAMERA_PRESETS[presetKey] || VALID_CAMERA_PRESETS.zoom_in;
     const zoomArr: [number, number] =
       Array.isArray(camRaw.zoom) && camRaw.zoom.length >= 2
@@ -1762,7 +2024,10 @@ export function parseStagePlacementPlanResponse(
           tail: VALID_BUBBLE_TAILS.includes(ov.tail) ? ov.tail : 'bottom-left',
           color: VALID_BUBBLE_COLORS.includes(ov.color) ? ov.color : 'white',
           scale: Number(clampNum(ov.scale, 0.6, 1.8, 1).toFixed(2)),
-          at: ov.at !== undefined ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2)) : undefined,
+          at:
+            ov.at !== undefined
+              ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2))
+              : undefined,
         };
         overlays.push(bubble);
         speechBubbles++;
@@ -1781,10 +2046,14 @@ export function parseStagePlacementPlanResponse(
           x: Math.round(clampNum(ov.x, 120, 1800, 960)),
           y: Math.round(clampNum(ov.y, 110, 820, asset.category === 'callout' ? 280 : 410)),
           size: Math.round(clampNum(ov.size, 64, 640, asset.defaultSize)),
-          rotation: ov.rotation !== undefined ? Math.round(clampNum(ov.rotation, -45, 45, 0)) : undefined,
+          rotation:
+            ov.rotation !== undefined ? Math.round(clampNum(ov.rotation, -45, 45, 0)) : undefined,
           flip_x: Boolean(ov.flip_x ?? ov.flipX),
           animation: VALID_GRAPHIC_ANIMS.includes(ov.animation) ? ov.animation : asset.defaultAnim,
-          at: ov.at !== undefined ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2)) : undefined,
+          at:
+            ov.at !== undefined
+              ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2))
+              : undefined,
         };
         overlays.push(graphic);
         graphicAssets++;
@@ -1801,7 +2070,8 @@ export function parseStagePlacementPlanResponse(
           x: Math.round(clampNum(ov.x, 100, 1820, 480)),
           y: Math.round(clampNum(ov.y, 110, 860, 520)),
           size: Math.round(clampNum(ov.size, 48, 300, 120)),
-          rotation: ov.rotation !== undefined ? Math.round(clampNum(ov.rotation, -180, 180, 0)) : undefined,
+          rotation:
+            ov.rotation !== undefined ? Math.round(clampNum(ov.rotation, -180, 180, 0)) : undefined,
           flip_x: Boolean(ov.flip_x ?? ov.flipX),
           animation:
             ov.animation === 'float' ||
@@ -1810,7 +2080,10 @@ export function parseStagePlacementPlanResponse(
             ov.animation === 'shake'
               ? ov.animation
               : 'float',
-          at: ov.at !== undefined ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2)) : undefined,
+          at:
+            ov.at !== undefined
+              ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2))
+              : undefined,
         };
         overlays.push(sticker);
         propStickers++;
@@ -1866,73 +2139,237 @@ export function parseStagePlacementPlanResponse(
       }
     }
 
+    const noteStr = String(sh?.scene_note || sh?.notes || plannedRef?.notes || '').trim();
     return {
       start,
       end,
       bg,
       camera,
-      transition: VALID_TRANSITIONS.includes(sh?.transition) ? sh.transition : idx === 0 ? 'cut' : 'whip_pan',
+      transition: VALID_TRANSITIONS.includes(sh?.transition)
+        ? sh.transition
+        : idx === 0
+          ? 'cut'
+          : 'whip_pan',
       fg_parallax: VALID_PARALLAX.includes(sh?.fg_parallax) ? sh.fg_parallax : 'sparkles',
-      location_tag: String(sh?.location_tag || locObj?.name || '')
+      location_tag: String(
+        sh?.location_tag || plannedRef?.location_tag || locObj?.name || '',
+      )
         .toUpperCase()
         .slice(0, 32),
+      ...(noteStr ? { notes: noteStr } : {}),
       actors,
       overlays,
     };
-  });
+  };
 
-  // Ensure final shot reaches episode totalDuration cleanly
-  if (shots.length > 0 && shots[shots.length - 1].end < totalDuration - 0.5) {
-    shots[shots.length - 1].end = Number(totalDuration.toFixed(2));
+  let shots: StoryboardShot[];
+  let alignment: StagePlanAlignmentReport | undefined;
+  let batchWindowRange: [number, number] | null = null;
+
+  if (lockLayout) {
+    const startIdx = isBatchMode
+      ? Math.max(0, Math.min(plannedShots.length - 1, options!.startShotIndex!))
+      : 0;
+    const sliceCount = isBatchMode
+      ? Math.max(1, Math.min(options!.shotCount!, plannedShots.length - startIdx))
+      : plannedShots.length;
+    const targetPlannedSlice = plannedShots.slice(startIdx, startIdx + sliceCount);
+
+    const slotMap = new Map<number, any>();
+    const unmatched: any[] = [];
+    for (const sh of rawShots) {
+      const num = Number((sh as any)?.shot_number);
+      if (
+        Number.isInteger(num) &&
+        num >= startIdx + 1 &&
+        num <= startIdx + targetPlannedSlice.length &&
+        !slotMap.has(num - 1 - startIdx)
+      ) {
+        slotMap.set(num - 1 - startIdx, sh);
+      } else {
+        unmatched.push(sh);
+      }
+    }
+    let uIdx = 0;
+    for (let li = 0; li < targetPlannedSlice.length && uIdx < unmatched.length; li++) {
+      if (!slotMap.has(li)) {
+        slotMap.set(li, unmatched[uIdx++]);
+      }
+    }
+
+    let matchedBgCount = 0;
+    const parsedSlice: StoryboardShot[] = targetPlannedSlice.map((plannedRef, localIdx) => {
+      const globalIdx = startIdx + localIdx;
+      const sh = slotMap.get(localIdx);
+      if (!sh) {
+        actorPlacements += plannedRef.actors.length;
+        return structuredClone(plannedRef);
+      }
+      if (!sh.bg || resolveBg(sh.bg, globalIdx) === plannedRef.bg) {
+        matchedBgCount++;
+      }
+      return parseSingleShot(
+        sh,
+        globalIdx,
+        Number(plannedRef.start.toFixed(2)),
+        Number(plannedRef.end.toFixed(2)),
+        plannedRef.bg,
+        plannedRef,
+      );
+    });
+
+    if (isBatchMode) {
+      shots = [
+        ...plannedShots.slice(0, startIdx),
+        ...parsedSlice,
+        ...plannedShots.slice(startIdx + sliceCount),
+      ];
+      batchWindowRange = [
+        targetPlannedSlice[0]?.start ?? 0,
+        targetPlannedSlice[targetPlannedSlice.length - 1]?.end ?? totalDuration,
+      ];
+      alignment = {
+        plannedShotCount: targetPlannedSlice.length,
+        matchedBgCount,
+        timingAligned: true,
+        isBatchMerge: true,
+        batchRange: [startIdx + 1, startIdx + targetPlannedSlice.length],
+      };
+    } else {
+      shots = parsedSlice;
+      alignment = {
+        plannedShotCount: targetPlannedSlice.length,
+        matchedBgCount,
+        timingAligned: true,
+        isBatchMerge: false,
+      };
+    }
+  } else {
+    const evenShotDur = Number((totalDuration / rawShots.length).toFixed(2));
+    let cursor = 0;
+    let matchedBgCount = 0;
+    shots = rawShots.map((sh: any, idx: number) => {
+      const rawStart = Number(sh?.start);
+      const rawEnd = Number(sh?.end);
+      const start =
+        Number.isFinite(rawStart) && rawStart >= cursor - 0.5
+          ? Number(Math.max(0, idx === 0 ? Math.min(rawStart, 0.25) : cursor).toFixed(2))
+          : Number(cursor.toFixed(2));
+      const plannedDur =
+        Number.isFinite(rawEnd) && rawEnd > start + 0.5 ? rawEnd - start : evenShotDur;
+      const end = Number((start + Math.max(0.8, plannedDur)).toFixed(2));
+      cursor = end;
+
+      const shotNum = Number(sh?.shot_number);
+      const plannedRef =
+        Number.isInteger(shotNum) && shotNum >= 1 && shotNum <= plannedShots.length
+          ? plannedShots[shotNum - 1]
+          : plannedShots[idx];
+      const built = parseSingleShot(sh, idx, start, end, undefined, plannedRef);
+      if (plannedRef && built.bg === plannedRef.bg) matchedBgCount++;
+      return built;
+    });
+
+    // Ensure final shot reaches episode totalDuration cleanly
+    if (shots.length > 0 && shots[shots.length - 1].end < totalDuration - 0.5) {
+      shots[shots.length - 1].end = Number(totalDuration.toFixed(2));
+    }
+
+    if (plannedShots.length > 0) {
+      alignment = {
+        plannedShotCount: plannedShots.length,
+        matchedBgCount,
+        timingAligned: shots.length === plannedShots.length,
+        isBatchMerge: false,
+      };
+    }
   }
 
   const maxTime = shots[shots.length - 1]?.end || totalDuration;
-  const sfx: SfxCue[] = Array.isArray(root?.sfx)
+  const minCueTime = batchWindowRange ? batchWindowRange[0] : 0;
+  const maxCueTime = batchWindowRange ? batchWindowRange[1] : maxTime;
+
+  const parsedSfx: SfxCue[] = Array.isArray(root?.sfx)
     ? root.sfx
         .map((c: any): SfxCue | null => {
           const sfxType = String(c?.type || '').toLowerCase() as SfxType;
           if (!VALID_SFX_TYPES.has(sfxType)) return null;
           return {
-            t: Number(clampNum(c?.t, 0, maxTime, 0).toFixed(2)),
+            t: Number(clampNum(c?.t, minCueTime, maxCueTime, minCueTime).toFixed(2)),
             type: sfxType,
             gain: Number(clampNum(c?.gain, 0.1, 1.0, 0.7).toFixed(2)),
           };
         })
         .filter((x): x is SfxCue => x !== null)
-        .sort((a, b) => a.t - b.t)
     : [];
 
-  const impacts: ImpactCue[] = Array.isArray(root?.impacts)
+  const parsedImpacts: ImpactCue[] = Array.isArray(root?.impacts)
     ? root.impacts
         .map((c: any): ImpactCue | null => {
           const style: ImpactStyle =
             c?.style === 'chromatic' ? 'chromatic' : c?.style === 'flash' ? 'flash' : 'none';
           if (style === 'none') return null;
           return {
-            t: Number(clampNum(c?.t, 0, maxTime, 0).toFixed(2)),
+            t: Number(clampNum(c?.t, minCueTime, maxCueTime, minCueTime).toFixed(2)),
             style,
           };
         })
         .filter((x): x is ImpactCue => x !== null)
-        .sort((a, b) => a.t - b.t)
     : [];
 
-  const shakes: ShakeCue[] = Array.isArray(root?.shakes)
-    ? root.shakes
-        .map((c: any) => ({
-          t: Number(clampNum(c?.t, 0, maxTime, 0).toFixed(2)),
-          frames: Math.round(clampNum(c?.frames, 3, 24, 8)),
-          amp: Math.round(clampNum(c?.amp, 4, 36, 14)),
-        }))
-        .sort((a: ShakeCue, b: ShakeCue) => a.t - b.t)
+  const parsedShakes: ShakeCue[] = Array.isArray(root?.shakes)
+    ? root.shakes.map((c: any) => ({
+        t: Number(clampNum(c?.t, minCueTime, maxCueTime, minCueTime).toFixed(2)),
+        frames: Math.round(clampNum(c?.frames, 3, 24, 8)),
+        amp: Math.round(clampNum(c?.amp, 4, 36, 14)),
+      }))
     : [];
 
-  const musicMood = root?.music_mood ? normalizeMood(root.music_mood, project.storyboard.meta.music_mood) : undefined;
-  const rawActs = Array.isArray(root?.music_acts)
-    ? root.music_acts
-    : Array.isArray(root?.audio_acts)
-      ? root.audio_acts
-      : [];
+  const sfx: SfxCue[] = (
+    batchWindowRange
+      ? [
+          ...project.storyboard.sfx.filter(
+            (c) => c.t < batchWindowRange![0] - 0.01 || c.t > batchWindowRange![1] + 0.01,
+          ),
+          ...parsedSfx,
+        ]
+      : parsedSfx
+  ).sort((a, b) => a.t - b.t);
+
+  const impacts: ImpactCue[] = (
+    batchWindowRange
+      ? [
+          ...project.storyboard.impacts.filter(
+            (c) => c.t < batchWindowRange![0] - 0.01 || c.t > batchWindowRange![1] + 0.01,
+          ),
+          ...parsedImpacts,
+        ]
+      : parsedImpacts
+  ).sort((a, b) => a.t - b.t);
+
+  const shakes: ShakeCue[] = (
+    batchWindowRange
+      ? [
+          ...project.storyboard.shakes.filter(
+            (c) => c.t < batchWindowRange![0] - 0.01 || c.t > batchWindowRange![1] + 0.01,
+          ),
+          ...parsedShakes,
+        ]
+      : parsedShakes
+  ).sort((a, b) => a.t - b.t);
+
+  const allowMusicUpdate = !isBatchMode || (options?.startShotIndex ?? 0) === 0;
+  const musicMood =
+    allowMusicUpdate && root?.music_mood
+      ? normalizeMood(root.music_mood, project.storyboard.meta.music_mood)
+      : undefined;
+  const rawActs = allowMusicUpdate
+    ? Array.isArray(root?.music_acts)
+      ? root.music_acts
+      : Array.isArray(root?.audio_acts)
+        ? root.audio_acts
+        : []
+    : [];
   const audioActs: AudioAct[] | undefined =
     rawActs.length > 0
       ? rawActs.map((act: any, idx: number) => ({
@@ -1966,6 +2403,7 @@ export function parseStagePlacementPlanResponse(
       impactCount: impacts.length,
       shakeCount: shakes.length,
     },
+    alignment,
   };
 }
 
@@ -2011,19 +2449,22 @@ export function computeRecommendedScenePlanTargets(
 }
 
 /**
- * Step 3 Detailed ~3s Scene & Cast Planner Prompt:
- * Takes the story & full spoken VO script from Step 2 and breaks it into ~3s visual scenes
- * aligned cleanly into 3×3 scene batches (9..45 scenes) + up to 36 expressive chibi cast sprites.
+ * Step 4 Detailed ~3s Scene & Cast Planner Prompt:
+ * Takes the locked spoken VO script & real audio timing from Step 3 and breaks it into ~3s visual scenes
+ * aligned cleanly into 3×3 scene batches (9..45 scenes) + up to 36 expressive chibi cast sprites,
+ * producing the exact shot skeleton that Step 5, Step 6, and Step 7 (AI Stage Plan) follow 1-to-1.
  */
 export function buildDetailedScenePlanPrompt(
   project: ChibiProject,
   pacingSec = 3,
   forcedBatchCount?: number,
 ): string {
-  const { beats, totalDuration } = computeTimedVoBeats(project);
-  const effectiveDuration = project.vo.masterDurationSec && project.vo.masterDurationSec > 1
-    ? project.vo.masterDurationSec
-    : totalDuration;
+  const { beats, totalDuration, isMasterAudioLocked } = computeTimedVoBeats(project);
+  const effectiveDuration = isMasterAudioLocked
+    ? totalDuration
+    : project.vo.masterDurationSec && project.vo.masterDurationSec > 1
+      ? project.vo.masterDurationSec
+      : totalDuration;
 
   const baseTargets = computeRecommendedScenePlanTargets(effectiveDuration, pacingSec);
   const batchCount = forcedBatchCount
@@ -2044,17 +2485,22 @@ export function buildDetailedScenePlanPrompt(
       ? beats.map((b) => `- Beat ${b.id} [${b.start.toFixed(1)}s–${b.end.toFixed(1)}s] ${b.sceneTitle}: "${b.text}"`)
       : [`- Beat 1 [0.0s–${effectiveDuration.toFixed(1)}s] "${project.storyBible.story_title}"`];
 
+  const durationSourceLine = isMasterAudioLocked
+    ? `Locked Step 3 Voiceover: "${project.vo.masterAudioFileName || 'Master Audio'}" (${effectiveDuration.toFixed(1)}s exact duration)`
+    : `Estimated Script Duration: ~${effectiveDuration.toFixed(1)}s (from Step 2/3 script beats)`;
+
   return [
-    `AvEsLuTion Studio — Step 3: Detailed ~${baseTargets.pacingSec}-Second Visual Scene & Cast Planner`,
+    `AvEsLuTion Studio — Step 4: Detailed ~${baseTargets.pacingSec}-Second Visual Scene & Cast Planner`,
     `====================================================================================`,
     `Episode: "${project.storyBible.story_title}"`,
-    `Episode Duration: ${effectiveDuration.toFixed(1)}s | Scene Pacing: ~${baseTargets.pacingSec}s per visual scene`,
+    `${durationSourceLine} | Scene Pacing: ~${baseTargets.pacingSec}s per visual scene`,
     `Exact Visual Targets: ${targetSceneCount} distinct 16:9 Scenes (${batchCount} batches of 3×3 = ${batchCount}×9 scenes) + ${targetCastCount} expressive Cast Poses (fits up to 6×6 sheet)`,
+    `Pipeline Contract: Step 5 paints every scene in "locations" (3×3 batches), Step 6 renders every pose in "characters" (up to 6×6 sheet), and Step 7 (AI Stage Plan) choreographs coordinates, sizes, camera moves, speech bubbles, Comic FX, props, and SFX directly inside these exact planned "shots".`,
     ``,
     `1. CORE CAST TO EXPAND (keep headgear, attire, and signature_prop consistent across variants):`,
     coreCast || `- "hero" | Lead Hero`,
     ``,
-    `2. LOCKED SPOKEN VOICEOVER SCRIPT BEATS (plan every ~${baseTargets.pacingSec}s visual cut directly to these lines):`,
+    `2. LOCKED STEP 3 VOICEOVER SCRIPT BEATS (plan every ~${baseTargets.pacingSec}s visual cut directly to these timed lines):`,
     ...beatLines,
     ``,
     `3. RETURN ONLY ONE VALID JSON OBJECT (zero commentary outside JSON):`,
@@ -2085,11 +2531,13 @@ export function buildDetailedScenePlanPrompt(
     `  ],`,
     `  "shots": [`,
     `    {`,
+    `      "shot_number": 1,`,
     `      "start": 0.0,`,
     `      "end": ${baseTargets.pacingSec.toFixed(1)},`,
     `      "bg": "scene_01_establishing",`,
     `      "actors": ["hero_determined"],`,
     `      "location_tag": "SHORT PLACE TAG",`,
+    `      "scene_note": "Concise 1-line staging & action intent for Step 7 AI Stage Plan",`,
     `      "motion": "hop",`,
     `      "emote": "sparkle",`,
     `      "callout": "OPTIONAL 2-4 WORD HOOK"`,
@@ -2100,7 +2548,7 @@ export function buildDetailedScenePlanPrompt(
     `Strict Creative Rules:`,
     `- Generate EXACTLY ${targetSceneCount} distinct 16:9 "locations" ordered chronologically across Batch 1..${batchCount} (${targetSceneCount} = ${batchCount} × 9 scenes so every 3×3 batch sheet fills evenly!). Never repeat identical angles — vary wide vistas, dramatic close-up architectural corners, sunlit vs torchlit night frames, and action vantage points.`,
     `- Generate ${Math.min(36, Math.max(9, targetCastCount))} expressive chibi entries in "characters" (max 36 so they fit on a single 6×6 sheet or 3×3 batches) covering heroic, furious, shocked, sneaking, laughing, scheming, and defeated expressions/action poses needed by the ~${baseTargets.pacingSec}s shots.`,
-    `- Generate contiguous ~${baseTargets.pacingSec}s "shots" from 0.0s to ${effectiveDuration.toFixed(1)}s referencing ONLY your "locations[].id" and "characters[].id".`,
+    `- Generate EXACTLY ${targetSceneCount} contiguous ~${baseTargets.pacingSec}s "shots" from 0.0s to ${effectiveDuration.toFixed(1)}s mapped 1-to-1 chronologically to your "locations" (Shot 1 -> locations[0].id, ..., Shot ${targetSceneCount} -> locations[${targetSceneCount - 1}].id), referencing ONLY your "locations[].id" and "characters[].id".`,
     `- Keep all descriptions 100% public-domain historical or mythological and completely free of modern movie trademarks.`,
   ].join('\n');
 }
@@ -2204,9 +2652,10 @@ export function parseDetailedScenePlanResponse(
     2,
     Math.min(6, Number(root?.scene_pacing_sec) || defaultPacingSec),
   );
-  const { totalDuration } = computeTimedVoBeats(project);
-  const effectiveDuration =
-    project.vo.masterDurationSec && project.vo.masterDurationSec > 1
+  const { totalDuration, isMasterAudioLocked } = computeTimedVoBeats(project);
+  const effectiveDuration = isMasterAudioLocked
+    ? totalDuration
+    : project.vo.masterDurationSec && project.vo.masterDurationSec > 1
       ? project.vo.masterDurationSec
       : totalDuration;
 
@@ -2276,6 +2725,7 @@ export function parseDetailedScenePlanResponse(
       });
 
       const calloutText = typeof sh?.callout === 'string' ? sh.callout.trim() : '';
+      const noteText = String(sh?.scene_note || sh?.notes || sh?.visual_note || '').trim();
       return {
         start,
         end,
@@ -2292,6 +2742,7 @@ export function parseDetailedScenePlanResponse(
         )
           .toUpperCase()
           .slice(0, 32),
+        ...(noteText ? { notes: noteText } : {}),
         actors,
         overlays: calloutText
           ? [
@@ -2306,42 +2757,60 @@ export function parseDetailedScenePlanResponse(
           : [],
       };
     });
+
+    if (shots.length > 0 && cursor > 1 && Math.abs(cursor - effectiveDuration) > 0.25) {
+      const scale = effectiveDuration / cursor;
+      let prevEnd = 0;
+      shots = shots.map((sh, idx) => {
+        const start = Number(prevEnd.toFixed(2));
+        const isLast = idx === shots.length - 1;
+        const rawEnd = isLast
+          ? effectiveDuration
+          : Math.max(start + 0.5, sh.end * scale);
+        const end = Number(rawEnd.toFixed(2));
+        prevEnd = end;
+        return { ...sh, start, end };
+      });
+    }
   } else {
     // Auto-build contiguous ~3s shots 1:1 from all planned scenes
-    const perShot = Number(
-      Math.max(1.5, effectiveDuration / Math.max(1, locations.length)).toFixed(2),
-    );
-    shots = locations.map((loc, idx) => ({
-      start: Number((idx * perShot).toFixed(2)),
-      end: Number(((idx + 1) * perShot).toFixed(2)),
-      bg: loc.id,
-      camera: {
-        zoom: idx % 2 === 0 ? [1.0, 1.09] : [1.08, 1.0],
-        ease: 'linear',
-        preset: idx % 2 === 0 ? 'zoom_in' : 'zoom_out',
-      },
-      transition: idx === 0 ? 'cut' : 'whip_pan',
-      fg_parallax: 'sparkles',
-      location_tag: loc.name.toUpperCase().slice(0, 32),
-      actors: [
-        {
-          id: characters[idx % characters.length]?.id || fallbackChar,
-          x: 960,
-          y: 935,
-          height: 590,
-          flip_x: false,
-          motion: 'breathe',
-          emote: 'none',
-          glow: 0.5,
-          lipsync: true,
-          enter_transition: 'fade',
-          exit_transition: 'fade',
-          fade_in: 0.35,
-          fade_out: 0.35,
+    const perShot = effectiveDuration / Math.max(1, locations.length);
+    shots = locations.map((loc, idx) => {
+      const isLast = idx === locations.length - 1;
+      const start = Number((idx * perShot).toFixed(2));
+      const end = Number((isLast ? effectiveDuration : (idx + 1) * perShot).toFixed(2));
+      return {
+        start,
+        end: Math.max(start + 0.5, end),
+        bg: loc.id,
+        camera: {
+          zoom: idx % 2 === 0 ? [1.0, 1.09] : [1.08, 1.0],
+          ease: 'linear',
+          preset: idx % 2 === 0 ? 'zoom_in' : 'zoom_out',
         },
-      ],
-      overlays: [],
-    }));
+        transition: idx === 0 ? 'cut' : 'whip_pan',
+        fg_parallax: 'sparkles',
+        location_tag: loc.name.toUpperCase().slice(0, 32),
+        actors: [
+          {
+            id: characters[idx % characters.length]?.id || fallbackChar,
+            x: 960,
+            y: 935,
+            height: 590,
+            flip_x: false,
+            motion: 'breathe',
+            emote: 'none',
+            glow: 0.5,
+            lipsync: true,
+            enter_transition: 'fade',
+            exit_transition: 'fade',
+            fade_in: 0.35,
+            fade_out: 0.35,
+          },
+        ],
+        overlays: [],
+      };
+    });
   }
 
   return {

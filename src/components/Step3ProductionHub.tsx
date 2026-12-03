@@ -650,10 +650,10 @@ export function Step3ProductionHub({
             id="step3-hub-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            7. Voice, Storyboard &amp; Music
+            3. Voice &amp; Music
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Copy your clean spoken voiceover script into Gemini, drop the audio back, and tune your storyboard shots & soundtrack in one place.
+            Generate or upload your spoken voiceover audio first to lock exact episode duration &amp; synced captions, and pick your soundtrack before Step 4: Scene Planner.
           </p>
         </div>
 
@@ -667,12 +667,12 @@ export function Step3ProductionHub({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Next: Stage Editor
+          Next: Scene Planner
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      {/* 3-TAB HUB SWITCHER: Voiceover Script | Storyboard | Music & SFX */}
+      {/* 3-TAB HUB SWITCHER: Voiceover Script | Music & SFX | Storyboard */}
       <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         <button
           type="button"
@@ -694,6 +694,21 @@ export function Step3ProductionHub({
         <button
           type="button"
           onClick={() => {
+            playUiClick('soft');
+            setActiveTab('music');
+          }}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'music'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-sm'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+          }`}
+        >
+          <Music className="w-3.5 h-3.5" aria-hidden="true" />
+          Music &amp; SFX
+        </button>
+        <button
+          type="button"
+          onClick={() => {
             stopMoodMusicPreview();
             setPlayingMood(null);
             playUiClick('soft');
@@ -707,21 +722,6 @@ export function Step3ProductionHub({
         >
           <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
           Storyboard ({storyboard.shots.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            playUiClick('soft');
-            setActiveTab('music');
-          }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'music'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-          }`}
-        >
-          <Music className="w-3.5 h-3.5" aria-hidden="true" />
-          Music & SFX
         </button>
       </div>
 
@@ -831,7 +831,14 @@ export function Step3ProductionHub({
                   </span>
                   <span className="text-slate-400" aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {vo.segments.length} beats · {totalWords} words · ~{totalEstDur.toFixed(1)}s
+                    {vo.segments.length} beats · {totalWords} words ·{' '}
+                    {vo.masterDurationSec && vo.masterDurationSec > 1 ? (
+                      <strong className="text-emerald-700 dark:text-emerald-400">
+                        {vo.masterDurationSec.toFixed(1)}s locked
+                      </strong>
+                    ) : (
+                      `~${totalEstDur.toFixed(1)}s est`
+                    )}
                   </span>
                 </div>
 
@@ -1243,6 +1250,22 @@ export function Step3ProductionHub({
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                stopMoodMusicPreview();
+                setPlayingMood(null);
+                playUiClick('step');
+                onNextStep();
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+            >
+              Continue to 4. Scene Planner
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
       )}
