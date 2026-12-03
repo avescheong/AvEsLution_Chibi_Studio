@@ -1,7 +1,11 @@
-import type { CaptionChunk, CaptionWord, VoSegment } from '../types/studio';
+import type {
+  AudioPauseSpan,
+  CaptionChunk,
+  CaptionWord,
+  VoSegment,
+} from '../types/studio';
 import {
   buildChunkedSegmentCaptions,
-  computeWordWeightSum,
   estimateSegmentDuration,
   tokenizeWords,
 } from './captionAligner';
@@ -10,6 +14,7 @@ export interface AudioEnvelopeAnalysis {
   durationSec: number;
   speechStartSec: number;
   speechEndSec: number;
+  pauses: AudioPauseSpan[];
   pauseCenters: number[];
   peaks120: number[];
 }
@@ -17,6 +22,7 @@ export interface AudioEnvelopeAnalysis {
 /**
  * Pure 10ms RMS voice-activity & silence-valley detector.
  * Works directly on decoded WebAudio PCM samples in the browser AND in Bun/Node tests.
+ * Captures exact silence start/end/duration spans so captions never bleed across pauses.
  */
 export function analyzeAudioEnvelope(
   samples: Float32Array,
@@ -29,6 +35,7 @@ export function analyzeAudioEnvelope(
       durationSec: 0,
       speechStartSec: 0,
       speechEndSec: 0,
+      pauses: [],
       pauseCenters: [],
       peaks120: [],
     };
@@ -56,7 +63,7 @@ export function analyzeAudioEnvelope(
     if (rms > peakRms) peakRms = rms;
   }
 
-  const threshold = Math.max(0.008, peakRms * 0.055);
+  const threshold = Math.max(0.008, peakRms * 0.048);
 
   // First sustained active frame (at least 2 consecutive frames above threshold)
   let firstSpeechIdx = 0;
@@ -80,29 +87,34 @@ export function analyzeAudioEnvelope(
   }
 
   const frameDur = frameSize / safeRate;
-  const speechStartSec = Number(Math.max(0, firstSpeechIdx * frameDur - 0.05).toFixed(3));
+  const speechStartSec = Number(Math.max(0, firstSpeechIdx * frameDur - 0.02).toFixed(3));
   const speechEndSec = Number(
-    Math.min(durationSec, (lastSpeechIdx + 1) * frameDur + 0.08).toFixed(3),
+    Math.min(durationSec, (lastSpeechIdx + 1) * frameDur + 0.04).toFixed(3),
   );
 
-  // Detect internal silence valleys >= 0.16s (16 frames) strictly inside speech bounds
-  const minPauseFrames = Math.max(12, Math.round(0.16 / frameDur));
-  const pauseCenters: number[] = [];
+  // Detect internal silence valleys >= 0.14s strictly inside speech bounds
+  const minPauseFrames = Math.max(10, Math.round(0.14 / frameDur));
+  const pauses: AudioPauseSpan[] = [];
   let quietStart = -1;
-  for (let i = firstSpeechIdx + 20; i < lastSpeechIdx - 20; i++) {
+  for (let i = firstSpeechIdx + 15; i < lastSpeechIdx - 15; i++) {
     if (rmsFrames[i] < threshold) {
       if (quietStart === -1) quietStart = i;
     } else if (quietStart !== -1) {
       const len = i - quietStart;
       if (len >= minPauseFrames) {
-        const centerSec = Number((((quietStart + i) * 0.5) * frameDur).toFixed(3));
-        if (centerSec > speechStartSec + 0.35 && centerSec < speechEndSec - 0.35) {
-          pauseCenters.push(centerSec);
+        const pStart = Number((quietStart * frameDur).toFixed(3));
+        const pEnd = Number((i * frameDur).toFixed(3));
+        const dur = Number((pEnd - pStart).toFixed(3));
+        const center = Number(((pStart + pEnd) * 0.5).toFixed(3));
+        if (center > speechStartSec + 0.3 && center < speechEndSec - 0.3) {
+          pauses.push({ start: pStart, end: pEnd, dur, center });
         }
       }
       quietStart = -1;
     }
   }
+
+  const pauseCenters = pauses.map((p) => p.center);
 
   // 120-bar peak waveform for timeline strip
   const bars = 120;
@@ -119,7 +131,33 @@ export function analyzeAudioEnvelope(
     return Number(Math.min(1, max).toFixed(3));
   });
 
-  return { durationSec, speechStartSec, speechEndSec, pauseCenters, peaks120 };
+  return { durationSec, speechStartSec, speechEndSec, pauses, pauseCenters, peaks120 };
+}
+
+/**
+ * Decodes an embedded audio data URL (e.g. from a loaded project .json) via Web Audio
+ * and runs full 10ms RMS envelope & pause-span extraction in the browser.
+ */
+export async function analyzeAudioDataUrlInBrowser(
+  dataUrl: string,
+): Promise<AudioEnvelopeAnalysis | null> {
+  if (!dataUrl || typeof window === 'undefined') return null;
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return null;
+
+  const ctx = new Ctx();
+  try {
+    const res = await fetch(dataUrl);
+    const arrBuf = await res.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(arrBuf);
+    return analyzeAudioEnvelope(decoded.getChannelData(0), decoded.sampleRate);
+  } catch {
+    return null;
+  } finally {
+    await ctx.close().catch(() => {});
+  }
 }
 
 export interface MasterAudioAlignResult {
@@ -129,10 +167,319 @@ export interface MasterAudioAlignResult {
   updatedSegments: VoSegment[];
 }
 
+function estimateSyllables(word: string): number {
+  const clean = word.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!clean) return 1;
+  if (/^\d+$/.test(clean)) return Math.max(1, Math.min(4, clean.length));
+  const groups = clean.match(/[aeiouy]+/g);
+  let count = groups ? groups.length : 1;
+  if (clean.length > 3 && clean.endsWith('e') && !clean.endsWith('le') && count > 1) {
+    count--;
+  }
+  return Math.max(1, count);
+}
+
+function computeSpokenSentenceWeight(text: string): number {
+  const words = tokenizeWords(text);
+  if (words.length === 0) return 1;
+  let total = 0;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const letters = w.replace(/[^a-zA-Z0-9]/g, '').length;
+    const syl = estimateSyllables(w);
+    const isLast = i === words.length - 1;
+    // Internal comma/semicolon adds slight spoken hesitation; terminal period pause is handled by acoustic silence spans
+    const internalPunct = !isLast && /[,;:—-]$/.test(w) ? 1.8 : 0;
+    total += syl * 2.1 + letters * 0.32 + 0.9 + internalPunct;
+  }
+  return Math.max(2, total);
+}
+
+interface SentenceUnit {
+  segIdx: number;
+  segId: number;
+  text: string;
+  weight: number;
+  isSegEnd: boolean;
+}
+
+function splitSegmentsIntoSentences(segments: VoSegment[]): SentenceUnit[] {
+  const out: SentenceUnit[] = [];
+  for (let segIdx = 0; segIdx < segments.length; segIdx++) {
+    const seg = segments[segIdx];
+    const cleaned = seg.text.replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    const parts = cleaned
+      .split(/(?<=[.!?]["']?)\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const list = parts.length > 0 ? parts : [cleaned];
+    list.forEach((part, pi) => {
+      out.push({
+        segIdx,
+        segId: seg.id,
+        text: part,
+        weight: computeSpokenSentenceWeight(part),
+        isSegEnd: pi === list.length - 1,
+      });
+    });
+  }
+  return out;
+}
+
+/**
+ * Computes exact [start, end] speech windows for every sentence using Viterbi Dynamic Programming
+ * over detected acoustic silence spans. Sentences start when voice resumes (prevPause.end) and
+ * end when voice stops (curPause.start), eliminating pause-bleed and cumulative drift.
+ */
+function alignSentencesWithAcousticPauses(
+  sentences: SentenceUnit[],
+  baseStart: number,
+  activeEnd: number,
+  pauses: AudioPauseSpan[],
+): Array<{ start: number; end: number }> {
+  const M = sentences.length;
+  const activeSpan = Math.max(0.5, activeEnd - baseStart);
+  if (M === 0) return [];
+  if (M === 1) {
+    return [{ start: baseStart, end: activeEnd }];
+  }
+
+  const filteredPauses = pauses
+    .filter((p) => p.start > baseStart + 0.25 && p.end < activeEnd - 0.25 && p.dur >= 0.14)
+    .sort((a, b) => a.start - b.start);
+
+  if (filteredPauses.length === 0) {
+    // Pure proportional fallback when audio has no internal pauses
+    const totalW = Math.max(1, sentences.reduce((a, s) => a + s.weight, 0));
+    const windows: Array<{ start: number; end: number }> = [];
+    let cursor = baseStart;
+    for (let i = 0; i < M; i++) {
+      const dur = (sentences[i].weight / totalW) * activeSpan;
+      const next = i === M - 1 ? activeEnd : cursor + dur;
+      windows.push({ start: cursor, end: next });
+      cursor = next;
+    }
+    return windows;
+  }
+
+  // Estimate active speech duration excluding the top (M - 1) major inter-sentence silences
+  const majorPauseSum = filteredPauses
+    .filter((p) => p.dur >= 0.34)
+    .map((p) => p.dur)
+    .sort((a, b) => b - a)
+    .slice(0, M - 1)
+    .reduce((a, b) => a + b, 0);
+  const estActiveSpeech = Math.max(activeSpan * 0.52, activeSpan - Math.min(activeSpan * 0.35, majorPauseSum));
+  const totalWeight = Math.max(1, sentences.reduce((a, s) => a + s.weight, 0));
+  const expDur = sentences.map((s) => Math.max(0.35, (s.weight / totalWeight) * estActiveSpeech));
+
+  // Anchors: 0 = speech start, 1..P = detected pauses, P+1 = speech end
+  const anchors: AudioPauseSpan[] = [
+    { start: baseStart, end: baseStart, dur: 0, center: baseStart },
+    ...filteredPauses,
+    { start: activeEnd, end: activeEnd, dur: 0, center: activeEnd },
+  ];
+  const A = anchors.length;
+  const INF = 1e12;
+
+  // dp[i][a] = min cost to align first i sentences ending at anchor a (sentence i-1 ends at anchors[a].start)
+  const dp: number[][] = Array.from({ length: M + 1 }, () => new Array(A).fill(INF));
+  const parentS: number[][] = Array.from({ length: M + 1 }, () => new Array(A).fill(-1));
+  const parentA: number[][] = Array.from({ length: M + 1 }, () => new Array(A).fill(-1));
+  dp[0][0] = 0;
+
+  // Precompute prefix expected durations for fast multi-sentence span cost
+  const prefExp = new Array<number>(M + 1).fill(0);
+  for (let i = 0; i < M; i++) prefExp[i + 1] = prefExp[i] + expDur[i];
+
+  const maxSpanSentences = Math.min(4, Math.max(2, Math.ceil(M / Math.max(1, filteredPauses.length)) + 1));
+
+  for (let i = 0; i < M; i++) {
+    for (let prevA = 0; prevA < A - 1; prevA++) {
+      const baseCost = dp[i][prevA];
+      if (baseCost >= INF * 0.5) continue;
+
+      const tStart = anchors[prevA].end;
+
+      for (let span = 1; span <= maxSpanSentences && i + span <= M; span++) {
+        const nextI = i + span;
+        const expectedSpanDur = prefExp[nextI] - prefExp[i];
+        const isFinal = nextI === M;
+        const isSegBoundary = sentences[nextI - 1].isSegEnd;
+
+        const minNextA = isFinal ? A - 1 : prevA + 1;
+        const maxNextA = isFinal ? A - 1 : A - 2;
+
+        for (let nextA = minNextA; nextA <= maxNextA; nextA++) {
+          const tEnd = anchors[nextA].start;
+          const actualDur = tEnd - tStart;
+          if (actualDur < 0.25) continue;
+          // Prune wildly impossible stretch ratios
+          if (!isFinal && (actualDur < expectedSpanDur * 0.3 || actualDur > expectedSpanDur * 2.8)) {
+            continue;
+          }
+
+          const ratio = Math.max(0.15, actualDur / Math.max(0.35, expectedSpanDur));
+          const logErr = Math.abs(Math.log(ratio));
+          const absErr = Math.abs(actualDur - expectedSpanDur);
+          let stepCost = logErr * 3.8 + absErr * 0.22;
+
+          // Unsnapped interior sentence penalty when spanning > 1 sentence across a single acoustic block
+          if (span > 1) {
+            stepCost += (span - 1) * 1.45;
+          }
+
+          // Reward real sentence pauses; strongly favor >= 0.42s pauses for sentence/segment breaks
+          if (!isFinal) {
+            const pDur = anchors[nextA].dur;
+            if (pDur >= 0.42) {
+              stepCost -= Math.min(1.05, pDur) * (isSegBoundary ? 2.8 : 2.3);
+            } else if (pDur >= 0.26) {
+              stepCost -= pDur * (isSegBoundary ? 1.0 : 0.8);
+            } else {
+              stepCost += isSegBoundary ? 0.95 : 0.65;
+            }
+          }
+
+          const cand = baseCost + stepCost;
+          if (cand < dp[nextI][nextA]) {
+            dp[nextI][nextA] = cand;
+            parentS[nextI][nextA] = i;
+            parentA[nextI][nextA] = prevA;
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback if DP couldn't reach (M, A-1) under tight pruning
+  if (dp[M][A - 1] >= INF * 0.5) {
+    const totalW = Math.max(1, sentences.reduce((a, s) => a + s.weight, 0));
+    const windows: Array<{ start: number; end: number }> = [];
+    let cursor = baseStart;
+    for (let i = 0; i < M; i++) {
+      const dur = (sentences[i].weight / totalW) * activeSpan;
+      const next = i === M - 1 ? activeEnd : cursor + dur;
+      windows.push({ start: cursor, end: next });
+      cursor = next;
+    }
+    return windows;
+  }
+
+  // Backtrack snapped blocks
+  const blocks: Array<{ sStart: number; sEnd: number; tStart: number; tEnd: number }> = [];
+  let ci = M;
+  let ca = A - 1;
+  while (ci > 0) {
+    const pi = parentS[ci][ca];
+    const pa = parentA[ci][ca];
+    blocks.push({
+      sStart: pi,
+      sEnd: ci,
+      tStart: anchors[pa].end,
+      tEnd: anchors[ca].start,
+    });
+    ci = pi;
+    ca = pa;
+  }
+  blocks.reverse();
+
+  const windows: Array<{ start: number; end: number }> = new Array(M);
+  for (const b of blocks) {
+    const spanCount = b.sEnd - b.sStart;
+    if (spanCount === 1) {
+      windows[b.sStart] = { start: b.tStart, end: Math.max(b.tStart + 0.2, b.tEnd) };
+    } else {
+      let wSum = 0;
+      for (let k = b.sStart; k < b.sEnd; k++) wSum += sentences[k].weight;
+      let cursor = b.tStart;
+      const totalSpan = Math.max(0.2 * spanCount, b.tEnd - b.tStart);
+      for (let k = b.sStart; k < b.sEnd; k++) {
+        const d = (sentences[k].weight / Math.max(1, wSum)) * totalSpan;
+        const next = k === b.sEnd - 1 ? b.tEnd : cursor + d;
+        windows[k] = { start: cursor, end: Math.max(cursor + 0.18, next) };
+        cursor = windows[k].end;
+      }
+    }
+  }
+
+  return windows;
+}
+
+/**
+ * Aligns clauses inside a single sentence onto internal comma/semicolon pauses if present,
+ * returning timed word chunks without bleeding words across internal breath pauses.
+ */
+function buildSentenceCaptionsWithInternalPauses(
+  segId: number,
+  sentenceText: string,
+  sentStart: number,
+  sentEnd: number,
+  internalPauses: AudioPauseSpan[],
+  opts: {
+    maxWords: number;
+    maxChars: number;
+    leadInSec: number;
+    minPrevEnd: number;
+  },
+): CaptionChunk[] {
+  // Split into comma/semicolon clauses if there are internal pauses inside this sentence
+  const clauses = sentenceText
+    .split(/(?<=[,;:])\s+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const usablePauses = internalPauses.filter(
+    (p) => p.start > sentStart + 0.45 && p.end < sentEnd - 0.45 && p.dur >= 0.16,
+  );
+
+  if (clauses.length >= 2 && usablePauses.length > 0) {
+    const clauseUnits: SentenceUnit[] = clauses.map((c, idx) => ({
+      segIdx: 0,
+      segId,
+      text: c,
+      weight: computeSpokenSentenceWeight(c),
+      isSegEnd: idx === clauses.length - 1,
+    }));
+    const clauseWindows = alignSentencesWithAcousticPauses(
+      clauseUnits,
+      sentStart,
+      sentEnd,
+      usablePauses,
+    );
+
+    const out: CaptionChunk[] = [];
+    let prevEnd = opts.minPrevEnd;
+    for (let ci = 0; ci < clauses.length; ci++) {
+      const wStart = Math.max(prevEnd, clauseWindows[ci].start);
+      const wEnd = Math.max(wStart + 0.15, clauseWindows[ci].end);
+      const chunks = buildChunkedSegmentCaptions(segId, clauses[ci], wStart, wEnd, {
+        maxWords: opts.maxWords,
+        maxChars: opts.maxChars,
+        leadInSec: opts.leadInSec,
+        minPrevEnd: prevEnd,
+      });
+      out.push(...chunks);
+      if (chunks.length > 0) {
+        prevEnd = chunks[chunks.length - 1].end;
+      }
+    }
+    if (out.length > 0) return out;
+  }
+
+  return buildChunkedSegmentCaptions(segId, sentenceText, sentStart, sentEnd, {
+    maxWords: opts.maxWords,
+    maxChars: opts.maxChars,
+    leadInSec: opts.leadInSec,
+    minPrevEnd: opts.minPrevEnd,
+  });
+}
+
 /**
  * Synchronizes segmented narration script directly onto a continuous master audio file
- * using active speech onset/offset bounds, exact spoken character+punctuation weight,
- * and monotonic snapping onto detected acoustic pause valleys (NO phantom gap_after inflation!).
+ * using active speech onset/offset bounds, syllable-aware spoken weights, and global
+ * Viterbi DP alignment onto exact acoustic pause spans (eliminating pause-bleed & drift).
  */
 export function alignCaptionsToMasterAudio(
   segments: VoSegment[],
@@ -140,6 +487,7 @@ export function alignCaptionsToMasterAudio(
     totalDurationSec: number;
     speechStartSec?: number;
     speechEndSec?: number;
+    pauses?: AudioPauseSpan[];
     pauseCenters?: number[];
     maxWords: number;
     maxChars: number;
@@ -164,59 +512,92 @@ export function alignCaptionsToMasterAudio(
       ? Math.min(rawDur, options.speechEndSec)
       : rawDur;
   const activeSpan = Math.max(0.8, (rawEnd - baseStart) * stretch);
+  const activeEnd = baseStart + activeSpan;
 
-  // Weight every segment identically to word-level timing (characters + punctuation cadence)
-  const segWeights = segments.map((seg) => Math.max(4, computeWordWeightSum(seg.text)));
-  const totalWeight = Math.max(1, segWeights.reduce((a, b) => a + b, 0));
+  const mapTime = (t: number) => baseStart + (t - baseStart) * stretch;
 
-  // Build ideal proportional boundary timestamps between segments inside [baseStart, baseStart + activeSpan]
-  const boundaries: number[] = [baseStart];
-  let wAcc = 0;
-  const pauses = (options.pauseCenters || []).slice().sort((a, b) => a - b);
+  // Build normalized acoustic pause spans (prefer rich AudioPauseSpan[], fallback to legacy pauseCenters)
+  const rawPauses: AudioPauseSpan[] =
+    options.pauses && options.pauses.length > 0
+      ? options.pauses.map((p) => {
+          const s = mapTime(p.start);
+          const e = mapTime(p.end);
+          return {
+            start: s,
+            end: Math.max(s + 0.05, e),
+            dur: Math.max(0.05, e - s),
+            center: (s + e) * 0.5,
+          };
+        })
+      : (options.pauseCenters || []).map((c) => {
+          const mc = mapTime(c);
+          return {
+            start: Math.max(baseStart, mc - 0.14),
+            end: Math.min(activeEnd, mc + 0.14),
+            dur: 0.28,
+            center: mc,
+          };
+        });
 
-  for (let i = 0; i < segments.length; i++) {
-    wAcc += segWeights[i];
-    const isLast = i === segments.length - 1;
-    let boundary = baseStart + (wAcc / totalWeight) * activeSpan;
-
-    if (!isLast && pauses.length > 0) {
-      const prevBound = boundaries[i];
-      const approxSegDur = (segWeights[i] / totalWeight) * activeSpan;
-      const maxSnapDist = Math.min(1.8, Math.max(0.35, approxSegDur * 0.35));
-      const minNext = prevBound + 0.5;
-      const remainingMin = (segments.length - 1 - i) * 0.5;
-      const maxAllowed = baseStart + activeSpan - remainingMin;
-
-      let bestPause: number | null = null;
-      let bestDist = maxSnapDist;
-      for (const p of pauses) {
-        const mappedP = baseStart + (p - baseStart) * stretch;
-        if (mappedP <= minNext || mappedP >= maxAllowed) continue;
-        const dist = Math.abs(mappedP - boundary);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestPause = mappedP;
-        }
-      }
-      if (bestPause !== null) {
-        boundary = bestPause;
-      }
-    }
-
-    boundaries.push(Number(boundary.toFixed(3)));
-  }
+  const sentences = splitSegmentsIntoSentences(segments);
+  const sentenceWindows = alignSentencesWithAcousticPauses(
+    sentences,
+    baseStart,
+    activeEnd,
+    rawPauses,
+  );
 
   const captions: CaptionChunk[] = [];
+  const segBounds = new Map<number, { start: number; end: number }>();
+
+  for (let i = 0; i < sentences.length; i++) {
+    const unit = sentences[i];
+    const win = sentenceWindows[i];
+    const prevCapEnd = captions[captions.length - 1]?.end ?? 0;
+    const shiftedStart = Number(Math.max(prevCapEnd, Math.max(0, win.start + offsetSec)).toFixed(3));
+    const shiftedEnd = Number(Math.max(shiftedStart + 0.2, Math.max(0.25, win.end + offsetSec)).toFixed(3));
+
+    const existingBound = segBounds.get(unit.segIdx);
+    if (!existingBound) {
+      segBounds.set(unit.segIdx, { start: shiftedStart, end: shiftedEnd });
+    } else {
+      existingBound.end = Math.max(existingBound.end, shiftedEnd);
+    }
+
+    const internalPauses = rawPauses
+      .map((p) => ({
+        start: p.start + offsetSec,
+        end: p.end + offsetSec,
+        dur: p.dur,
+        center: p.center + offsetSec,
+      }))
+      .filter((p) => p.start > shiftedStart + 0.4 && p.end < shiftedEnd - 0.4);
+
+    const sentCaptions = buildSentenceCaptionsWithInternalPauses(
+      unit.segId,
+      unit.text,
+      shiftedStart,
+      shiftedEnd,
+      internalPauses,
+      {
+        maxWords,
+        maxChars,
+        leadInSec,
+        minPrevEnd: prevCapEnd,
+      },
+    );
+    captions.push(...sentCaptions);
+  }
+
   const segmentTimings: Array<{ id: number; start: number; end: number }> = [];
   const updatedSegments: VoSegment[] = [];
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
-    const rawSegStart = boundaries[i] + offsetSec;
-    const rawSegEnd = boundaries[i + 1] + offsetSec;
+    const b = segBounds.get(i);
     const prevEnd = segmentTimings[i - 1]?.end ?? 0;
-    const segStart = Number(Math.max(prevEnd, Math.max(0, rawSegStart)).toFixed(3));
-    const segEnd = Number(Math.max(segStart + 0.3, Math.max(0.3, rawSegEnd)).toFixed(3));
+    const segStart = b ? b.start : prevEnd;
+    const segEnd = b ? Math.max(segStart + 0.3, b.end) : segStart + 0.5;
     const segDur = Number(Math.max(0.3, segEnd - segStart).toFixed(2));
 
     segmentTimings.push({ id: seg.id, start: segStart, end: segEnd });
@@ -224,20 +605,6 @@ export function alignCaptionsToMasterAudio(
       ...seg,
       durationSec: segDur > 0 ? segDur : estimateSegmentDuration(seg.text, 145),
     });
-
-    const segCaptions = buildChunkedSegmentCaptions(
-      seg.id,
-      seg.text,
-      segStart,
-      segEnd,
-      {
-        maxWords,
-        maxChars,
-        leadInSec,
-        minPrevEnd: captions[captions.length - 1]?.end ?? 0,
-      },
-    );
-    captions.push(...segCaptions);
   }
 
   const totalDuration = Number(

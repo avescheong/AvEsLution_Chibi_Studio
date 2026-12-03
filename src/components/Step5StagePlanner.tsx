@@ -475,9 +475,10 @@ export function Step5StagePlanner({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="gemini-stage-plan-input"
-              className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+              className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
             >
-              Step B · Paste Gemini’s Stage Plan JSON Here
+              <span className="font-mono font-bold text-slate-400 dark:text-slate-500">02</span>
+              Paste Gemini’s Stage Plan JSON Here
             </label>
             <button
               type="button"
@@ -514,9 +515,25 @@ export function Step5StagePlanner({
         </div>
 
         {statusMsg && (
-          <div className="p-3 rounded-lg border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
-            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{statusMsg}</span>
+          <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span className="font-medium">{statusMsg}</span>
+            </div>
+            {appliedPlan && (
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('step');
+                  onOpenStageEditor();
+                  onNextStep();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <span>Next: Stage Editor</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
 

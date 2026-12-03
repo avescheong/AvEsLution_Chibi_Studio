@@ -34,10 +34,10 @@ interface Step3ScenePlannerProps {
 }
 
 const PACING_OPTIONS = [
-  { sec: 2, label: '2s (Ultra-Fast)' },
-  { sec: 3, label: '3s (Recommended)' },
-  { sec: 4, label: '4s (Balanced)' },
-  { sec: 5, label: '5s (Calm)' },
+  { sec: 2, title: '2s', sub: 'Ultra-Fast' },
+  { sec: 3, title: '3s', sub: 'Best' },
+  { sec: 4, title: '4s', sub: 'Balanced' },
+  { sec: 5, title: '5s', sub: 'Calm' },
 ];
 
 export function Step3ScenePlanner({
@@ -75,6 +75,7 @@ export function Step3ScenePlanner({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [appliedSuccess, setAppliedSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -91,6 +92,7 @@ export function Step3ScenePlanner({
     playUiClick('confirm');
     setCopiedPrompt(true);
     setErrorMsg(null);
+    setAppliedSuccess(false);
     setStatusMsg(
       `Copied ~${pacingSec}s Scene Planner Prompt (${targetSceneCount} scenes in ${activeBatches}× 3×3 batches) & opened Gemini! Paste Gemini’s JSON reply in 02 below.`,
     );
@@ -101,6 +103,7 @@ export function Step3ScenePlanner({
   const processPlanReply = (rawText: string) => {
     setErrorMsg(null);
     setStatusMsg(null);
+    setAppliedSuccess(false);
     const trimmed = rawText.trim();
     if (!trimmed) {
       setErrorMsg('Paste or upload Gemini’s Scene Plan JSON reply first.');
@@ -110,6 +113,7 @@ export function Step3ScenePlanner({
       const parsed = parseDetailedScenePlanResponse(trimmed, project, pacingSec);
       onApplyScenePlan(parsed);
       setGeminiReply('');
+      setAppliedSuccess(true);
       setStatusMsg(
         `Applied ~${parsed.scenePacingSec}s Scene Plan: ${parsed.locations.length} scenes (${parsed.batchCount}× 3×3 batches) · ${parsed.characters.length} cast sprites · ${parsed.shots.length} pre-timed shots!`,
       );
@@ -209,13 +213,14 @@ export function Step3ScenePlanner({
                     setPacingSec(opt.sec);
                     setBatchCountOverride(null);
                   }}
-                  className={`py-1.5 px-2 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  className={`py-1.5 px-1.5 rounded-lg border flex flex-col items-center justify-center leading-tight transition-colors cursor-pointer ${
                     pacingSec === opt.sec
                       ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
                       : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
                   }`}
                 >
-                  {opt.label}
+                  <span className="text-xs font-bold">{opt.title}</span>
+                  <span className="text-[10px] font-medium opacity-80">{opt.sub}</span>
                 </button>
               ))}
             </div>
@@ -384,9 +389,24 @@ export function Step3ScenePlanner({
         </div>
 
         {statusMsg && (
-          <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/30 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
-            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{statusMsg}</span>
+          <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span className="font-medium">{statusMsg}</span>
+            </div>
+            {appliedSuccess && (
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('step');
+                  onNextStep();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <span>Next: Background Scenes</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
 

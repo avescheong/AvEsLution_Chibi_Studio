@@ -1175,6 +1175,87 @@ test('Step 3 Master VO -> Step 4 Scene Plan -> Step 7 AI Stage Plan align 1-to-1
   assert.deepEqual(mergedBatch2.alignment?.batchRange, [10, 18]);
 });
 
+test('Acoustic DP sentence-to-pause caption aligner locks sentences strictly to speech windows without pause bleed or drift', () => {
+  // Simulate 3-sentence voiceover across 2 segments with explicit 0.75s-0.85s acoustic silence valleys:
+  // S1: 0.00 -> 3.00s (pause 3.00..3.85s)
+  // S2: 3.85 -> 5.30s (pause 5.30..6.05s)
+  // S3: 6.05 -> 12.00s (comma pause 8.50..8.85s)
+  const sr = 8000;
+  const totalSec = 12.2;
+  const samples = new Float32Array(Math.round(sr * totalSec));
+  const fillSpeech = (t0: number, t1: number) => {
+    const i0 = Math.floor(t0 * sr);
+    const i1 = Math.min(samples.length, Math.floor(t1 * sr));
+    for (let i = i0; i < i1; i++) {
+      samples[i] = Math.sin((2 * Math.PI * 260 * i) / sr) * 0.45;
+    }
+  };
+  fillSpeech(0.0, 3.0);
+  fillSpeech(3.85, 5.3);
+  fillSpeech(6.05, 8.5);
+  fillSpeech(8.85, 12.0);
+
+  const env = analyzeAudioEnvelope(samples, sr);
+  assert.ok(env.pauses.length >= 3, `expected >= 3 pauses, got ${env.pauses.length}`);
+
+  const segs = [
+    {
+      id: 1,
+      sceneTitle: 'Hook',
+      text: 'What if you were born as Cleopatra the Seventh? Forget the Hollywood myths.',
+      deliveryStyle: 'Heroic',
+      gap_after: 0.4,
+      durationSec: 6.0,
+      silenceTrimmed: true,
+    },
+    {
+      id: 2,
+      sceneTitle: 'Rise',
+      text: 'You speak nine ancient languages, and rule the richest empire on the Mediterranean.',
+      deliveryStyle: 'Heroic',
+      gap_after: 0.4,
+      durationSec: 6.0,
+      silenceTrimmed: true,
+    },
+  ];
+
+  const aligned = alignCaptionsToMasterAudio(segs, {
+    totalDurationSec: env.durationSec,
+    speechStartSec: env.speechStartSec,
+    speechEndSec: env.speechEndSec,
+    pauses: env.pauses,
+    maxWords: 6,
+    maxChars: 38,
+    leadInMs: -35,
+  });
+
+  const audit = auditVerbatimCaptions(segs, aligned.captions);
+  assert.equal(audit.passed, true);
+  assert.equal(audit.missingWords.length, 0);
+  assert.equal(audit.overlaps, 0);
+
+  // Sentence 2 ("Forget the Hollywood myths.") must start right when speech resumes (~3.85s), NOT during the 3.00-3.85s silence!
+  const s2Chunk = aligned.captions.find((c) => c.text.includes('Forget'));
+  assert.ok(s2Chunk, 'expected Sentence 2 caption chunk');
+  assert.ok(
+    s2Chunk.start >= 3.7 && s2Chunk.start <= 4.0,
+    `Sentence 2 should start near 3.85s, got ${s2Chunk.start}s`,
+  );
+  assert.ok(
+    s2Chunk.end >= 5.15 && s2Chunk.end <= 5.45,
+    `Sentence 2 should end near 5.30s, got ${s2Chunk.end}s`,
+  );
+
+  // Segment 2 ("You speak nine...") must start right at 6.05s, NOT bleed into 5.30-6.05s silence!
+  const seg2First = aligned.captions.find((c) => c.seg_id === 2);
+  assert.ok(seg2First, 'expected Segment 2 caption chunk');
+  assert.ok(
+    seg2First.start >= 5.9 && seg2First.start <= 6.2,
+    `Segment 2 should start near 6.05s, got ${seg2First.start}s`,
+  );
+});
+
+
 
 
 

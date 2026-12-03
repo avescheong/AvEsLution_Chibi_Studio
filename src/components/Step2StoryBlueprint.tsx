@@ -107,7 +107,7 @@ export function Step2StoryBlueprint({
     setCopiedPack(true);
     setErrorMsg(null);
     setStatusMsg(
-      `Copied "${heroDisplayName}" Episode Pack prompt & opened Gemini! Paste Gemini’s full reply into Step B below.`,
+      `Copied "${heroDisplayName}" Episode Pack prompt & opened Gemini! Paste Gemini’s full reply into 02 below.`,
     );
     setTimeout(() => replyTextareaRef.current?.focus(), 80);
     setTimeout(() => setCopiedPack(false), 2400);
@@ -307,7 +307,7 @@ export function Step2StoryBlueprint({
             Story Blueprint
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-            Copy the Episode Pack prompt to Gemini, then paste the reply below to generate your cast, starter scenes, spoken script, and storyboard.
+            Copy the Episode Pack prompt to Gemini, then paste the reply below to generate your cast, starter scenes, and spoken narration script.
           </p>
         </div>
 
@@ -367,7 +367,7 @@ export function Step2StoryBlueprint({
               </h2>
             </div>
             <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
-              Builds Cast · Scenes · Narration · Storyboard
+              Builds Cast · Starter Scenes · Narration Script
             </span>
           </div>
 

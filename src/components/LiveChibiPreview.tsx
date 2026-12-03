@@ -294,8 +294,12 @@ export function LiveChibiPreview({
   }, [activeShot, currentTime]);
 
   const activeCaption = useMemo(() => {
+    const exact = project.storyboard.captions.find(
+      (c) => currentTime >= c.start && currentTime < c.end,
+    );
+    if (exact) return exact;
     return project.storyboard.captions.find(
-      (c) => currentTime >= c.start && currentTime <= c.end + 0.08,
+      (c) => currentTime >= c.start && currentTime <= c.end + 0.06,
     );
   }, [project.storyboard.captions, currentTime]);
 
@@ -1220,10 +1224,11 @@ export function LiveChibiPreview({
               <div className="px-3 py-1.5 rounded-md bg-slate-950/85 border border-white/15 text-center shadow-lg max-w-[94%]">
                 <p className="font-display text-xs sm:text-sm font-bold leading-snug tracking-tight flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
                   {activeCaption.words.map((word, wi) => {
+                    const isLastWord = wi === activeCaption.words.length - 1;
                     const isSpoken =
                       project.storyboard.meta.captions_mode === 'karaoke' &&
                       currentTime >= word.start &&
-                      currentTime <= word.end + 0.06;
+                      (isLastWord ? currentTime <= word.end + 0.06 : currentTime < word.end);
                     return (
                       <span
                         key={`${word.w}-${wi}`}

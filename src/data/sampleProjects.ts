@@ -1374,3 +1374,27 @@ export function createBlankProjectFromPreset(
     storyboard,
   };
 }
+
+export const CLEOPATRA_SAMPLE_ID = 'cleopatra-working-sample-v43';
+export const CLEOPATRA_SAMPLE_URL = '/samples/cleopatra_working_sample.json';
+
+export async function loadCleopatraWorkingSample(): Promise<ChibiProject> {
+  const res = await fetch(CLEOPATRA_SAMPLE_URL);
+  if (!res.ok) {
+    throw new Error(`Could not load Cleopatra working sample (HTTP ${res.status}).`);
+  }
+  const parsed = (await res.json()) as ChibiProject;
+  if (!parsed?.storyBible || !parsed?.storyboard) {
+    throw new Error('Cleopatra working sample JSON is malformed.');
+  }
+  return {
+    ...parsed,
+    id: CLEOPATRA_SAMPLE_ID,
+    name: parsed.name || 'Cleopatra VII (Working Sample)',
+    track: parsed.track || 'ancient_empires',
+    updatedAt: new Date().toISOString(),
+    sprites: parsed.sprites || buildSpriteAssetsFromBible(parsed.storyBible),
+    sets: parsed.sets || buildSetAssetsFromBible(parsed.storyBible),
+  };
+}
+

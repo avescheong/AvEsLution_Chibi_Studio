@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clapperboard,
   Copy,
   ExternalLink,
   FileAudio,
@@ -42,10 +41,8 @@ import {
   buildGeminiLaunchUrl,
   buildMusicBridgePrompt,
   buildScriptBridgePrompt,
-  buildStoryboardBridgePrompt,
   buildVoiceoverGenerationPrompt,
   parseScriptBridgeResponse,
-  parseStoryboardBridgeResponse,
 } from '../utils/geminiBridge';
 import {
   auditionStudioSfx,
@@ -54,7 +51,6 @@ import {
   startMoodMusicPreview,
   stopMoodMusicPreview,
 } from '../utils/sfx';
-import { Step5StageMix } from './Step5StageMix';
 
 interface Step3ProductionHubProps {
   project: ChibiProject;
@@ -150,9 +146,10 @@ export function Step3ProductionHub({
   onNextStep,
 }: Step3ProductionHubProps) {
   const { vo, storyboard } = project;
-  const [activeTab, setActiveTab] = useState<'voice' | 'storyboard' | 'music'>('voice');
+  const [activeTab, setActiveTab] = useState<'voice' | 'music'>('voice');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [readyForNext, setReadyForNext] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Voiceover states
@@ -180,10 +177,6 @@ export function Step3ProductionHub({
   const [busySegId, setBusySegId] = useState<number | null>(null);
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
 
-  // Storyboard paste/upload states
-  const [showStoryboardPaste, setShowStoryboardPaste] = useState(false);
-  const [storyboardPaste, setStoryboardPaste] = useState('');
-
   // Music & SFX states
   const [playingMood, setPlayingMood] = useState<AudioMood | null>(null);
   const [musicVolume, setMusicVolume] = useState(0.7);
@@ -195,7 +188,6 @@ export function Step3ProductionHub({
   const [isDragOverMusic, setIsDragOverMusic] = useState(false);
 
   const bulkVoInputRef = useRef<HTMLInputElement | null>(null);
-  const storyboardFileInputRef = useRef<HTMLInputElement | null>(null);
   const musicFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Cleanly stop synth loop when switching away from Music tab or unmounting
@@ -221,7 +213,6 @@ export function Step3ProductionHub({
   // Pure clean spoken narration ONLY — zero headers, zero [Scene] tags — for preview & raw copy
   const cleanVoScript = useMemo(() => buildCleanVoiceoverText(project), [project]);
   const scriptWriterPrompt = useMemo(() => buildScriptBridgePrompt(project), [project]);
-  const storyboardPrompt = useMemo(() => buildStoryboardBridgePrompt(project), [project]);
   const musicPrompt = useMemo(() => buildMusicBridgePrompt(project), [project]);
 
   const audit = useMemo(
@@ -249,6 +240,7 @@ export function Step3ProductionHub({
     navigator.clipboard?.writeText(text).catch(() => {});
     playUiClick('confirm');
     setCopiedKey(key);
+    setReadyForNext(false);
     setStatusMsg(msg);
     setErrorMsg(null);
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2400);
@@ -308,8 +300,9 @@ export function Step3ProductionHub({
       if (onUploadVoiceoverFile) {
         onUploadVoiceoverFile(file);
         setMasterAudioName(file.name);
+        setReadyForNext(true);
         setStatusMsg(
-          `Uploaded "${file.name}" & synced captions to audio waveform! Use Caption Sync below if you want fine adjustments.`,
+          `Uploaded "${file.name}" & precision-synced captions to voiceover pauses!`,
         );
         playUiClick('confirm');
         return;
@@ -391,6 +384,7 @@ export function Step3ProductionHub({
       detectedPauseTimes: undefined,
     });
     setTimeout(() => onRealignCaptions(), 0);
+    setReadyForNext(true);
     setStatusMsg(`Loaded ${loadedClips.length} voiceover clips across scenes & synced captions!`);
     playUiClick('confirm');
   };
@@ -411,33 +405,10 @@ export function Step3ProductionHub({
       setStatusMsg(
         `Imported ${segments.length} clean narration beats from Gemini & locked verbatim captions!`,
       );
+      setReadyForNext(true);
       playUiClick('confirm');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Invalid Gemini script reply.');
-    }
-  };
-
-  const handleImportStoryboardReply = (rawText: string) => {
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const parsed = parseStoryboardBridgeResponse(rawText, project);
-      onUpdateStoryboard((sb) => ({
-        ...sb,
-        meta: {
-          ...sb.meta,
-          music_mood: parsed.musicMood || sb.meta.music_mood,
-        },
-        audio_acts: parsed.audioActs || sb.audio_acts,
-        shots: parsed.shots,
-      }));
-      onSelectShotIndex(0);
-      setStoryboardPaste('');
-      setShowStoryboardPaste(false);
-      setStatusMsg(`Loaded ${parsed.shots.length} storyboard shots from Gemini!`);
-      playUiClick('confirm');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not read Storyboard JSON.');
     }
   };
 
@@ -572,6 +543,7 @@ export function Step3ProductionHub({
     const url = URL.createObjectURL(file);
     setCustomMusicUrl(url);
     setCustomMusicName(file.name);
+    setReadyForNext(true);
     setStatusMsg(`Loaded custom soundtrack "${file.name}".`);
     playUiClick('confirm');
   };
@@ -614,21 +586,6 @@ export function Step3ProductionHub({
         className="hidden"
         onChange={(e) => {
           if (e.target.files?.length) handleVoiceoverUploadFiles(e.target.files);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={storyboardFileInputRef}
-        type="file"
-        accept=".json,.txt,application/json,text/plain"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) {
-            const reader = new FileReader();
-            reader.onload = () => handleImportStoryboardReply(String(reader.result || ''));
-            reader.readAsText(f);
-          }
           e.target.value = '';
         }}
       />
@@ -687,7 +644,7 @@ export function Step3ProductionHub({
         </button>
       </div>
 
-      {/* 3-TAB HUB SWITCHER: Voiceover Script | Music & SFX | Storyboard */}
+      {/* 2-TAB HUB SWITCHER: Voiceover Script | Music & SFX */}
       <div className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800">
         <button
           type="button"
@@ -720,23 +677,6 @@ export function Step3ProductionHub({
         >
           <Music className="w-3.5 h-3.5" aria-hidden="true" />
           Music &amp; SFX
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            stopMoodMusicPreview();
-            setPlayingMood(null);
-            playUiClick('soft');
-            setActiveTab('storyboard');
-          }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-            activeTab === 'storyboard'
-              ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-          }`}
-        >
-          <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
-          Storyboard ({storyboard.shots.length})
         </button>
       </div>
 
@@ -1093,7 +1033,27 @@ export function Step3ProductionHub({
             )}
 
             {statusMsg && (
-              <p className="text-xs text-emerald-700 dark:text-emerald-400">{statusMsg}</p>
+              <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span className="font-medium">{statusMsg}</span>
+                </div>
+                {readyForNext && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopMoodMusicPreview();
+                      setPlayingMood(null);
+                      playUiClick('step');
+                      onNextStep();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <span>Next: Scene Planner</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             )}
             {errorMsg && <p className="text-xs text-red-700 dark:text-red-400">{errorMsg}</p>}
           </div>
@@ -1286,110 +1246,7 @@ export function Step3ProductionHub({
       )}
 
       {/* =================================================================== */}
-      {/* TAB 2: STORYBOARD BRIDGE + INTERACTIVE SHOT DIRECTOR                */}
-      {/* =================================================================== */}
-      {activeTab === 'storyboard' && (
-        <div className="space-y-5">
-          <div className="studio-card p-5 rounded-2xl space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <a
-                href={buildGeminiLaunchUrl(storyboardPrompt)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  copyPrompt(
-                    'storyboard',
-                    storyboardPrompt,
-                    'Copied Storyboard Prompt & opened Gemini! Paste Gemini’s JSON reply into Button 2 to update your shot list.',
-                  )
-                }
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                {copiedKey === 'storyboard' ? (
-                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {copiedKey === 'storyboard'
-                    ? 'Storyboard Copied · Opening Gemini'
-                    : '1. Copy Storyboard & Open Gemini'}
-                </span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
-              </a>
-
-              <button
-                type="button"
-                onClick={() => {
-                  playUiClick('soft');
-                  setShowStoryboardPaste((v) => !v);
-                }}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 hover:border-amber-500 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>2. Paste / Upload Storyboard Reply</span>
-              </button>
-            </div>
-
-            {showStoryboardPaste && (
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-800 dark:text-slate-100">
-                    Paste Gemini’s Storyboard JSON (or upload file)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => storyboardFileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                  >
-                    <Upload className="w-3 h-3" aria-hidden="true" />
-                    Upload File
-                  </button>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <textarea
-                    rows={3}
-                    value={storyboardPaste}
-                    onChange={(e) => setStoryboardPaste(e.target.value)}
-                    placeholder="Paste Gemini’s Storyboard JSON here..."
-                    className="flex-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-2.5"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleImportStoryboardReply(storyboardPaste)}
-                    disabled={!storyboardPaste.trim()}
-                    className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 disabled:opacity-40 whitespace-nowrap self-start cursor-pointer"
-                  >
-                    Apply Shots
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {statusMsg && (
-              <p className="text-xs text-emerald-700 dark:text-emerald-400">{statusMsg}</p>
-            )}
-            {errorMsg && <p className="text-xs text-red-700 dark:text-red-400">{errorMsg}</p>}
-          </div>
-
-          <Step5StageMix
-            project={project}
-            studioMode={studioMode}
-            currentTime={currentTime}
-            selectedShotIndex={selectedShotIndex}
-            onSelectShotIndex={onSelectShotIndex}
-            selectedActorIndex={selectedActorIndex}
-            onSelectActorIndex={onSelectActorIndex}
-            onSeekToTime={onSeekToTime}
-            onUpdateStoryboard={onUpdateStoryboard}
-            onNextStep={onNextStep}
-            embedded
-          />
-        </div>
-      )}
-
-      {/* =================================================================== */}
-      {/* TAB 3: MUSIC & COMIC SFX SOUNDBOARD                                 */}
+      {/* TAB 2: MUSIC & COMIC SFX SOUNDBOARD                                 */}
       {/* =================================================================== */}
       {activeTab === 'music' && (
         <div className="space-y-5">
@@ -1570,7 +1427,27 @@ export function Step3ProductionHub({
             </div>
 
             {statusMsg && (
-              <p className="text-xs text-emerald-700 dark:text-emerald-400">{statusMsg}</p>
+              <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span className="font-medium">{statusMsg}</span>
+                </div>
+                {readyForNext && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopMoodMusicPreview();
+                      setPlayingMood(null);
+                      playUiClick('step');
+                      onNextStep();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <span>Next: Scene Planner</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

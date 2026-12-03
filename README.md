@@ -11,8 +11,8 @@ A commercial-grade, 9-step visual production studio for creating **“What If Yo
   - **2-Tier Top Command Bar**: Workspace controls (`Guided | Pro`, `Gemini Bridge | API`, UI sound mute, light/dark theme switch, `Save Work`, and `Projects`) live at the top alongside the active episode breadcrumb, above a dedicated **9-step production pipeline rail** with live completion checkmarks and responsive mobile controls.
 - **9-Step End-to-End Production Pipeline**:
   1. **Hero (`1. Hero`)** — Set aspect ratio (`YouTube + Short`, `16:9`, `9:16`) and runtime (`60s`–`5 min`), scout 20 fresh legends in Gemini, pick from the curated Hero Catalog, or type any custom historical/mythological figure.
-  2. **Story Blueprint (`2. Story`)** — Generate an all-in-one Episode Pack (cast, starter scenes, spoken script, music acts, and storyboard) in one Gemini prompt, inspect/edit cast & scenes, and auto-fix trademarked terms with **IP-Safe Prompt Guard**.
-  3. **Voice & Music (`3. Voice`)** — Copy a ready-to-run Voiceover generation prompt or clean narration-only script, upload single or multi-clip VO audio with **automatic VAD pause detection & karaoke caption sync** (plus `.SRT`/`.VTT` import and offset/stretch sliders), audition 4 built-in background scores, upload custom music, and stamp **8 playable Comic SFX pads** (`Boom`, `Clang`, `Whoosh`, `Pop`, `Boing`, `Chime`, `Scratch`, `Dramatic Dun`) onto the timeline.
+  2. **Story Blueprint (`2. Story`)** — Generate an all-in-one Episode Pack (cast, starter scenes, and spoken narration script) in one Gemini prompt, inspect/edit cast & scenes, and auto-fix trademarked terms with **IP-Safe Prompt Guard**.
+  3. **Voice & Music (`3. Voice`)** — Copy a ready-to-run Voiceover generation prompt or clean narration-only script, upload single or multi-clip VO audio with **automatic acoustic pause-span DP caption sync** (plus `.SRT`/`.VTT` import and offset/stretch sliders), audition 4 built-in background scores, upload custom music, and stamp **8 playable Comic SFX pads** (`Boom`, `Clang`, `Whoosh`, `Pop`, `Boing`, `Chime`, `Scratch`, `Dramatic Dun`) onto the timeline.
   4. **Scene Planner (`4. Scene Plan`)** — Break your locked voiceover timeline into ~2s–5s visual beats (9 to 45 scenes across 1–5 clean `3×3` batches) aligned 1-to-1 with your script.
   5. **Background Scenes (`5. Scenes`)** — Bulk-generate `16:9` background sheets in Gemini (`All-in-One` grid, `Exact 2×2` batches, or `3×3` multi-batches), then upload a single sheet to **auto-slice** into individual scene slots or paste directly with `Ctrl+V`.
   6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, fine-tune chroma/despill/erosion/feather controls, and **Zero-Drift Expression Cloning**.
@@ -63,7 +63,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
 | `npm start` | Start production Node server (`server.ts`) |
 | `npm run build:win` | Package standalone Windows offline bundle (`release_windows_offline/` + `.zip`) |
-| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the 20-test core studio logic suite |
+| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the 21-test core studio logic suite |
 
 ---
 

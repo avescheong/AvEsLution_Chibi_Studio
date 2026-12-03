@@ -121,6 +121,7 @@ export function Step2ArtStudio({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [uploadedReady, setUploadedReady] = useState(false);
   const [showEyeZone, setShowEyeZone] = useState(true);
   const [castGroupFilter, setCastGroupFilter] = useState<string>('all');
   const [sceneBatchMode, setSceneBatchMode] = useState<'batch3x3' | 'batch2x2' | 'all'>('batch3x3');
@@ -265,6 +266,7 @@ export function Step2ArtStudio({
           setStatusMsg(
             `Loaded 1 ${targetType === 'scenes' ? 'scene' : 'character'} image. If Gemini generated a borderless grid, click 2×2, 3×2, or 3×3 below to auto-split it.`,
           );
+          setUploadedReady(true);
           playUiClick('confirm');
           return;
         }
@@ -294,6 +296,7 @@ export function Step2ArtStudio({
             ? `Auto-sliced ${splitLabel} Gemini contact sheet into ${countToApply} borderless 16:9 background scenes!`
             : `Auto-sliced ${splitLabel} Gemini contact sheet & chroma-cleaned ${countToApply} chibi characters!`,
         );
+        setUploadedReady(true);
         playUiClick('confirm');
       } catch {
         setStatusMsg('Could not decode or slice that image.');
@@ -334,6 +337,7 @@ export function Step2ArtStudio({
       if (targetType === 'scenes') {
         onUploadSetImage(targetId, rawDataUrl);
         setStatusMsg(`Loaded 16:9 scene "${project.sets[targetId]?.name || targetId}".`);
+        setUploadedReady(true);
         playUiClick('confirm');
         return;
       }
@@ -352,6 +356,7 @@ export function Step2ArtStudio({
         setStatusMsg(
           `Auto-cleaned "${sprite.label}" (${audit.keyDetected.toUpperCase()} screen removed).`,
         );
+        setUploadedReady(true);
         playUiClick('confirm');
       } catch {
         setStatusMsg(`Could not decode image for ${sprite.label}.`);
@@ -416,6 +421,7 @@ export function Step2ArtStudio({
             ? `Bulk loaded ${loadedCount} background scene${loadedCount > 1 ? 's' : ''} into your 16:9 stages!`
             : `Bulk loaded & auto-keyed ${loadedCount} character sprite${loadedCount > 1 ? 's' : ''}!`,
         );
+        setUploadedReady(true);
         playUiClick('confirm');
       }
     },
@@ -465,6 +471,7 @@ export function Step2ArtStudio({
     navigator.clipboard?.writeText(prompt).catch(() => {});
     playUiClick('confirm');
     setCopiedKey(key);
+    setUploadedReady(false);
     setStatusMsg(msg);
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2400);
   };
@@ -949,16 +956,37 @@ export function Step2ArtStudio({
         )}
 
         {statusMsg && (
-          <div className="px-3.5 py-2 rounded-lg border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2">
-            <span>{statusMsg}</span>
-            <button
-              type="button"
-              onClick={() => setStatusMsg(null)}
-              aria-label="Dismiss notice"
-              className="text-emerald-600 dark:text-emerald-400 hover:opacity-75 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+          <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 text-xs text-emerald-800 dark:text-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span className="font-medium">{statusMsg}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {uploadedReady && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('step');
+                    onNextStep();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusMsg(null);
+                  setUploadedReady(false);
+                }}
+                aria-label="Dismiss notice"
+                className="p-1 text-emerald-600 dark:text-emerald-400 hover:opacity-75 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>

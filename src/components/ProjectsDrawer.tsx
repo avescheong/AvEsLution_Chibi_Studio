@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Copy, Download, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { Copy, Download, Loader2, Play, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import type { ChibiProject, HeroTrack } from '../types/studio';
 import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
 import { playUiClick } from '../utils/sfx';
@@ -9,6 +9,7 @@ interface ProjectsDrawerProps {
   onClose: () => void;
   projects: ChibiProject[];
   activeProjectId: string;
+  loadingSample?: boolean;
   onSelectProject: (id: string) => void;
   onDuplicateProject: (id: string) => void;
   onDeleteProject: (id: string) => void;
@@ -16,6 +17,7 @@ interface ProjectsDrawerProps {
     track: HeroTrack,
     presetIndex: number,
   ) => void;
+  onOpenCleopatraSample: (forceReload?: boolean) => void;
   onResetHerculesDemo: () => void;
   onSaveJson: () => void;
   onLoadJsonFile: (file: File) => void;
@@ -26,10 +28,12 @@ export function ProjectsDrawer({
   onClose,
   projects,
   activeProjectId,
+  loadingSample = false,
   onSelectProject,
   onDuplicateProject,
   onDeleteProject,
   onCreateFromTrackPreset,
+  onOpenCleopatraSample,
   onResetHerculesDemo,
   onSaveJson,
   onLoadJsonFile,
@@ -136,6 +140,40 @@ export function ProjectsDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto studio-scroll p-5 space-y-6">
+          {/* Featured Full Working Sample */}
+          <section className="space-y-2.5">
+            <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              Complete Working Sample
+            </h3>
+            <div className="p-3.5 rounded-xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/75 dark:bg-emerald-950/30 space-y-2.5">
+              <div>
+                <div className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                  What If You Were Born as Cleopatra VII?
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+                  36 painted scenes · 30 chibi cast sprites · 139.4s voiceover · precision synced captions
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={loadingSample}
+                onClick={() => {
+                  playUiClick('confirm');
+                  onOpenCleopatraSample(false);
+                  onClose();
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {loadingSample ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                )}
+                <span>{loadingSample ? 'Loading Cleopatra Sample…' : 'Open Cleopatra Working Sample'}</span>
+              </button>
+            </div>
+          </section>
+
           {/* Saved Projects List */}
           <section className="space-y-2.5">
             <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">

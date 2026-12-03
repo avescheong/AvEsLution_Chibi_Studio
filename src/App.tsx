@@ -18,15 +18,18 @@ import type {
   WorkMode,
 } from './types/studio';
 import {
+  CLEOPATRA_SAMPLE_ID,
   CURATED_HERO_TRACKS,
   buildSetAssetsFromBible,
   buildSpriteAssetsFromBible,
   createBlankProjectFromPreset,
   createHerculesSampleProject,
+  loadCleopatraWorkingSample,
 } from './data/sampleProjects';
 import { alignCaptionsFromSegments } from './utils/captionAligner';
 import {
   alignCaptionsToMasterAudio,
+  analyzeAudioDataUrlInBrowser,
   analyzeAudioEnvelope,
   parseSrtOrVttCaptions,
 } from './utils/audioSync';
@@ -177,6 +180,7 @@ export default function App() {
   });
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [loadingSample, setLoadingSample] = useState<boolean>(false);
   const [justSaved, setJustSaved] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0.45);
   const [selectedShotIndex, setSelectedShotIndex] = useState<number>(0);
@@ -631,6 +635,7 @@ export default function App() {
         let measuredDur = 0;
         let speechStartSec: number | undefined;
         let speechEndSec: number | undefined;
+        let detectedPauses: ChibiProject['vo']['detectedPauses'];
         let pauseCenters: number[] | undefined;
         let peaks: number[] = [];
 
@@ -646,6 +651,7 @@ export default function App() {
             measuredDur = env.durationSec;
             speechStartSec = env.speechStartSec;
             speechEndSec = env.speechEndSec;
+            detectedPauses = env.pauses;
             pauseCenters = env.pauseCenters;
             peaks = env.peaks120;
             await ctx.close().catch(() => {});
@@ -680,6 +686,7 @@ export default function App() {
             totalDurationSec: effectiveDur,
             speechStartSec: safeStart,
             speechEndSec: safeEnd,
+            pauses: detectedPauses,
             pauseCenters,
             maxWords: p.vo.maxWords,
             maxChars: p.vo.maxChars,
@@ -707,6 +714,7 @@ export default function App() {
               speechStartSec: safeStart,
               speechEndSec: safeEnd,
               detectedPauseTimes: pauseCenters,
+              detectedPauses,
             },
             storyboard: {
               ...p.storyboard,
@@ -744,6 +752,7 @@ export default function App() {
         speechStartSec: undefined,
         speechEndSec: undefined,
         detectedPauseTimes: undefined,
+        detectedPauses: undefined,
         segments: p.vo.segments.map((s) => ({
           ...s,
           audioDataUrl: undefined,
@@ -753,14 +762,32 @@ export default function App() {
     showToast('Cleared voiceover audio from stage.');
   }, [updateActiveProject, showToast]);
 
-  const handleRealignCaptions = useCallback(() => {
+  const handleRealignCaptions = useCallback(async () => {
+    let analyzedEnv: Awaited<ReturnType<typeof analyzeAudioDataUrlInBrowser>> = null;
+    if (
+      activeProject.vo.masterAudioDataUrl &&
+      (!activeProject.vo.detectedPauses || activeProject.vo.detectedPauses.length === 0)
+    ) {
+      analyzedEnv = await analyzeAudioDataUrlInBrowser(activeProject.vo.masterAudioDataUrl);
+      if (analyzedEnv?.peaks120.length) {
+        setVoWaveform(analyzedEnv.peaks120);
+      }
+    }
+
     updateActiveProject((p) => {
-      if (p.vo.masterDurationSec && p.vo.masterDurationSec > 1) {
+      const effectiveDur = analyzedEnv?.durationSec || p.vo.masterDurationSec;
+      const effectiveStart = analyzedEnv?.speechStartSec ?? p.vo.speechStartSec ?? 0;
+      const effectiveEnd = analyzedEnv?.speechEndSec ?? p.vo.speechEndSec ?? effectiveDur;
+      const effectivePauses = analyzedEnv?.pauses ?? p.vo.detectedPauses;
+      const effectivePauseCenters = analyzedEnv?.pauseCenters ?? p.vo.detectedPauseTimes;
+
+      if (effectiveDur && effectiveDur > 1) {
         const aligned = alignCaptionsToMasterAudio(p.vo.segments, {
-          totalDurationSec: p.vo.masterDurationSec,
-          speechStartSec: p.vo.speechStartSec ?? 0,
-          speechEndSec: p.vo.speechEndSec ?? p.vo.masterDurationSec,
-          pauseCenters: p.vo.detectedPauseTimes,
+          totalDurationSec: effectiveDur,
+          speechStartSec: effectiveStart,
+          speechEndSec: effectiveEnd,
+          pauses: effectivePauses,
+          pauseCenters: effectivePauseCenters,
           maxWords: p.vo.maxWords,
           maxChars: p.vo.maxChars,
           leadInMs: p.vo.leadInMs,
@@ -769,7 +796,15 @@ export default function App() {
         });
         return {
           ...p,
-          vo: { ...p.vo, segments: aligned.updatedSegments },
+          vo: {
+            ...p.vo,
+            segments: aligned.updatedSegments,
+            masterDurationSec: effectiveDur,
+            speechStartSec: effectiveStart,
+            speechEndSec: effectiveEnd,
+            detectedPauses: effectivePauses,
+            detectedPauseTimes: effectivePauseCenters,
+          },
           storyboard: {
             ...p.storyboard,
             meta: {
@@ -799,8 +834,8 @@ export default function App() {
         },
       };
     });
-    showToast('Re-aligned captions to voiceover with 0 missing words.');
-  }, [updateActiveProject, showToast]);
+    showToast('Precision-synced captions to voiceover pauses with 0 missing words.');
+  }, [activeProject.vo.masterAudioDataUrl, activeProject.vo.detectedPauses, updateActiveProject, showToast]);
 
   const handleUpdateCaptionSync = useCallback(
     (patch: { offsetSec?: number; stretch?: number; reset?: boolean }) => {
@@ -813,6 +848,7 @@ export default function App() {
             totalDurationSec: p.vo.masterDurationSec,
             speechStartSec: p.vo.speechStartSec ?? 0,
             speechEndSec: p.vo.speechEndSec ?? p.vo.masterDurationSec,
+            pauses: p.vo.detectedPauses,
             pauseCenters: p.vo.detectedPauseTimes,
             maxWords: p.vo.maxWords,
             maxChars: p.vo.maxChars,
@@ -1178,6 +1214,64 @@ export default function App() {
     showToast(`Saved "${activeProject.name}" locally & downloaded .json backup.`);
   };
 
+  const handleOpenCleopatraSample = useCallback(
+    async (forceReload = false) => {
+      const existing = projects.find((p) => p.id === CLEOPATRA_SAMPLE_ID);
+      if (
+        existing &&
+        !forceReload &&
+        existing.vo.masterAudioDataUrl &&
+        existing.storyboard.shots.length >= 20
+      ) {
+        setActiveProjectId(existing.id);
+        setSelectedIdeaTitle(null);
+        setHasExplicitHeroSelection(false);
+        setCurrentTime(0.2);
+        setSelectedShotIndex(0);
+        setSelectedActorIndex(0);
+        setSelectedOverlayIndex(null);
+        setVoWaveform([]);
+        setActiveStep(8);
+        showToast('Opened Cleopatra VII working sample — press Play or explore any step!');
+        return;
+      }
+
+      setLoadingSample(true);
+      try {
+        const sample = hydrateProjectMedia(await loadCleopatraWorkingSample());
+        setProjects((prev) => [sample, ...prev.filter((p) => p.id !== sample.id)]);
+        setActiveProjectId(sample.id);
+        setSelectedIdeaTitle(null);
+        setHasExplicitHeroSelection(false);
+        setCurrentTime(0.2);
+        setSelectedShotIndex(0);
+        setSelectedActorIndex(0);
+        setSelectedOverlayIndex(null);
+        setVoWaveform([]);
+        setActiveStep(8);
+        showToast(
+          `Loaded Cleopatra VII working sample (${sample.storyboard.shots.length} shots · ${Object.keys(sample.sprites).length} sprites · ${(sample.vo.masterDurationSec || sample.storyboard.meta.duration).toFixed(1)}s VO).`,
+        );
+
+        // Extract waveform peaks in background for the timeline audio bar
+        if (sample.vo.masterAudioDataUrl) {
+          analyzeAudioDataUrlInBrowser(sample.vo.masterAudioDataUrl).then((env) => {
+            if (env && env.peaks120.length > 0) setVoWaveform(env.peaks120);
+          });
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : 'Could not load the Cleopatra VII working sample.',
+        );
+      } finally {
+        setLoadingSample(false);
+      }
+    },
+    [projects, showToast],
+  );
+
   const handleLoadProjectJson = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -1200,6 +1294,52 @@ export default function App() {
         setSelectedOverlayIndex(null);
         setVoWaveform([]);
         showToast(`Loaded project: ${hydrated.name}`);
+
+        // Automatically upgrade legacy saved projects with embedded master VO to precision pause-span caption sync
+        if (
+          hydrated.vo.masterAudioDataUrl &&
+          (!hydrated.vo.detectedPauses || hydrated.vo.detectedPauses.length === 0)
+        ) {
+          const targetId = hydrated.id;
+          analyzeAudioDataUrlInBrowser(hydrated.vo.masterAudioDataUrl).then((env) => {
+            if (!env || env.durationSec <= 1) return;
+            if (env.peaks120.length > 0) setVoWaveform(env.peaks120);
+            setProjects((prev) =>
+              prev.map((proj) => {
+                if (proj.id !== targetId) return proj;
+                const aligned = alignCaptionsToMasterAudio(proj.vo.segments, {
+                  totalDurationSec: env.durationSec,
+                  speechStartSec: env.speechStartSec,
+                  speechEndSec: env.speechEndSec,
+                  pauses: env.pauses,
+                  pauseCenters: env.pauseCenters,
+                  maxWords: proj.vo.maxWords,
+                  maxChars: proj.vo.maxChars,
+                  leadInMs: proj.vo.leadInMs,
+                  offsetSec: proj.vo.captionOffsetSec ?? 0,
+                  stretch: proj.vo.captionStretch ?? 1,
+                });
+                return {
+                  ...proj,
+                  vo: {
+                    ...proj.vo,
+                    segments: aligned.updatedSegments,
+                    masterDurationSec: env.durationSec,
+                    speechStartSec: env.speechStartSec,
+                    speechEndSec: env.speechEndSec,
+                    detectedPauses: env.pauses,
+                    detectedPauseTimes: env.pauseCenters,
+                  },
+                  storyboard: {
+                    ...proj.storyboard,
+                    captions: aligned.captions,
+                  },
+                };
+              }),
+            );
+            showToast(`Loaded "${hydrated.name}" & precision-synced captions to ${env.pauses.length} voiceover pauses!`);
+          });
+        }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Failed to load JSON file.');
       }
@@ -1416,8 +1556,10 @@ export default function App() {
                   suggestedIdeas={suggestedIdeas}
                   selectedIdeaTitle={selectedIdeaTitle}
                   hasExplicitSelection={hasExplicitHeroSelection}
+                  loadingSample={loadingSample}
                   onSelectIdea={handleSelectHeroIdea}
                   onSelectPreset={handleSelectHeroPreset}
+                  onOpenCleopatraSample={() => handleOpenCleopatraSample(false)}
                   onProceedToBlueprint={() => setActiveStep(2)}
                 />
               ) : (
@@ -1455,6 +1597,7 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         projects={projects}
         activeProjectId={activeProject.id}
+        loadingSample={loadingSample}
         onSaveJson={handleSaveProjectJson}
         onLoadJsonFile={handleLoadProjectJson}
         onSelectProject={(id) => {
@@ -1488,6 +1631,7 @@ export default function App() {
           });
         }}
         onCreateFromTrackPreset={handleCreateFromTrackPreset}
+        onOpenCleopatraSample={(forceReload) => handleOpenCleopatraSample(forceReload)}
         onResetHerculesDemo={() => {
           const fresh = createHerculesSampleProject();
           setProjects((prev) => [fresh, ...prev.filter((p) => p.id !== fresh.id)]);

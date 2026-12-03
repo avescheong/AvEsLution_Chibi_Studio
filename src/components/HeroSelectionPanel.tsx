@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, Play, Sparkles } from 'lucide-react';
 import type { ChibiProject, HeroTrack } from '../types/studio';
 import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
 import { extractHeroDisplayName, type HeroIdeaSuggestion } from '../utils/geminiBridge';
@@ -10,8 +10,10 @@ interface HeroSelectionPanelProps {
   suggestedIdeas: HeroIdeaSuggestion[];
   selectedIdeaTitle: string | null;
   hasExplicitSelection: boolean;
+  loadingSample?: boolean;
   onSelectIdea: (idea: HeroIdeaSuggestion) => void;
   onSelectPreset: (track: HeroTrack, presetIndex: number) => void;
+  onOpenCleopatraSample: () => void;
   onProceedToBlueprint: () => void;
 }
 
@@ -20,8 +22,10 @@ export function HeroSelectionPanel({
   suggestedIdeas,
   selectedIdeaTitle,
   hasExplicitSelection,
+  loadingSample = false,
   onSelectIdea,
   onSelectPreset,
+  onOpenCleopatraSample,
   onProceedToBlueprint,
 }: HeroSelectionPanelProps) {
   const [activeSourceTab, setActiveSourceTab] = useState<'gemini' | 'curated'>(
@@ -126,6 +130,34 @@ export function HeroSelectionPanel({
             </button>
           </div>
         )}
+      </div>
+
+      {/* Featured Complete Working Sample Strip */}
+      <div className="px-4 sm:px-5 py-3 border-b border-slate-200/80 dark:border-slate-800/80 bg-emerald-50/70 dark:bg-emerald-950/25 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <div className="text-[11px] font-mono font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            Complete Working Sample
+          </div>
+          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mt-0.5 truncate">
+            Cleopatra VII · 36 scenes · 30 cast sprites · 139.4s synced VO
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={loadingSample}
+          onClick={() => {
+            playUiClick('confirm');
+            onOpenCleopatraSample();
+          }}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 disabled:opacity-60 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+        >
+          {loadingSample ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+          )}
+          <span>{loadingSample ? 'Loading Sample…' : 'Open Cleopatra Sample'}</span>
+        </button>
       </div>
 
       {/* 2-Column Scrollable Hero Card Grid */}

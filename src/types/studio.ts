@@ -208,6 +208,13 @@ export interface VoSegment {
   silenceTrimmed: boolean;
 }
 
+export interface AudioPauseSpan {
+  start: number;
+  end: number;
+  dur: number;
+  center: number;
+}
+
 export interface VoSettings {
   voice: NarratorVoice;
   silenceRemove: boolean;
@@ -223,6 +230,7 @@ export interface VoSettings {
   speechStartSec?: number;
   speechEndSec?: number;
   detectedPauseTimes?: number[];
+  detectedPauses?: AudioPauseSpan[];
 }
 
 export interface VoManifestExport {
