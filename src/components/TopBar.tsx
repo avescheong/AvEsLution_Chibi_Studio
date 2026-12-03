@@ -1,4 +1,4 @@
-import { FolderOpen } from 'lucide-react';
+import { Check, FolderOpen, Save } from 'lucide-react';
 import { playUiClick } from '../utils/sfx';
 
 export interface WizardStepMeta {
@@ -18,13 +18,21 @@ export const WIZARD_STEPS: WizardStepMeta[] = [
 interface TopBarProps {
   activeStep: number;
   onSelectStep: (step: number) => void;
+  onSaveWork: () => void;
+  justSaved?: boolean;
   onOpenProjects: () => void;
 }
 
-export function TopBar({ activeStep, onSelectStep, onOpenProjects }: TopBarProps) {
+export function TopBar({
+  activeStep,
+  onSelectStep,
+  onSaveWork,
+  justSaved = false,
+  onOpenProjects,
+}: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-sm">
-      <div className="h-full max-w-[1600px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-8">
+      <div className="h-full max-w-[1600px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-6">
         {/* Zone 1: Single-line Brand Wordmark */}
         <a
           href="#top"
@@ -72,8 +80,24 @@ export function TopBar({ activeStep, onSelectStep, onOpenProjects }: TopBarProps
           })}
         </nav>
 
-        {/* Zone 3: Single primary action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Save Work + Projects */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('confirm');
+              onSaveWork();
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {justSaved ? (
+              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            ) : (
+              <Save className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            {justSaved ? 'Saved' : 'Save Work'}
+          </button>
+
           <button
             type="button"
             onClick={() => {

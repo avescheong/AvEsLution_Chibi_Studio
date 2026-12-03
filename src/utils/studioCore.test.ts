@@ -14,6 +14,8 @@ import {
   buildBatchArtPrompts,
   buildBulkBackgroundScenesPrompt,
   buildBulkCastArtPrompt,
+  buildCleanVoiceoverText,
+  buildGeminiLaunchUrl,
   buildHeroBridgePrompt,
   buildMusicBridgePrompt,
   buildOnePromptHeroScout,
@@ -384,15 +386,24 @@ test('Bulk Cast Art, Bulk 16:9 Scenes, and Voiceover Script prompts produce exac
     ...baseProject,
     vo: { ...baseProject.vo, segments: HERCULES_VO_SEGMENTS },
   };
+  const cleanVoText = buildCleanVoiceoverText(project);
+  assert.ok(cleanVoText.includes(HERCULES_VO_SEGMENTS[0].text));
+  assert.ok(cleanVoText.includes(HERCULES_VO_SEGMENTS[HERCULES_VO_SEGMENTS.length - 1].text));
+  assert.ok(!cleanVoText.includes('[Scene'));
+  assert.ok(!cleanVoText.includes('AvEsLuTion'));
+
   const voPrompt = buildVoiceoverGenerationPrompt(project);
+  assert.ok(/generate.+voiceover audio/i.test(voPrompt));
+  assert.ok(/download link/i.test(voPrompt));
+  assert.ok(voPrompt.includes('--- SPOKEN SCRIPT START ---'));
   assert.ok(voPrompt.includes(HERCULES_VO_SEGMENTS[0].text));
-  assert.ok(voPrompt.includes(HERCULES_VO_SEGMENTS[HERCULES_VO_SEGMENTS.length - 1].text));
-  // CRITICAL: Clean VO script for Gemini voiceover task must have ZERO headers, brackets, or metadata!
   assert.ok(!voPrompt.includes('[Scene'));
-  assert.ok(!voPrompt.includes('AvEsLuTion'));
-  assert.ok(!voPrompt.includes('Narrator Style'));
   assert.ok(!voPrompt.includes('"segments":'));
   assert.equal(auditBridgeExportSafety([], voPrompt).sealed, true);
+
+  const launchUrl = buildGeminiLaunchUrl('Hello Gemini');
+  assert.equal(launchUrl, 'https://gemini.google.com/app?prompt=Hello%20Gemini');
+  assert.equal(buildGeminiLaunchUrl('x'.repeat(8000)), 'https://gemini.google.com/app');
 
   // Test All-in-One Episode Pack (Cast + Scenes + VO Script + Storyboard + Music) from Step 1
   const heroPrompt = buildHeroBridgePrompt('Three Kingdoms', 180, 145, 'Zhuge Liang');

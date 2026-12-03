@@ -26,10 +26,10 @@ import { analyzeSmartChroma } from '../utils/chromaGuard';
 import {
   buildBulkBackgroundScenesPrompt,
   buildBulkCastArtPrompt,
+  buildGeminiLaunchUrl,
   buildSetArtBridgePrompt,
   buildSpriteArtBridgePrompt,
   computeBulkGridSpec,
-  GEMINI_APP_URL,
 } from '../utils/geminiBridge';
 import { sliceImageDataUrlWithGrid } from '../utils/gridSlicer';
 import { playUiClick } from '../utils/sfx';
@@ -524,7 +524,7 @@ export function Step2ArtStudio({
         {/* THE 2 MAIN BULK BUTTONS */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <a
-            href={GEMINI_APP_URL}
+            href={buildGeminiLaunchUrl(activeBulkPrompt)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() =>
@@ -683,7 +683,7 @@ export function Step2ArtStudio({
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <a
-                      href={GEMINI_APP_URL}
+                      href={buildGeminiLaunchUrl(singlePrompt)}
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Copy single scene prompt & open Gemini"
@@ -812,7 +812,7 @@ export function Step2ArtStudio({
 
                   <div className="flex items-center gap-1.5 pt-0.5">
                     <a
-                      href={GEMINI_APP_URL}
+                      href={buildGeminiLaunchUrl(singlePrompt)}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => {

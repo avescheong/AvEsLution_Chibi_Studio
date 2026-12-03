@@ -38,11 +38,12 @@ import {
   tokenizeWords,
 } from '../utils/captionAligner';
 import {
+  buildCleanVoiceoverText,
+  buildGeminiLaunchUrl,
   buildMusicBridgePrompt,
   buildScriptBridgePrompt,
   buildStoryboardBridgePrompt,
   buildVoiceoverGenerationPrompt,
-  GEMINI_APP_URL,
   parseScriptBridgeResponse,
   parseStoryboardBridgeResponse,
 } from '../utils/geminiBridge';
@@ -186,8 +187,10 @@ export function Step3ProductionHub({
     };
   }, []);
 
-  // Pure clean spoken narration ONLY — zero headers, zero [Scene] tags — ready for Gemini voiceover!
-  const cleanVoScript = useMemo(() => buildVoiceoverGenerationPrompt(project), [project]);
+  // Full Gemini Voiceover generation prompt (asks Gemini to generate audio & provide download link)
+  const voGenerationPrompt = useMemo(() => buildVoiceoverGenerationPrompt(project), [project]);
+  // Pure clean spoken narration ONLY — zero headers, zero [Scene] tags — for preview & raw copy
+  const cleanVoScript = useMemo(() => buildCleanVoiceoverText(project), [project]);
   const scriptWriterPrompt = useMemo(() => buildScriptBridgePrompt(project), [project]);
   const storyboardPrompt = useMemo(() => buildStoryboardBridgePrompt(project), [project]);
   const musicPrompt = useMemo(() => buildMusicBridgePrompt(project), [project]);
@@ -680,14 +683,14 @@ export function Step3ProductionHub({
             {/* Crisp 2-Button Pair (single-line, zero truncation) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
-                href={GEMINI_APP_URL}
+                href={buildGeminiLaunchUrl(voGenerationPrompt)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>
                   copyPrompt(
                     'vo-script',
-                    cleanVoScript,
-                    'Copied clean spoken VO script (zero tags/headers) & opened Gemini! Paste directly into Gemini to generate your voiceover, then drop the audio below.',
+                    voGenerationPrompt,
+                    'Copied Voiceover Generation Prompt (asks Gemini to create downloadable audio) & opened Gemini! Press Ctrl+V in Gemini, download the file, then drop it below.',
                   )
                 }
                 className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer"
@@ -699,8 +702,8 @@ export function Step3ProductionHub({
                 )}
                 <span>
                   {copiedKey === 'vo-script'
-                    ? 'Clean VO Copied · Opening Gemini'
-                    : '1. Copy Clean VO & Open Gemini'}
+                    ? 'VO Prompt Copied · Opening Gemini'
+                    : '1. Copy VO Prompt & Open Gemini'}
                 </span>
                 <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
               </a>
@@ -781,18 +784,38 @@ export function Step3ProductionHub({
                   </span>
                 </div>
 
-                <select
-                  aria-label="Narrator voice style"
-                  value={vo.voice}
-                  onChange={(e) => onUpdateVo({ voice: e.target.value as NarratorVoice })}
-                  className="text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 px-2 py-1"
-                >
-                  {VOICES.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.id} ({v.tone})
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyPrompt(
+                        'raw-vo',
+                        cleanVoScript,
+                        'Copied pure spoken VO script text only (no instructions or headers).',
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                  >
+                    {copiedKey === 'raw-vo' ? (
+                      <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    {copiedKey === 'raw-vo' ? 'Copied' : 'Copy Script Only'}
+                  </button>
+                  <select
+                    aria-label="Narrator voice style"
+                    value={vo.voice}
+                    onChange={(e) => onUpdateVo({ voice: e.target.value as NarratorVoice })}
+                    className="text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 px-2 py-1"
+                  >
+                    {VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.id} ({v.tone})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div
@@ -863,7 +886,7 @@ export function Step3ProductionHub({
                   </span>
                   {workMode === 'offline' ? (
                     <a
-                      href={GEMINI_APP_URL}
+                      href={buildGeminiLaunchUrl(scriptWriterPrompt)}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() =>
@@ -1097,7 +1120,7 @@ export function Step3ProductionHub({
           <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
-                href={GEMINI_APP_URL}
+                href={buildGeminiLaunchUrl(storyboardPrompt)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>
@@ -1201,7 +1224,7 @@ export function Step3ProductionHub({
           <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
-                href={GEMINI_APP_URL}
+                href={buildGeminiLaunchUrl(musicPrompt)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>

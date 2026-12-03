@@ -31,11 +31,11 @@ import type {
 import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
 import { analyzeSmartChroma, auditIpSafeCharacters } from '../utils/chromaGuard';
 import {
+  buildGeminiLaunchUrl,
   buildHeroBridgePrompt,
   buildOnePromptHeroScout,
   buildStarterStoryBibleFromIdea,
   extractHeroDisplayName,
-  GEMINI_APP_URL,
   parseEpisodePackResponse,
   parseHeroIdeaSuggestions,
   type HeroIdeaSuggestion,
@@ -438,7 +438,7 @@ export function Step1HeroLaunchpad({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {workMode === 'offline' ? (
             <a
-              href={GEMINI_APP_URL}
+              href={buildGeminiLaunchUrl(activePromptText)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() =>

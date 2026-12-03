@@ -43,7 +43,7 @@ import { Step6Export } from './components/Step6Export';
 import type { ParsedEpisodePack } from './utils/geminiBridge';
 
 const STORAGE_KEY = 'aveslution_chibi_studio_projects_v43';
-const THEME_KEY = 'aveslution_chibi_studio_theme';
+const THEME_KEY = 'aveslution_chibi_studio_theme_v2';
 
 function stripProceduralMediaForStorage(projects: ChibiProject[]): ChibiProject[] {
   return projects.map((p) => {
@@ -154,10 +154,11 @@ export default function App() {
   const [workMode, setWorkMode] = useState<WorkMode>('offline');
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(THEME_KEY);
-    return saved === 'light' || saved === 'dark' ? saved : 'dark';
+    return saved === 'light' || saved === 'dark' ? saved : 'light';
   });
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [justSaved, setJustSaved] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0.45);
   const [selectedShotIndex, setSelectedShotIndex] = useState<number>(0);
   const [selectedActorIndex, setSelectedActorIndex] = useState<number>(0);
@@ -533,7 +534,21 @@ export default function App() {
   );
 
   const handleSaveProjectJson = () => {
-    const blob = new Blob([JSON.stringify(activeProject, null, 2)], {
+    const stampedAt = new Date().toISOString();
+    const updatedList = projects.map((p) =>
+      p.id === activeProject.id ? { ...p, updatedAt: stampedAt } : p,
+    );
+    setProjects(updatedList);
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(stripProceduralMediaForStorage(updatedList)),
+      );
+    } catch {
+      // Ignore storage quota warning if user uploaded very large audio files
+    }
+
+    const blob = new Blob([JSON.stringify({ ...activeProject, updatedAt: stampedAt }, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
@@ -542,7 +557,9 @@ export default function App() {
     a.download = `${activeProject.storyboard.meta.slug}_project.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Saved full project JSON snapshot.');
+    setJustSaved(true);
+    setTimeout(() => setJustSaved(false), 2200);
+    showToast(`Saved "${activeProject.name}" locally & downloaded .json backup.`);
   };
 
   const handleLoadProjectJson = (file: File) => {
@@ -576,6 +593,8 @@ export default function App() {
       <TopBar
         activeStep={activeStep}
         onSelectStep={setActiveStep}
+        onSaveWork={handleSaveProjectJson}
+        justSaved={justSaved}
         onOpenProjects={() => setDrawerOpen(true)}
       />
 

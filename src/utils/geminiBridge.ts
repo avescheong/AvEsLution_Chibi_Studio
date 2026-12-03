@@ -16,6 +16,21 @@ import { analyzeSmartChroma, compileScoutPrompts } from './chromaGuard';
 
 export const GEMINI_APP_URL = 'https://gemini.google.com/app';
 
+/**
+ * Builds a Gemini App launch URL with the prompt pre-encoded in the `prompt` query parameter
+ * (for direct prefill when supported or paired with URL-prompt helpers) while staying within
+ * safe browser URL length limits. Always paired with clipboard copy on click.
+ */
+export function buildGeminiLaunchUrl(prompt: string): string {
+  const clean = prompt.trim();
+  if (!clean) return GEMINI_APP_URL;
+  const encoded = encodeURIComponent(clean);
+  if (encoded.length > 7200) {
+    return GEMINI_APP_URL;
+  }
+  return `${GEMINI_APP_URL}?prompt=${encoded}`;
+}
+
 export interface HeroIdeaSuggestion {
   index: number;
   title: string;
@@ -813,15 +828,48 @@ export function sanitizeSpokenNarration(text: string): string {
 }
 
 /**
- * Clean Voiceover Script for Gemini Voiceover Task:
- * Returns ONLY pure spoken narration paragraphs — ZERO headers, ZERO [Scene] labels, ZERO metadata!
+ * Pure spoken narration paragraphs ONLY — zero headers, zero [Scene] tags, zero metadata.
+ * Used for clean script preview and direct raw-text copying.
  */
-export function buildVoiceoverGenerationPrompt(project: ChibiProject): string {
+export function buildCleanVoiceoverText(project: ChibiProject): string {
   return project.vo.segments
     .map((seg) => sanitizeSpokenNarration(seg.text))
     .filter(Boolean)
     .join('\n\n')
     .trim();
+}
+
+const VOICE_STYLE_GUIDE: Record<string, string> = {
+  Fenrir: 'Deep heroic documentary narrator',
+  Kore: 'Crisp modern storyteller',
+  Puck: 'Playful witty narrator',
+  Charon: 'Dramatic dark chronicle narrator',
+};
+
+/**
+ * Gemini Voiceover Generation Prompt:
+ * Instructs Gemini to generate a complete studio-quality voiceover audio file (.mp3 / .wav)
+ * reading ONLY the verbatim clean spoken script inside the markers AND provide a direct download link.
+ */
+export function buildVoiceoverGenerationPrompt(project: ChibiProject): string {
+  const cleanScript = buildCleanVoiceoverText(project);
+  const voiceTone = VOICE_STYLE_GUIDE[project.vo.voice] || 'Clear energetic documentary narrator';
+  const targetWpm = project.format.wpm || 145;
+
+  return [
+    `Generate a complete, studio-quality spoken voiceover audio file (.mp3 or .wav) for the narration script below and create a direct download link (or downloadable audio file) so I can download it.`,
+    ``,
+    `Voiceover Rules:`,
+    `- Narrator Style: ${project.vo.voice} (${voiceTone}) at an engaging ~${targetWpm} WPM documentary pace.`,
+    `- Read ONLY the exact words between --- SPOKEN SCRIPT START --- and --- SPOKEN SCRIPT END --- verbatim, word for word.`,
+    `- Do NOT speak any instructions, markers, headers, or extra commentary aloud.`,
+    `- Voice only (no background music or sound effects), crisp pronunciation, brief natural pauses between paragraphs.`,
+    `- After generating the voiceover audio, provide a direct download link to download the audio file.`,
+    ``,
+    `--- SPOKEN SCRIPT START ---`,
+    cleanScript,
+    `--- SPOKEN SCRIPT END ---`,
+  ].join('\n');
 }
 
 /**
@@ -908,7 +956,7 @@ export function buildMusicBridgePrompt(project: ChibiProject): string {
     .join('\n');
 
   return [
-    `Compose an instrumental background soundtrack (NO vocals, NO lyrics) for an animated historical documentary titled "${project.storyBible.story_title}".`,
+    `Compose an instrumental background soundtrack audio file (.mp3 or .wav, NO vocals, NO lyrics) for an animated historical documentary titled "${project.storyBible.story_title}" and provide a direct download link so I can download the audio file.`,
     `Total Length: ~${dur} seconds | Primary Mood: ${moodLabel} | Clean headroom for voiceover narration.`,
     acts ? `Act Progression:\n${acts}` : '',
     `Style: Crisp cinematic orchestral percussion, period acoustic strings/winds, lively rhythm, clean loopable ending.`,
