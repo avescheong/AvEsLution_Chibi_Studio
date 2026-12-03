@@ -26,6 +26,7 @@ _SB = None
 _BGS = {}
 _SPRITES = {}
 _SPRITES_SIL = {}
+_OVERLAY_SURFACES = {}
 _ENV = None
 
 
@@ -83,7 +84,7 @@ def _load_set_image(path):
 def _draw_sprite_actor(ctx, surf, cx, cy, target_h=560, facing=1, t_sec=0.0,
                        shot_t=0.0, u=0.0, glow_aura=0.0, silhouette=False,
                        bounce_in=True, vo_level=0.0, shadow=True,
-                       motion="idle", emote=None):
+                       motion="idle", emote=None, rotation=0.0, opacity=1.0):
     sw, sh = surf.get_width(), surf.get_height()
     base_scale = float(target_h) / max(1.0, float(sh))
 
@@ -113,11 +114,27 @@ def _draw_sprite_actor(ctx, surf, cx, cy, target_h=560, facing=1, t_sec=0.0,
         m_rot = 0.16 * facing * (0.5 - clamp(u))
         m_sy = 1.0 + arc * 0.08
         m_sx = 1.0 - arc * 0.06
+    elif motion == "walk_in_left":
+        slide = (1.0 - clamp(u * 2.2)) * -220.0
+        m_dx = slide
+        m_dy = -abs(math.sin(t_sec * 9.0)) * 14.0
+    elif motion == "walk_in_right":
+        slide = (1.0 - clamp(u * 2.2)) * 220.0
+        m_dx = slide
+        m_dy = -abs(math.sin(t_sec * 9.0)) * 14.0
+    elif motion == "sway":
+        m_rot = math.sin(t_sec * 3.0) * 0.09
 
-    breath_y = 1.0 + 0.018 * math.sin(t_sec * 3.8)
-    breath_x = 1.0 - 0.010 * math.sin(t_sec * 3.8)
-    talk_bob = -vo_level * 14.0 if vo_level > 0.15 else 0.0
-    talk_tilt = math.sin(t_sec * 11.0) * 0.038 * vo_level if vo_level > 0.15 else math.sin(t_sec * 2.1) * 0.012
+    if motion == "none":
+        breath_y = 1.0
+        breath_x = 1.0
+        talk_bob = -vo_level * 14.0 if vo_level > 0.15 else 0.0
+        talk_tilt = 0.0
+    else:
+        breath_y = 1.0 + 0.018 * math.sin(t_sec * 3.8)
+        breath_x = 1.0 - 0.010 * math.sin(t_sec * 3.8)
+        talk_bob = -vo_level * 14.0 if vo_level > 0.15 else 0.0
+        talk_tilt = math.sin(t_sec * 11.0) * 0.038 * vo_level if vo_level > 0.15 else math.sin(t_sec * 2.1) * 0.012
 
     ctx.save()
     ctx.translate(cx + m_dx, cy)
@@ -141,10 +158,14 @@ def _draw_sprite_actor(ctx, surf, cx, cy, target_h=560, facing=1, t_sec=0.0,
         ctx.fill()
 
     ctx.translate(0, hop_y + m_dy + talk_bob)
-    ctx.rotate(talk_tilt + m_rot)
+    ctx.rotate(talk_tilt + m_rot + math.radians(float(rotation or 0.0)))
     ctx.scale(base_scale * facing * sx_b * m_sx * breath_x, base_scale * sy_b * m_sy * breath_y)
     ctx.set_source_surface(surf, -sw / 2.0, -sh)
-    ctx.paint()
+    op = clamp(float(opacity if opacity is not None else 1.0), 0.05, 1.0)
+    if op < 0.999:
+        ctx.paint_with_alpha(op)
+    else:
+        ctx.paint()
     ctx.restore()
 
     if emote and not silhouette:
@@ -268,6 +289,8 @@ def render_frame(frame_idx):
                     vo_level=vo_level if actor.get("lipsync", False) else 0.0,
                     shadow=bool(actor.get("shadow", True)),
                     motion=actor.get("motion", "idle"), emote=actor.get("emote"),
+                    rotation=float(actor.get("rotation", 0.0)),
+                    opacity=float(actor.get("opacity", 1.0)),
                 )
             elif actor.get("type") == "baby":
                 asc = _eval_num(actor.get("scale", 1.35), u)
@@ -355,6 +378,97 @@ def render_frame(frame_idx):
                 draw_text_outlined(ctx, ov["question"], W / 2, 330, size=66,
                                    color=WHITE, outline=INK, outline_w=11.0,
                                    family="Inter Display", bold=True, alpha=a2)
+            elif otype == "speech_bubble":
+                b_sc = max(0.08, spring_pop(prog, overshoot=1.16)) * float(ov.get("scale", 1.0))
+                b_text = str(ov.get("text", "")).strip()
+                if b_text:
+                    ctx.save()
+                    ctx.translate(float(ov.get("x", W / 2)), float(ov.get("y", 260)))
+                    ctx.scale(b_sc, b_sc)
+                    ctx.select_font_face("Inter Display", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                    ctx.set_font_size(32)
+                    ext = ctx.text_extents(b_text)
+                    bw = max(140.0, ext.width + 52.0)
+                    bh = max(68.0, ext.height + 38.0)
+                    col_name = str(ov.get("color", "white"))
+                    bg_rgb = (0.98, 0.98, 0.98)
+                    fg_rgb = INK
+                    bd_rgb = INK
+                    if col_name == "gold":
+                        bg_rgb = GOLD_LIGHT
+                    elif col_name == "dark":
+                        bg_rgb = (0.09, 0.12, 0.18)
+                        fg_rgb = WHITE
+                        bd_rgb = GOLD_LIGHT
+                    elif col_name == "crimson":
+                        bg_rgb = CRIMSON
+                        fg_rgb = WHITE
+                        bd_rgb = WHITE
+                    rounded_rect(ctx, -bw / 2.0, -bh / 2.0, bw, bh, 22.0)
+                    fill_stroke(ctx, bg_rgb, bd_rgb, 5.0)
+                    tx = -(ext.width / 2.0 + ext.x_bearing)
+                    ty = -(ext.height / 2.0 + ext.y_bearing)
+                    ctx.move_to(tx, ty)
+                    ctx.set_source_rgb(*fg_rgb)
+                    ctx.show_text(b_text)
+                    ctx.restore()
+            elif otype == "prop_sticker":
+                s_sc = max(0.08, spring_pop(prog, overshoot=1.22))
+                anim = str(ov.get("animation", "none"))
+                dy_s = math.sin(t * 3.0) * 14.0 if anim == "float" else 0.0
+                rot_s = float(ov.get("rotation", 0.0))
+                if anim == "spin":
+                    rot_s = (rot_s + t * 90.0) % 360.0
+                elif anim == "shake":
+                    rot_s += math.sin(t * 28.0) * 9.0
+                if anim == "pulse":
+                    s_sc *= 1.0 + 0.12 * math.sin(t * 5.0)
+                icon_txt = str(ov.get("icon", "★"))
+                sz_s = float(ov.get("size", 110))
+                fx = -1.0 if ov.get("flip_x") else 1.0
+                ctx.save()
+                ctx.translate(float(ov.get("x", W / 2)), float(ov.get("y", 360)) + dy_s)
+                ctx.rotate(math.radians(rot_s))
+                ctx.scale(s_sc * fx, s_sc)
+                draw_text_outlined(ctx, icon_txt, 0, sz_s * 0.32, size=int(sz_s),
+                                   color=WHITE, outline=INK, outline_w=8.0,
+                                   family="Inter Display", bold=True)
+                ctx.restore()
+            elif otype == "graphic_asset":
+                img_path = str(ov.get("abs_path") or ov.get("src") or "")
+                if img_path.lower().endswith(".png") and os.path.exists(img_path):
+                    if img_path not in _OVERLAY_SURFACES:
+                        try:
+                            _OVERLAY_SURFACES[img_path] = _load_rgba_sprite(img_path, silhouette=False)
+                        except Exception:
+                            _OVERLAY_SURFACES[img_path] = None
+                    g_surf = _OVERLAY_SURFACES.get(img_path)
+                    if g_surf is not None:
+                        gw, gh = g_surf.get_width(), g_surf.get_height()
+                        target_w = float(ov.get("size", 380))
+                        base_sc = target_w / max(1.0, float(gw))
+                        anim = str(ov.get("animation", "none"))
+                        anim_sc = 1.0
+                        dy_g = 0.0
+                        rot_g = float(ov.get("rotation", 0.0))
+                        if anim == "pop":
+                            anim_sc = max(0.08, spring_pop(prog, overshoot=1.22))
+                        elif anim == "float":
+                            dy_g = math.sin(t * 3.0) * 14.0
+                        elif anim == "pulse":
+                            anim_sc = 1.0 + 0.1 * math.sin(t * 5.0)
+                        elif anim == "spin":
+                            rot_g = (rot_g + t * 90.0) % 360.0
+                        elif anim == "shake":
+                            rot_g += math.sin(t * 28.0) * 7.0
+                        fx_g = -1.0 if ov.get("flip_x") else 1.0
+                        ctx.save()
+                        ctx.translate(float(ov.get("x", W / 2)), float(ov.get("y", 260)) + dy_g)
+                        ctx.rotate(math.radians(rot_g))
+                        ctx.scale(base_sc * anim_sc * fx_g, base_sc * anim_sc)
+                        ctx.set_source_surface(g_surf, -gw / 2.0, -gh / 2.0)
+                        ctx.paint()
+                        ctx.restore()
 
     ctx.restore()
     draw_vignette(ctx, strength=float(_SB["meta"].get("vignette", 0.14)))

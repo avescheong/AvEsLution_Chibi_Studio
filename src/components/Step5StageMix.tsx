@@ -813,9 +813,13 @@ export function Step5StageMix({
                     <span className="font-medium text-slate-900 dark:text-slate-100">
                       {ov.type === 'callout'
                         ? ov.main
-                        : ov.type === 'sfx_burst'
+                        : ov.type === 'sfx_burst' || ov.type === 'speech_bubble'
                           ? ov.text
-                          : ov.note}
+                          : ov.type === 'prop_sticker'
+                            ? `${ov.icon} ${ov.label || 'Sticker'}`
+                            : ov.type === 'graphic_asset'
+                              ? ov.label
+                              : ov.note}
                     </span>
                     <button
                       type="button"

@@ -70,9 +70,232 @@ function createSoftClipCurve(drive = 2.6): Float32Array<ArrayBuffer> {
   return curve;
 }
 
+const sfxBufferCache = new Map<SfxType, AudioBuffer>();
+const sfxPendingLoads = new Map<SfxType, Promise<AudioBuffer | null>>();
+
+function loadSfxWavBuffer(ctx: AudioContext, type: SfxType): Promise<AudioBuffer | null> {
+  const cached = sfxBufferCache.get(type);
+  if (cached) return Promise.resolve(cached);
+  const existing = sfxPendingLoads.get(type);
+  if (existing) return existing;
+
+  const task = fetch(`/assets/sfx/${type}.wav`)
+    .then((res) => {
+      if (!res.ok) throw new Error('Missing WAV');
+      return res.arrayBuffer();
+    })
+    .then((buf) => ctx.decodeAudioData(buf))
+    .then((decoded) => {
+      sfxBufferCache.set(type, decoded);
+      return decoded;
+    })
+    .catch(() => null)
+    .finally(() => {
+      sfxPendingLoads.delete(type);
+    });
+
+  sfxPendingLoads.set(type, task);
+  return task;
+}
+
+function synthesizeStudioSfx(ctx: AudioContext, now: number, master: GainNode, type: SfxType): void {
+  if (type === 'pop') {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.085);
+    g.gain.setValueAtTime(0.95, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.13);
+    return;
+  }
+
+  if (type === 'boing') {
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(185, now);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.28);
+    lfo.frequency.setValueAtTime(24, now);
+    lfoGain.gain.setValueAtTime(40, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    g.gain.setValueAtTime(0.95, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    osc.connect(g);
+    g.connect(master);
+    lfo.start(now);
+    osc.start(now);
+    lfo.stop(now + 0.37);
+    osc.stop(now + 0.37);
+    return;
+  }
+
+  if (type === 'boom' || type === 'vine_boom') {
+    const bodyOsc = ctx.createOscillator();
+    const subOsc = ctx.createOscillator();
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = createSoftClipCurve(3.2);
+    const bodyGain = ctx.createGain();
+
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.setValueAtTime(type === 'vine_boom' ? 140 : 240, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(type === 'vine_boom' ? 36 : 52, now + 0.5);
+
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(130, now);
+    subOsc.frequency.exponentialRampToValueAtTime(36, now + 0.56);
+
+    bodyGain.gain.setValueAtTime(1.0, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+
+    bodyOsc.connect(shaper);
+    subOsc.connect(shaper);
+    shaper.connect(bodyGain);
+    bodyGain.connect(master);
+
+    bodyOsc.start(now);
+    subOsc.start(now);
+    bodyOsc.stop(now + 0.64);
+    subOsc.stop(now + 0.64);
+    return;
+  }
+
+  if (type === 'chime' || type === 'sparkle_ting') {
+    const notes =
+      type === 'sparkle_ting'
+        ? [1318.5, 1567.98, 2093.0, 2637.02]
+        : [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+      g.gain.setValueAtTime(0.4, now + idx * 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.42);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now + idx * 0.045);
+      osc.stop(now + idx * 0.045 + 0.45);
+    });
+    return;
+  }
+
+  if (type === 'clang') {
+    [480, 735, 1140, 1690].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.24, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    });
+    return;
+  }
+
+  if (type === 'whoosh' || type === 'gasp' || type === 'sword_slash') {
+    const dur = 0.32;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(type === 'sword_slash' ? 2800 : 420, now);
+    filter.frequency.exponentialRampToValueAtTime(type === 'sword_slash' ? 900 : 2100, now + 0.16);
+    src.connect(filter);
+    filter.connect(master);
+    src.start(now);
+    return;
+  }
+
+  if (type === 'dramatic_dun') {
+    [
+      { t: 0, f: 146.83, d: 0.18 },
+      { t: 0.22, f: 138.59, d: 0.18 },
+      { t: 0.44, f: 130.81, d: 0.45 },
+    ].forEach((n) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(n.f, now + n.t);
+      g.gain.setValueAtTime(0.45, now + n.t);
+      g.gain.exponentialRampToValueAtTime(0.001, now + n.t + n.d);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.d + 0.02);
+    });
+    return;
+  }
+
+  if (type === 'sad_trombone') {
+    [233.08, 220, 207.65, 196].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      const st = idx * 0.24;
+      osc.frequency.setValueAtTime(f, now + st);
+      if (idx === 3) osc.frequency.exponentialRampToValueAtTime(f * 0.85, now + st + 0.35);
+      g.gain.setValueAtTime(0.35, now + st);
+      g.gain.exponentialRampToValueAtTime(0.001, now + st + (idx === 3 ? 0.36 : 0.22));
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now + st);
+      osc.stop(now + st + 0.38);
+    });
+    return;
+  }
+
+  if (type === 'crowd_cheer') {
+    [261.63, 329.63, 392, 523.25].forEach((f) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.56);
+    });
+    return;
+  }
+
+  // record_scratch
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(720, now);
+  osc.frequency.exponentialRampToValueAtTime(140, now + 0.12);
+  osc.frequency.exponentialRampToValueAtTime(520, now + 0.19);
+  osc.frequency.exponentialRampToValueAtTime(95, now + 0.3);
+  g.gain.setValueAtTime(0.6, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+  osc.connect(g);
+  g.connect(master);
+  osc.start(now);
+  osc.stop(now + 0.33);
+}
+
 /**
- * Synthesizes punchy, laptop-speaker-audible studio sound effects for the SFX Soundboard
- * (clang / boom / whoosh / pop / boing / chime / record_scratch).
+ * Plays cached studio `.wav` SFX assets from `/assets/sfx/<type>.wav`,
+ * with instant Web Audio synthesizer fallback when offline or uncached.
  */
 export function auditionStudioSfx(type: SfxType, volume = 0.72): void {
   runWithAudioContext((ctx, now) => {
@@ -80,168 +303,17 @@ export function auditionStudioSfx(type: SfxType, volume = 0.72): void {
     master.gain.setValueAtTime(Math.max(0.1, Math.min(1, volume)) * 0.55, now);
     master.connect(ctx.destination);
 
-    if (type === 'pop') {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.exponentialRampToValueAtTime(760, now + 0.085);
-      g.gain.setValueAtTime(0.95, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc.connect(g);
-      g.connect(master);
-      osc.start(now);
-      osc.stop(now + 0.13);
-      return;
-    }
-
-    if (type === 'boing') {
-      const osc = ctx.createOscillator();
-      const lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
-      const g = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(185, now);
-      osc.frequency.exponentialRampToValueAtTime(440, now + 0.28);
-      lfo.frequency.setValueAtTime(24, now);
-      lfoGain.gain.setValueAtTime(40, now);
-      lfo.connect(lfoGain);
-      lfoGain.connect(osc.frequency);
-      g.gain.setValueAtTime(0.95, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-      osc.connect(g);
-      g.connect(master);
-      lfo.start(now);
-      osc.start(now);
-      lfo.stop(now + 0.37);
-      osc.stop(now + 0.37);
-      return;
-    }
-
-    if (type === 'boom') {
-      // Layer 1: Warm saturated punch body (audible on laptop & mobile speakers!)
-      const bodyOsc = ctx.createOscillator();
-      const subOsc = ctx.createOscillator();
-      const shaper = ctx.createWaveShaper();
-      shaper.curve = createSoftClipCurve(3.2);
-      const bodyGain = ctx.createGain();
-
-      bodyOsc.type = 'triangle';
-      bodyOsc.frequency.setValueAtTime(240, now);
-      bodyOsc.frequency.exponentialRampToValueAtTime(52, now + 0.42);
-
-      subOsc.type = 'sine';
-      subOsc.frequency.setValueAtTime(130, now);
-      subOsc.frequency.exponentialRampToValueAtTime(38, now + 0.52);
-
-      bodyGain.gain.setValueAtTime(1.0, now);
-      bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
-
-      bodyOsc.connect(shaper);
-      subOsc.connect(shaper);
-      shaper.connect(bodyGain);
-      bodyGain.connect(master);
-
-      bodyOsc.start(now);
-      subOsc.start(now);
-      bodyOsc.stop(now + 0.58);
-      subOsc.stop(now + 0.58);
-
-      // Layer 2: Explosive filtered noise blast & impact crack
-      const dur = 0.55;
-      const len = Math.floor(ctx.sampleRate * dur);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        const env = Math.pow(1 - i / len, 1.8);
-        data[i] = (Math.random() * 2 - 1) * env;
-      }
-      const noiseSrc = ctx.createBufferSource();
-      noiseSrc.buffer = buf;
-
-      const lowpass = ctx.createBiquadFilter();
-      lowpass.type = 'lowpass';
-      lowpass.frequency.setValueAtTime(1850, now);
-      lowpass.frequency.exponentialRampToValueAtTime(160, now + 0.48);
-      lowpass.Q.setValueAtTime(1.8, now);
-
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.setValueAtTime(0.95, now);
-      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-      noiseSrc.connect(lowpass);
-      lowpass.connect(noiseGain);
-      noiseGain.connect(master);
-      noiseSrc.start(now);
-      return;
-    }
-
-    if (type === 'chime') {
-      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.045);
-        g.gain.setValueAtTime(0.4, now + idx * 0.045);
-        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.42);
-        osc.connect(g);
-        g.connect(master);
-        osc.start(now + idx * 0.045);
-        osc.stop(now + idx * 0.045 + 0.45);
-      });
-      return;
-    }
-
-    if (type === 'clang') {
-      [480, 735, 1140, 1690].forEach((freq) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(freq, now);
-        g.gain.setValueAtTime(0.24, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-        osc.connect(g);
-        g.connect(master);
-        osc.start(now);
-        osc.stop(now + 0.36);
-      });
-      return;
-    }
-
-    if (type === 'whoosh') {
-      const len = Math.floor(ctx.sampleRate * 0.32);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
-      }
+    const cached = sfxBufferCache.get(type);
+    if (cached) {
       const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(340, now);
-      filter.frequency.exponentialRampToValueAtTime(2200, now + 0.15);
-      filter.frequency.exponentialRampToValueAtTime(300, now + 0.32);
-      src.connect(filter);
-      filter.connect(master);
+      src.buffer = cached;
+      src.connect(master);
       src.start(now);
       return;
     }
 
-    // record_scratch
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(720, now);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.12);
-    osc.frequency.exponentialRampToValueAtTime(520, now + 0.19);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.3);
-    g.gain.setValueAtTime(0.6, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-    osc.connect(g);
-    g.connect(master);
-    osc.start(now);
-    osc.stop(now + 0.33);
+    synthesizeStudioSfx(ctx, now, master, type);
+    void loadSfxWavBuffer(ctx, type);
   });
 }
 

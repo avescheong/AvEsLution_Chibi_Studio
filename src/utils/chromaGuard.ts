@@ -197,26 +197,47 @@ export function auditIpSafeCharacters(characters: StoryBibleCharacter[]): IpGuar
   return issues;
 }
 
-export type ExpressionVariant = 'rage' | 'shocked' | 'sage';
+export type ExpressionVariant =
+  | 'rage'
+  | 'shocked'
+  | 'sage'
+  | 'heroic'
+  | 'laughing'
+  | 'sad'
+  | 'sneaky'
+  | 'pointing';
 
 /**
  * Zero-Drift Expression Cloner: preserves anatomy, headgear, attire, and prop
- * while injecting expression-locked canonical traits for consistent cast variants.
+ * while injecting expression-locked canonical traits, emotion, and action pose.
  */
 export function cloneCharacterExpression(
   base: StoryBibleCharacter,
   variant: ExpressionVariant,
 ): StoryBibleCharacter {
-  const baseId = base.id.replace(/_(rage|shocked|sage)$/i, '');
-  const cleanName = base.name.replace(/\s*\((Battle Fury|Shocked|Sage Wisdom)\)$/i, '');
+  const baseId = base.id.replace(/_(rage|shocked|sage|heroic|laughing|sad|sneaky|pointing)$/i, '');
+  const cleanName = base.name.replace(
+    /\s*\((Battle Fury|Shocked|Sage Wisdom|Heroic Stance|Laughing|Defeated|Sneaky|Pointing)\)$/i,
+    '',
+  );
 
   const variantSpecs: Record<
     ExpressionVariant,
-    { suffix: string; titleTag: string; traits: string[] }
+    {
+      suffix: string;
+      titleTag: string;
+      expression: string;
+      emotion: string;
+      action_pose: string;
+      traits: string[];
+    }
   > = {
     rage: {
       suffix: 'rage',
       titleTag: 'Battle Fury',
+      expression: 'fierce shouting battle cry',
+      emotion: 'furious',
+      action_pose: 'charging forward with weapon raised overhead',
       traits: [
         'fierce shouting battle cry',
         'glowing intense amber eyes',
@@ -226,6 +247,9 @@ export function cloneCharacterExpression(
     shocked: {
       suffix: 'shocked',
       titleTag: 'Shocked',
+      expression: 'wide cartoon shocked eyes and dropped jaw',
+      emotion: 'shocked',
+      action_pose: 'recoiling backward with hands raised in disbelief',
       traits: [
         'huge wide cartoon shocked white eyes',
         'anime sweat drop on temple',
@@ -235,10 +259,73 @@ export function cloneCharacterExpression(
     sage: {
       suffix: 'sage',
       titleTag: 'Sage Wisdom',
+      expression: 'calm knowing half-closed eyes and serene smile',
+      emotion: 'calm',
+      action_pose: 'composed contemplative stance holding prop near chest',
       traits: [
         'calm knowing half-closed eyes',
         'serene strategic smile',
         'composed contemplative posture',
+      ],
+    },
+    heroic: {
+      suffix: 'heroic',
+      titleTag: 'Heroic Stance',
+      expression: 'confident resolute grin and gleaming eyes',
+      emotion: 'triumphant',
+      action_pose: 'standing tall chest-out with cape billowing dramatically',
+      traits: [
+        'confident resolute hero grin',
+        'gleaming determined eyes',
+        'proud chest-out heroic stance',
+      ],
+    },
+    laughing: {
+      suffix: 'laughing',
+      titleTag: 'Laughing',
+      expression: 'joyful crescent eyes and hearty open laugh',
+      emotion: 'joyful',
+      action_pose: 'leaning back happily with fist on hip',
+      traits: [
+        'happy closed crescent laughing eyes',
+        'big cheerful open mouth laugh',
+        'lively celebratory posture',
+      ],
+    },
+    sad: {
+      suffix: 'sad',
+      titleTag: 'Defeated',
+      expression: 'drooping teary anime eyes and quivering frown',
+      emotion: 'defeated',
+      action_pose: 'slumped shoulders looking down in exhaustion',
+      traits: [
+        'teary anime eyes with comic gloom lines',
+        'quivering downturned frown',
+        'slumped defeated posture',
+      ],
+    },
+    sneaky: {
+      suffix: 'sneaky',
+      titleTag: 'Sneaky',
+      expression: 'mischievous sidelong smirk and raised eyebrow',
+      emotion: 'cunning',
+      action_pose: 'crouched tiptoeing stealth pose finger to lips',
+      traits: [
+        'mischievous sidelong smirk',
+        'raised scheming eyebrow',
+        'crouched tiptoeing stealth pose',
+      ],
+    },
+    pointing: {
+      suffix: 'pointing',
+      titleTag: 'Pointing',
+      expression: 'sharp focused eyes and bold commanding shout',
+      emotion: 'commanding',
+      action_pose: 'dramatic forward-pointing arm thrust',
+      traits: [
+        'sharp focused eyes',
+        'bold commanding declaration',
+        'dramatic forward-pointing arm gesture',
       ],
     },
   };
@@ -248,6 +335,10 @@ export function cloneCharacterExpression(
     ...base,
     id: `${baseId}_${spec.suffix}`,
     name: `${cleanName} (${spec.titleTag})`,
+    base_character: base.base_character || cleanName,
+    expression: spec.expression,
+    emotion: spec.emotion,
+    action_pose: spec.action_pose,
     canonical_traits: [...spec.traits],
     sources: [...(base.sources || [])],
   };

@@ -22,7 +22,7 @@ import type {
   StudioMode,
 } from '../types/studio';
 import { processChromaAndAudit } from '../utils/alphaProcessor';
-import { analyzeSmartChroma } from '../utils/chromaGuard';
+import { analyzeSmartChroma, type ExpressionVariant } from '../utils/chromaGuard';
 import {
   buildBulkBackgroundScenesPrompt,
   buildBulkCastArtPrompt,
@@ -80,10 +80,21 @@ interface Step2ArtStudioProps {
   project: ChibiProject;
   studioMode: StudioMode;
   onUpdateSprite: (id: string, patch: Partial<SpriteAsset>) => void;
-  onCloneExpression: (baseId: string, variant: 'rage' | 'shocked' | 'sage') => void;
+  onCloneExpression: (baseId: string, variant: ExpressionVariant) => void;
   onUploadSetImage: (setId: string, dataUrl: string) => void;
   onNextStep: () => void;
 }
+
+const EXPRESSION_PRESETS: Array<{ id: ExpressionVariant; label: string }> = [
+  { id: 'rage', label: 'Battle Fury' },
+  { id: 'shocked', label: 'Shocked' },
+  { id: 'sage', label: 'Sage' },
+  { id: 'heroic', label: 'Heroic' },
+  { id: 'laughing', label: 'Laughing' },
+  { id: 'sad', label: 'Defeated' },
+  { id: 'sneaky', label: 'Sneaky' },
+  { id: 'pointing', label: 'Pointing' },
+];
 
 export function Step2ArtStudio({
   section = 'scenes',
@@ -109,6 +120,7 @@ export function Step2ArtStudio({
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [showEyeZone, setShowEyeZone] = useState(true);
+  const [castGroupFilter, setCastGroupFilter] = useState<string>('all');
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
   const [lastSheet, setLastSheet] = useState<{
     targetType: 'cast' | 'scenes';
@@ -437,7 +449,7 @@ export function Step2ArtStudio({
             id="step2-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            {activeTab === 'scenes' ? '2. Background Scenes' : '3. Cast Characters'}
+            {activeTab === 'scenes' ? '3. Background Scenes' : '4. Cast Characters'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {activeTab === 'scenes' ? (
@@ -721,139 +733,233 @@ export function Step2ArtStudio({
       )}
 
       {/* CAST CHARACTERS GALLERY */}
-      {activeTab === 'cast' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {spriteList.map((sprite) => {
-            const bibleChar =
-              project.storyBible.characters.find((c) => c.id === sprite.id) ||
-              project.storyBible.characters[0];
-            const chroma = bibleChar ? analyzeSmartChroma(bibleChar) : null;
-            const isSelected = selectedId === sprite.id;
-            const isDrag = dragOverId === sprite.id;
-            const busy = isProcessing === sprite.id;
-            const singlePrompt = bibleChar
-              ? buildSpriteArtBridgePrompt({ ...bibleChar, name: sprite.label })
-              : `Generate a 1:1 2D cute chibi character of ${sprite.label} on #00FF00 green backdrop.`;
+      {activeTab === 'cast' && (() => {
+        const groupMap = new Map<string, number>();
+        for (const sp of spriteList) {
+          const ch = project.storyBible.characters.find((c) => c.id === sp.id);
+          const group =
+            ch?.base_character ||
+            (ch?.name || sp.label).replace(/\s*\([^)]*\)\s*$/, '').trim();
+          groupMap.set(group, (groupMap.get(group) || 0) + 1);
+        }
+        const groups = Array.from(groupMap.entries());
+        const filteredSprites =
+          castGroupFilter === 'all'
+            ? spriteList
+            : spriteList.filter((sp) => {
+                const ch = project.storyBible.characters.find((c) => c.id === sp.id);
+                const group =
+                  ch?.base_character ||
+                  (ch?.name || sp.label).replace(/\s*\([^)]*\)\s*$/, '').trim();
+                return group === castGroupFilter;
+              });
+        const selectedSprite = project.sprites[selectedId] || spriteList[0];
 
-            return (
-              <div
-                key={sprite.id}
-                onClick={() => setSelectedId(sprite.id)}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverId(sprite.id);
-                }}
-                onDragLeave={() => setDragOverId(null)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverId(null);
-                  setSelectedId(sprite.id);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) ingestSingleImage('cast', sprite.id, file);
-                }}
-                className={`p-3.5 rounded-xl border transition-colors bg-white dark:bg-slate-900/60 flex items-center gap-3.5 ${
-                  isDrag
-                    ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
-                    : isSelected
-                      ? 'border-amber-500/80 dark:border-amber-400/70'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                }`}
-              >
-                <div className="relative w-20 h-20 rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800 shrink-0">
-                  <img
-                    src={sprite.cleanDataUrl || sprite.rawDataUrl}
-                    alt={sprite.label}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain p-1"
-                  />
-                  {busy && (
-                    <div className="absolute inset-0 bg-slate-950/70 text-[10px] font-semibold text-amber-300 flex items-center justify-center">
-                      Cleaning…
+        return (
+          <div className="space-y-4">
+            {/* Base Character Filter Strip + Quick Expression Cloner */}
+            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-3">
+              {spriteList.length > 4 && groups.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCastGroupFilter('all')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                      castGroupFilter === 'all'
+                        ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    All Cast ({spriteList.length})
+                  </button>
+                  {groups.map(([gName, count]) => (
+                    <button
+                      key={gName}
+                      type="button"
+                      onClick={() => setCastGroupFilter(gName)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                        castGroupFilter === gName
+                          ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {gName} ({count})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {selectedSprite && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mr-1">
+                    Add Pose/Emotion for {selectedSprite.label}:
+                  </span>
+                  {EXPRESSION_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        playUiClick('confirm');
+                        onCloneExpression(selectedSprite.id, preset.id);
+                      }}
+                      className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                    >
+                      + {preset.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {filteredSprites.map((sprite) => {
+                const bibleChar =
+                  project.storyBible.characters.find((c) => c.id === sprite.id) ||
+                  project.storyBible.characters[0];
+                const chroma = bibleChar ? analyzeSmartChroma(bibleChar) : null;
+                const isSelected = selectedId === sprite.id;
+                const isDrag = dragOverId === sprite.id;
+                const busy = isProcessing === sprite.id;
+                const singlePrompt = bibleChar
+                  ? buildSpriteArtBridgePrompt({ ...bibleChar, name: sprite.label })
+                  : `Generate a 1:1 2D cute chibi character of ${sprite.label} on #00FF00 green backdrop.`;
+
+                return (
+                  <div
+                    key={sprite.id}
+                    onClick={() => setSelectedId(sprite.id)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverId(sprite.id);
+                    }}
+                    onDragLeave={() => setDragOverId(null)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverId(null);
+                      setSelectedId(sprite.id);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) ingestSingleImage('cast', sprite.id, file);
+                    }}
+                    className={`p-3.5 rounded-xl border transition-colors bg-white dark:bg-slate-900/60 flex items-center gap-3.5 ${
+                      isDrag
+                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
+                        : isSelected
+                          ? 'border-amber-500/80 dark:border-amber-400/70'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="relative w-20 h-20 rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800 shrink-0">
+                      <img
+                        src={sprite.cleanDataUrl || sprite.rawDataUrl}
+                        alt={sprite.label}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain p-1"
+                      />
+                      {busy && (
+                        <div className="absolute inset-0 bg-slate-950/70 text-[10px] font-semibold text-amber-300 flex items-center justify-center">
+                          Cleaning…
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
 
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
-                      {sprite.label}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        playUiClick('soft');
-                        setFineTuneId(fineTuneId === sprite.id ? null : sprite.id);
-                        setSelectedId(sprite.id);
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 shrink-0 cursor-pointer"
-                    >
-                      <Sliders className="w-3 h-3" aria-hidden="true" />
-                      Fine-Tune
-                    </button>
-                  </div>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                          {sprite.label}
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playUiClick('soft');
+                            setFineTuneId(fineTuneId === sprite.id ? null : sprite.id);
+                            setSelectedId(sprite.id);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 shrink-0 cursor-pointer"
+                        >
+                          <Sliders className="w-3 h-3" aria-hidden="true" />
+                          Fine-Tune
+                        </button>
+                      </div>
 
-                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                    <span
-                      className={
-                        chroma?.effective === 'magenta'
-                          ? 'text-fuchsia-600 dark:text-fuchsia-400 font-medium'
-                          : 'text-emerald-600 dark:text-emerald-400 font-medium'
-                      }
-                    >
-                      {chroma?.effective === 'magenta' ? 'Magenta' : 'Green'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                      {sprite.source === 'uploaded' ? 'Custom' : 'Ready'}
-                    </span>
-                  </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                        <span
+                          className={
+                            chroma?.effective === 'magenta'
+                              ? 'text-fuchsia-600 dark:text-fuchsia-400 font-medium'
+                              : 'text-emerald-600 dark:text-emerald-400 font-medium'
+                          }
+                        >
+                          {chroma?.effective === 'magenta' ? 'Magenta' : 'Green'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          {sprite.source === 'uploaded' ? 'Custom' : 'Ready'}
+                        </span>
+                      </div>
 
-                  <div className="flex items-center gap-1.5 pt-0.5">
-                    <a
-                      href={buildGeminiLaunchUrl(singlePrompt)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedId(sprite.id);
-                        copyPrompt(
-                          sprite.id,
-                          singlePrompt,
-                          `Copied "${sprite.label}" prompt & opened Gemini! Press Ctrl+V here after generating.`,
-                        );
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
-                    >
-                      {copiedKey === sprite.id ? 'Copied' : '1-Sprite Prompt'}
-                      <ExternalLink className="w-2.5 h-2.5 opacity-70" aria-hidden="true" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        uploadTargetRef.current = { type: 'cast', id: sprite.id };
-                        setSelectedId(sprite.id);
-                        singleFileInputRef.current?.click();
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-500 cursor-pointer"
-                    >
-                      Replace
-                    </button>
-                    {isSelected && (
-                      <span className="text-[10px] text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5 ml-auto">
-                        <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
-                        Ctrl+V
-                      </span>
-                    )}
+                      {(bibleChar?.emotion || bibleChar?.expression || bibleChar?.action_pose) && (
+                        <div className="flex flex-wrap gap-1 text-[10px]">
+                          {(bibleChar.emotion || bibleChar.expression) && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 truncate max-w-[160px]">
+                              {bibleChar.emotion || bibleChar.expression}
+                            </span>
+                          )}
+                          {bibleChar.action_pose && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 truncate max-w-[160px]">
+                              {bibleChar.action_pose}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <a
+                          href={buildGeminiLaunchUrl(singlePrompt)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(sprite.id);
+                            copyPrompt(
+                              sprite.id,
+                              singlePrompt,
+                              `Copied "${sprite.label}" prompt & opened Gemini! Press Ctrl+V here after generating.`,
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                        >
+                          {copiedKey === sprite.id ? 'Copied' : '1-Sprite Prompt'}
+                          <ExternalLink className="w-2.5 h-2.5 opacity-70" aria-hidden="true" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            uploadTargetRef.current = { type: 'cast', id: sprite.id };
+                            setSelectedId(sprite.id);
+                            singleFileInputRef.current?.click();
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-500 cursor-pointer"
+                        >
+                          Replace
+                        </button>
+                        {isSelected && (
+                          <span className="text-[10px] text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5 ml-auto">
+                            <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
+                            Ctrl+V
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* PROGRESSIVE DISCLOSURE: Fine-Tune Chroma Keyer & Expression Cloner */}
       {activeTab === 'cast' && activeFineTuneSprite && (
@@ -1019,21 +1125,21 @@ export function Step2ArtStudio({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mr-1">
                   Clone Expression:
                 </span>
-                {(['rage', 'shocked', 'sage'] as const).map((variant) => (
+                {EXPRESSION_PRESETS.map((variant) => (
                   <button
-                    key={variant}
+                    key={variant.id}
                     type="button"
                     onClick={() => {
                       playUiClick('confirm');
-                      onCloneExpression(activeFineTuneSprite.id, variant);
+                      onCloneExpression(activeFineTuneSprite.id, variant.id);
                     }}
                     className="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
                   >
-                    + _{variant}
+                    + {variant.label}
                   </button>
                 ))}
               </div>

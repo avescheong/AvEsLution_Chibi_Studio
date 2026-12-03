@@ -195,6 +195,13 @@ function stageStoryboardForEngine(
     boing: 'pop',
     chime: 'ding',
     record_scratch: 'record_scratch',
+    gasp: 'pop',
+    vine_boom: 'impact_boom',
+    dramatic_dun: 'impact_boom',
+    sword_slash: 'whoosh',
+    crowd_cheer: 'ding',
+    sad_trombone: 'record_scratch',
+    sparkle_ting: 'ding',
   };
   const motionMap: Record<string, string> = {
     hop: 'hop',
@@ -202,18 +209,29 @@ function stageStoryboardForEngine(
     float: 'float',
     breathe: 'idle',
     shiver: 'shake_nervous',
+    leap: 'leap',
+    walk_in_left: 'walk_in_left',
+    walk_in_right: 'walk_in_right',
+    sway: 'sway',
+    none: 'none',
   };
   const parallaxMap: Record<string, string | undefined> = {
     clouds: 'clouds',
     embers: 'embers',
     sparks: 'embers',
     sparkles: 'petals',
+    petals: 'petals',
+    bubbles: 'bubbles',
+    speedlines: 'speedlines',
     dust: 'clouds',
     none: undefined,
   };
   const transitionMap: Record<string, string | undefined> = {
     cut: undefined,
     whip_pan: 'whip_left',
+    whip_left: 'whip_left',
+    whip_right: 'whip_right',
+    zoom_punch: 'zoom_punch',
   };
 
   const stagedSprites: Record<string, string> = {};
@@ -243,15 +261,23 @@ function stageStoryboardForEngine(
         overlays: Array.isArray(shot.overlays)
           ? shot.overlays
               .filter((ov: Record<string, any>) => ov.type !== 'corkboard_pin')
-              .map((ov: Record<string, any>) =>
-                ov.type === 'sfx_burst'
-                  ? {
-                      ...ov,
-                      type: 'comic_sfx',
-                      color: ov.color === 'red' ? 'crimson' : 'gold_light',
-                    }
-                  : ov,
-              )
+              .map((ov: Record<string, any>) => {
+                if (ov.type === 'sfx_burst') {
+                  return {
+                    ...ov,
+                    type: 'comic_sfx',
+                    color: ov.color === 'red' ? 'crimson' : 'gold_light',
+                  };
+                }
+                if (ov.type === 'graphic_asset' && typeof ov.src === 'string' && ov.src.startsWith('/assets/')) {
+                  const rel = ov.src.replace(/^\/+/, '');
+                  const pubPath = path.resolve(ROOT_DIR, 'public', rel);
+                  const distPath = path.resolve(ROOT_DIR, 'dist', rel);
+                  const resolved = fs.existsSync(pubPath) ? pubPath : fs.existsSync(distPath) ? distPath : ov.src;
+                  return { ...ov, abs_path: resolved };
+                }
+                return ov;
+              })
           : [],
       }))
     : [];

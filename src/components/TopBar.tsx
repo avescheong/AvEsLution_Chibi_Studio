@@ -9,10 +9,12 @@ export interface WizardStepMeta {
 
 export const WIZARD_STEPS: WizardStepMeta[] = [
   { step: 1, shortLabel: 'Hero', fullLabel: '1. Hero' },
-  { step: 2, shortLabel: 'Scenes', fullLabel: '2. Background Scenes' },
-  { step: 3, shortLabel: 'Cast', fullLabel: '3. Cast Characters' },
-  { step: 4, shortLabel: 'Voice & Story', fullLabel: '4. Voice, Story & Music' },
-  { step: 5, shortLabel: 'Export', fullLabel: '5. Export' },
+  { step: 2, shortLabel: 'Story Blueprint', fullLabel: '2. Story Blueprint' },
+  { step: 3, shortLabel: 'Scenes', fullLabel: '3. Background Scenes' },
+  { step: 4, shortLabel: 'Cast', fullLabel: '4. Cast Characters' },
+  { step: 5, shortLabel: 'Voice & Story', fullLabel: '5. Voice, Story & Music' },
+  { step: 6, shortLabel: 'Stage Editor', fullLabel: '6. Stage Editor' },
+  { step: 7, shortLabel: 'Export', fullLabel: '7. Export' },
 ];
 
 interface TopBarProps {
@@ -33,7 +35,7 @@ export function TopBar({
   return (
     <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-sm">
       <div className="h-full max-w-[1600px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-6">
-        {/* Zone 1: Single-line Brand Wordmark */}
+        {/* Zone 1: Brand Logo + Single-line Wordmark */}
         <a
           href="#top"
           onClick={(e) => {
@@ -41,15 +43,23 @@ export function TopBar({
             playUiClick('soft');
             onSelectStep(1);
           }}
-          className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 group"
         >
-          AvEsLuTion Chibi Studio
+          <img
+            src="/aveslution-logo-cobalt.svg"
+            alt=""
+            aria-hidden="true"
+            width={30}
+            height={30}
+            className="w-[30px] h-[30px] rounded-[7px] shrink-0 shadow-xs ring-1 ring-slate-900/10 dark:ring-slate-700/80 transition-transform duration-150 group-hover:scale-105"
+          />
+          <span>AvEsLuTion Chibi Studio</span>
         </a>
 
-        {/* Zone 2: Clean 5-step single-line text navigation */}
+        {/* Zone 2: Clean 7-step single-line text navigation */}
         <nav
           aria-label="Studio Workflow Steps"
-          className="hidden md:flex items-center gap-7 text-sm font-medium"
+          className="hidden md:flex items-center gap-3 lg:gap-4 xl:gap-5 text-[13px] xl:text-sm font-medium"
         >
           {WIZARD_STEPS.map((item) => {
             const isActive = item.step === activeStep;

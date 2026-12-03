@@ -299,7 +299,12 @@ export function Step3ProductionHub({
               audioFileName: i === 0 ? file.name : seg.audioFileName,
             };
           });
-          onUpdateVo({ segments: nextSegs });
+          onUpdateVo({
+            segments: nextSegs,
+            masterAudioDataUrl: audioDataUrl,
+            masterAudioFileName: file.name,
+            masterDurationSec: Number(totalDur.toFixed(2)),
+          });
           onRealignCaptions();
           setStatusMsg(
             `Uploaded master voiceover "${file.name}" (${totalDur.toFixed(1)}s) & synced verbatim captions!`,
@@ -599,7 +604,7 @@ export function Step3ProductionHub({
             id="step3-hub-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            4. Voice, Storyboard & Music
+            5. Voice, Storyboard & Music
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             Copy your clean spoken voiceover script into Gemini, drop the audio back, and tune your storyboard shots & soundtrack in one place.
@@ -616,7 +621,7 @@ export function Step3ProductionHub({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Next: Export
+          Next: Stage Editor
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>

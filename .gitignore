@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+release_windows_offline/
+AvEsLuTion_Chibi_Studio_Windows_Offline.zip
+__pycache__/
+*.pyc

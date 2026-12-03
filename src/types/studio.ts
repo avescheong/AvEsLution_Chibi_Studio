@@ -22,10 +22,45 @@ export type ChromaKeyColor = 'green' | 'magenta';
 export type AlphaKeyMode = 'auto' | 'green' | 'magenta' | 'white_smart';
 export type NarratorVoice = 'Fenrir' | 'Kore' | 'Puck' | 'Charon';
 
-export type MotionStyle = 'hop' | 'bounce' | 'float' | 'breathe' | 'shiver';
-export type EmoteType = 'sparkle' | 'anger' | 'sweat' | 'none';
-export type ParallaxType = 'clouds' | 'embers' | 'dust' | 'sparkles' | 'sparks' | 'none';
-export type TransitionType = 'cut' | 'whip_pan';
+export type MotionStyle =
+  | 'hop'
+  | 'bounce'
+  | 'float'
+  | 'breathe'
+  | 'shiver'
+  | 'leap'
+  | 'walk_in_left'
+  | 'walk_in_right'
+  | 'sway'
+  | 'none';
+export type EmoteType =
+  | 'sparkle'
+  | 'anger'
+  | 'sweat'
+  | 'shock'
+  | 'question'
+  | 'heart'
+  | 'none';
+export type ParallaxType =
+  | 'clouds'
+  | 'embers'
+  | 'dust'
+  | 'sparkles'
+  | 'sparks'
+  | 'petals'
+  | 'bubbles'
+  | 'speedlines'
+  | 'none';
+export type TransitionType = 'cut' | 'whip_pan' | 'whip_left' | 'whip_right' | 'zoom_punch';
+export type CameraPreset =
+  | 'static'
+  | 'zoom_in'
+  | 'zoom_out'
+  | 'pan_right'
+  | 'pan_left'
+  | 'ken_burns'
+  | 'tilt_up'
+  | 'dramatic_push';
 export type ImpactStyle = 'none' | 'flash' | 'chromatic';
 export type AudioMood =
   | 'epic_battle'
@@ -40,7 +75,14 @@ export type SfxType =
   | 'pop'
   | 'boing'
   | 'chime'
-  | 'record_scratch';
+  | 'record_scratch'
+  | 'gasp'
+  | 'vine_boom'
+  | 'dramatic_dun'
+  | 'sword_slash'
+  | 'crowd_cheer'
+  | 'sad_trombone'
+  | 'sparkle_ting';
 
 export interface FormatSettings {
   engine: ProductionEngine;
@@ -63,6 +105,11 @@ export interface StoryBibleCharacter {
   signature_prop: string;
   sources: string[];
   chroma_override?: 'auto' | ChromaKeyColor;
+  base_character?: string;
+  role?: string;
+  expression?: string;
+  emotion?: string;
+  action_pose?: string;
 }
 
 export interface StoryBibleLocation {
@@ -160,6 +207,9 @@ export interface VoSettings {
   maxChars: number; // 32 - 48
   leadInMs: number; // -50 to 0, default -35
   segments: VoSegment[];
+  masterAudioDataUrl?: string;
+  masterAudioFileName?: string;
+  masterDurationSec?: number;
 }
 
 export interface VoManifestExport {
@@ -205,12 +255,16 @@ export interface StageActor {
   id: string;
   x: number; // 0..1920
   y: number; // 0..1080
-  height: number; // 450..700 px
+  height: number; // 250..800 px
   glow?: number; // 0.0..1.0
   flip_x?: boolean;
   motion?: MotionStyle;
   emote?: EmoteType;
   lipsync?: boolean;
+  bounce?: boolean;
+  silhouette?: boolean;
+  rotation?: number; // -45..45 deg
+  opacity?: number; // 0.1..1.0
 }
 
 export interface CalloutOverlay {
@@ -235,7 +289,53 @@ export interface CorkboardPinOverlay {
   note: string;
 }
 
-export type ShotOverlay = CalloutOverlay | SfxBurstOverlay | CorkboardPinOverlay;
+export interface SpeechBubbleOverlay {
+  type: 'speech_bubble';
+  text: string;
+  x: number;
+  y: number;
+  style: 'speech' | 'thought' | 'shout' | 'whisper' | 'scroll' | 'narration';
+  tail: 'bottom-left' | 'bottom-right' | 'left' | 'right' | 'none';
+  color: 'white' | 'gold' | 'dark' | 'crimson';
+  scale?: number;
+  at?: number;
+}
+
+export interface PropStickerOverlay {
+  type: 'prop_sticker';
+  icon: string;
+  label?: string;
+  x: number;
+  y: number;
+  size: number;
+  rotation?: number;
+  flip_x?: boolean;
+  animation?: 'none' | 'float' | 'pulse' | 'spin' | 'shake';
+  at?: number;
+}
+
+export interface GraphicAssetOverlay {
+  type: 'graphic_asset';
+  assetId: string;
+  src: string;
+  label: string;
+  category: 'callout' | 'comic_fx' | 'prop';
+  x: number;
+  y: number;
+  size: number;
+  rotation?: number;
+  flip_x?: boolean;
+  animation?: 'none' | 'pop' | 'float' | 'pulse' | 'shake' | 'spin';
+  at?: number;
+}
+
+export type ShotOverlay =
+  | CalloutOverlay
+  | SfxBurstOverlay
+  | CorkboardPinOverlay
+  | SpeechBubbleOverlay
+  | PropStickerOverlay
+  | GraphicAssetOverlay;
 
 export interface StoryboardShot {
   start: number;
@@ -243,6 +343,10 @@ export interface StoryboardShot {
   bg: string;
   camera: {
     zoom: [number, number];
+    pan_x?: [number, number];
+    pan_y?: [number, number];
+    ease?: 'linear' | 'ease_out' | 'ease_in_out';
+    preset?: CameraPreset;
   };
   transition?: TransitionType;
   fg_parallax?: ParallaxType;

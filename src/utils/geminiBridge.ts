@@ -354,11 +354,15 @@ export function buildHeroBridgePrompt(
     `  "characters": [`,
     `    {`,
     `      "id": "snake_case_id",`,
-    `      "name": "Historical Display Name",`,
+    `      "name": "Historical Display Name (or Hero (Expression))",`,
+    `      "base_character": "Hero Base Name",`,
+    `      "expression": "confident smirk / fierce shouting / wide cartoon shocked eyes",`,
+    `      "emotion": "heroic / furious / shocked / calm / joyful / defeated",`,
+    `      "action_pose": "standing ready / swinging weapon / recoiling in shock / pointing forward",`,
     `      "anatomy_or_species": "short neutral visual species/build description",`,
     `      "canonical_traits": ["trait 1", "trait 2", "trait 3"],`,
     `      "headgear": "historically accurate headgear or none",`,
-    `      "attire": "historically accurate clothing & colors",`,
+    `      "attire": "historically accurate clothing & colors (keep identical across variants of same base_character)",`,
     `      "signature_prop": "iconic historical object/weapon",`,
     `      "sources": ["https://..."]`,
     `    }`,
@@ -387,16 +391,19 @@ export function buildHeroBridgePrompt(
     `  "shots": [`,
     `    {`,
     `      "bg": "matching_location_id",`,
-    `      "actors": ["matching_character_id"],`,
+    `      "actors": ["matching_expressive_character_id"],`,
     `      "location_tag": "HISTORICAL ERA / REGION",`,
     `      "callout": "OPTIONAL SHORT BANNER",`,
-    `      "motion": "hop"`,
+    `      "motion": "hop",`,
+    `      "emote": "sparkle"`,
     `    }`,
     `  ]`,
     `}`,
     ``,
     `Rules:`,
-    `- Include 4 to 6 key cast members and 4 to 6 distinct 16:9 locations ("day" or "night").`,
+    `- Include 8 to 12 cast sprite entries in "characters": create 3 to 4 distinct expression/emotion/action variants for the main hero (e.g. "hero", "hero_rage", "hero_shocked", "hero_laughing") plus expressive supporting characters—keeping headgear, attire, and signature_prop consistent across variants of the same "base_character".`,
+    `- Include 4 to 6 distinct 16:9 locations ("day" or "night").`,
+    `- In "shots", pick the matching expressive character IDs from "characters", plus fitting "motion" ("hop", "bounce", "float", "breathe", "shiver", "leap", "walk_in_left", "walk_in_right", "sway") and "emote" ("sparkle", "anger", "sweat", "shock", "question", "heart", "none").`,
     `- Write ${sceneCount} engaging second-person spoken narration beats in "segments" (~${targetWords} total words). Every segment "text" must be 100% pure spoken narration ready for voiceover generation (NO brackets, NO scene labels, NO sound cues inside "text").`,
     `- Allowed moods for "music_mood" and "music_acts": "epic_battle", "playful_origin", "suspense_dark", "triumphant_finale".`,
     `- Keep all visual descriptions 100% public-domain historical or mythological (never reference modern movie or cartoon studio trademarks).`,
@@ -493,18 +500,41 @@ export function parseEpisodePackResponse(
         .filter((id: string) => validCharIds.has(id));
       const finalActorIds = actorIds.length > 0 ? actorIds.slice(0, 3) : [fallbackChar];
 
-      const motion = (['hop', 'bounce', 'float', 'breathe', 'shiver'] as MotionStyle[]).includes(
-        sh?.motion,
-      )
+      const motion = (
+        [
+          'hop',
+          'bounce',
+          'float',
+          'breathe',
+          'shiver',
+          'leap',
+          'walk_in_left',
+          'walk_in_right',
+          'sway',
+          'none',
+        ] as MotionStyle[]
+      ).includes(sh?.motion)
         ? (sh.motion as MotionStyle)
         : 'hop';
-      const emote = (['sparkle', 'anger', 'sweat', 'none'] as EmoteType[]).includes(sh?.emote)
+      const emote = (
+        ['sparkle', 'anger', 'sweat', 'shock', 'question', 'heart', 'none'] as EmoteType[]
+      ).includes(sh?.emote)
         ? (sh.emote as EmoteType)
         : idx === 0
           ? 'sparkle'
           : 'none';
       const parallax = (
-        ['clouds', 'embers', 'dust', 'sparkles', 'sparks', 'none'] as ParallaxType[]
+        [
+          'clouds',
+          'embers',
+          'dust',
+          'sparkles',
+          'sparks',
+          'petals',
+          'bubbles',
+          'speedlines',
+          'none',
+        ] as ParallaxType[]
       ).includes(sh?.fg_parallax)
         ? (sh.fg_parallax as ParallaxType)
         : 'sparkles';
@@ -602,6 +632,11 @@ export function parseHeroBridgeResponse(rawText: string): StoryBible {
     attire: String(c.attire || 'period-authentic woven tunic'),
     signature_prop: String(c.signature_prop || 'none'),
     sources: Array.isArray(c.sources) ? c.sources.map((s: unknown) => String(s)) : [],
+    base_character: c.base_character ? String(c.base_character) : undefined,
+    role: c.role ? String(c.role) : undefined,
+    expression: c.expression ? String(c.expression) : undefined,
+    emotion: c.emotion ? String(c.emotion) : undefined,
+    action_pose: c.action_pose ? String(c.action_pose) : undefined,
   }));
 
   const locations: StoryBibleLocation[] =
@@ -654,10 +689,17 @@ export function buildSpriteArtBridgePrompt(character: StoryBibleCharacter): stri
     character.signature_prop && character.signature_prop.toLowerCase() !== 'none'
       ? `, holding ${character.signature_prop}`
       : '';
+  const expr = [
+    character.expression ? `expression: ${character.expression}` : '',
+    character.emotion ? `emotion: ${character.emotion}` : '',
+    character.action_pose ? `pose: ${character.action_pose}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return [
     `Generate a 1:1 square 2D flat-vector cute chibi character illustration (2.2H proportions, thick dark ink outlines #1F1A1A, bright flat cel shading, glossy expressive eyes, rosy cheeks):`,
-    `Subject: ${character.name} (${character.anatomy_or_species}), ${traits}${headgear}, wearing ${character.attire}${prop}.`,
+    `Subject: ${character.name} (${character.anatomy_or_species}), ${traits}${headgear}, wearing ${character.attire}${prop}.${expr ? ` Expression & Action: ${expr}.` : ''}`,
     `Framing: Full body centered with generous breathing margin on a ${bgLabel}. No cast shadow, no ground plane, no text, no watermark.`,
   ].join('\n');
 }
@@ -751,9 +793,16 @@ export function buildBulkCastArtPrompt(storyBible: StoryBible): string {
       char.signature_prop && char.signature_prop.toLowerCase() !== 'none'
         ? `, holding ${char.signature_prop}`
         : '';
+    const exprPose = [
+      char.expression ? `expression: ${char.expression}` : '',
+      char.emotion ? `emotion: ${char.emotion}` : '',
+      char.action_pose ? `pose: ${char.action_pose}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     lines.push(
-      `- [${pos}] ${char.name} (${char.anatomy_or_species}): ${traits}${headgear}, wearing ${char.attire}${prop}. Full-body centered on solid ${chromaHex}.`,
+      `- [${pos}] ${char.name} (${char.anatomy_or_species}): ${traits}${headgear}, wearing ${char.attire}${prop}.${exprPose ? ` (${exprPose})` : ''} Full-body centered on solid ${chromaHex}.`,
     );
   }
 

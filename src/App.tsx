@@ -8,6 +8,7 @@ import type {
   ChibiProject,
   FormatSettings,
   HeroTrack,
+  ShotOverlay,
   SpriteAsset,
   StageActor,
   StoryBible,
@@ -23,7 +24,7 @@ import {
   createBlankProjectFromPreset,
   createHerculesSampleProject,
 } from './data/sampleProjects';
-import { alignCaptionsFromSegments } from './utils/captionAligner';
+import { alignCaptionsFromSegments, tokenizeWords } from './utils/captionAligner';
 import {
   analyzeSmartChroma,
   cloneCharacterExpression,
@@ -36,11 +37,19 @@ import { Moon, Sliders, Sun, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-reac
 import { TopBar, WIZARD_STEPS } from './components/TopBar';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { LiveChibiPreview } from './components/LiveChibiPreview';
+import { HeroSelectionPanel } from './components/HeroSelectionPanel';
 import { Step1HeroLaunchpad } from './components/Step1HeroLaunchpad';
+import { Step2StoryBlueprint } from './components/Step2StoryBlueprint';
 import { Step2ArtStudio } from './components/Step2ArtStudio';
 import { Step3ProductionHub } from './components/Step3ProductionHub';
+import { Step6StageEditor } from './components/Step6StageEditor';
 import { Step6Export } from './components/Step6Export';
-import type { ParsedEpisodePack } from './utils/geminiBridge';
+import {
+  buildStarterStoryBibleFromIdea,
+  extractHeroDisplayName,
+  type HeroIdeaSuggestion,
+  type ParsedEpisodePack,
+} from './utils/geminiBridge';
 
 const STORAGE_KEY = 'aveslution_chibi_studio_projects_v43';
 const THEME_KEY = 'aveslution_chibi_studio_theme_v2';
@@ -148,8 +157,11 @@ export default function App() {
   const [activeStep, setActiveStep] = useState<number>(() => {
     const params = new URLSearchParams(window.location.search);
     const s = Number(params.get('step'));
-    return s >= 1 && s <= 5 ? s : 1;
+    return s >= 1 && s <= 7 ? s : 1;
   });
+  const [suggestedIdeas, setSuggestedIdeas] = useState<HeroIdeaSuggestion[]>([]);
+  const [selectedIdeaTitle, setSelectedIdeaTitle] = useState<string | null>(null);
+  const [hasExplicitHeroSelection, setHasExplicitHeroSelection] = useState<boolean>(false);
   const [studioMode, setStudioMode] = useState<StudioMode>('simple');
   const [workMode, setWorkMode] = useState<WorkMode>('offline');
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -162,6 +174,8 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState<number>(0.45);
   const [selectedShotIndex, setSelectedShotIndex] = useState<number>(0);
   const [selectedActorIndex, setSelectedActorIndex] = useState<number>(0);
+  const [selectedOverlayIndex, setSelectedOverlayIndex] = useState<number | null>(null);
+  const [voWaveform, setVoWaveform] = useState<number[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
   const activeProject =
@@ -331,6 +345,8 @@ export default function App() {
         : createBlankProjectFromPreset(track, preset);
     setProjects((prev) => [created, ...prev]);
     setActiveProjectId(created.id);
+    setSelectedIdeaTitle(null);
+    setHasExplicitHeroSelection(false);
     setCurrentTime(0.2);
     setSelectedShotIndex(0);
     showToast(`Created project: ${created.name}`);
@@ -390,6 +406,74 @@ export default function App() {
     setCurrentTime(0.2);
     setSelectedShotIndex(0);
     showToast(`Loaded episode pack: ${hero.title}`);
+  };
+
+  const handleSelectHeroIdea = (idea: HeroIdeaSuggestion) => {
+    const heroName = extractHeroDisplayName(idea.title);
+    let matchedPreset = false;
+    for (const track of CURATED_HERO_TRACKS) {
+      const presetIdx = track.presets.findIndex((p) =>
+        p.title.toLowerCase().includes(heroName.toLowerCase()),
+      );
+      if (presetIdx !== -1) {
+        handleLoadTrackPreset(track.id, presetIdx);
+        matchedPreset = true;
+        break;
+      }
+    }
+
+    if (!matchedPreset) {
+      const starterBible = buildStarterStoryBibleFromIdea(idea);
+      handleApplyGeneratedHero({
+        title: starterBible.story_title,
+        premise:
+          idea.hook ||
+          `What if you were born as ${heroName}? Starter blueprint ready for Story Blueprint.`,
+        storyBible: starterBible,
+      });
+    }
+
+    setSelectedIdeaTitle(idea.title);
+    setHasExplicitHeroSelection(true);
+  };
+
+  const handleSelectHeroPreset = (track: HeroTrack, presetIndex: number) => {
+    const trackInfo = CURATED_HERO_TRACKS.find((t) => t.id === track);
+    const preset = trackInfo?.presets[presetIndex];
+    if (!preset) return;
+    handleLoadTrackPreset(track, presetIndex);
+    setSelectedIdeaTitle(preset.title);
+    setHasExplicitHeroSelection(true);
+  };
+
+  const handleSelectCustomHero = (heroName: string) => {
+    const cleanName = heroName.trim();
+    if (!cleanName) return;
+    const fullTitle = /^what if\b/i.test(cleanName)
+      ? cleanName
+      : `What If You Were Born as ${cleanName}?`;
+    const displayName = extractHeroDisplayName(fullTitle);
+
+    for (const track of CURATED_HERO_TRACKS) {
+      const presetIdx = track.presets.findIndex((p) =>
+        p.title.toLowerCase().includes(displayName.toLowerCase()),
+      );
+      if (presetIdx !== -1) {
+        handleLoadTrackPreset(track.id, presetIdx);
+        setSelectedIdeaTitle(track.presets[presetIdx].title);
+        setHasExplicitHeroSelection(true);
+        return;
+      }
+    }
+
+    const starterBible = buildStarterStoryBibleFromIdea({ index: 1, title: fullTitle });
+    handleApplyGeneratedHero({
+      title: starterBible.story_title,
+      premise: `What if you were born as ${displayName}? Ready to generate your Episode Pack in Story Blueprint.`,
+      storyBible: starterBible,
+    });
+    setSelectedIdeaTitle(starterBible.story_title);
+    setHasExplicitHeroSelection(true);
   };
 
   const handleUpdateSprite = useCallback(
@@ -488,6 +572,137 @@ export default function App() {
     }));
   };
 
+  const handleUploadVoiceoverFile = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const audioDataUrl = String(reader.result || '');
+        if (!audioDataUrl) return;
+
+        let measuredDur = 0;
+        let peaks: number[] = [];
+
+        try {
+          const arrBuf = await file.arrayBuffer();
+          const Ctx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (Ctx) {
+            const ctx = new Ctx();
+            const decoded = await ctx.decodeAudioData(arrBuf);
+            measuredDur = Number(decoded.duration.toFixed(2));
+            const chan = decoded.getChannelData(0);
+            const bars = 120;
+            const step = Math.max(1, Math.floor(chan.length / bars));
+            peaks = Array.from({ length: bars }, (_, bi) => {
+              let max = 0;
+              const start = bi * step;
+              const end = Math.min(chan.length, start + step);
+              for (let j = start; j < end; j += Math.max(1, Math.floor(step / 32))) {
+                const v = Math.abs(chan[j]);
+                if (v > max) max = v;
+              }
+              return Number(Math.min(1, max).toFixed(3));
+            });
+            await ctx.close().catch(() => {});
+          }
+        } catch {
+          // Fallback to HTMLAudioElement metadata below
+        }
+
+        if (!measuredDur || !Number.isFinite(measuredDur)) {
+          measuredDur = await new Promise<number>((resolve) => {
+            const audio = new Audio(audioDataUrl);
+            audio.onloadedmetadata = () =>
+              resolve(Number.isFinite(audio.duration) ? Number(audio.duration.toFixed(2)) : 0);
+            audio.onerror = () => resolve(0);
+          });
+        }
+
+        if (peaks.length > 0) setVoWaveform(peaks);
+
+        updateActiveProject((p) => {
+          const totalWords = Math.max(
+            1,
+            p.vo.segments.reduce((acc, s) => acc + tokenizeWords(s.text).length, 0),
+          );
+          const effectiveDur =
+            measuredDur > 0.5
+              ? measuredDur
+              : p.vo.segments.reduce((acc, s) => acc + s.durationSec + s.gap_after, 0);
+
+          const nextSegs = p.vo.segments.map((seg, i) => {
+            const segWords = Math.max(1, tokenizeWords(seg.text).length);
+            const proportionalDur = Number(
+              Math.max(1.0, (segWords / totalWords) * effectiveDur).toFixed(2),
+            );
+            return {
+              ...seg,
+              durationSec: proportionalDur,
+              audioDataUrl: i === 0 ? audioDataUrl : seg.audioDataUrl,
+              audioFileName: i === 0 ? file.name : seg.audioFileName,
+            };
+          });
+
+          const aligned = alignCaptionsFromSegments(nextSegs, {
+            wpm: p.format.wpm,
+            maxWords: p.vo.maxWords,
+            maxChars: p.vo.maxChars,
+            leadInMs: p.vo.leadInMs,
+            silenceRemove: p.vo.silenceRemove,
+          });
+
+          return {
+            ...p,
+            vo: {
+              ...p.vo,
+              segments: nextSegs,
+              masterAudioDataUrl: audioDataUrl,
+              masterAudioFileName: file.name,
+              masterDurationSec: effectiveDur,
+            },
+            storyboard: {
+              ...p.storyboard,
+              meta: {
+                ...p.storyboard.meta,
+                duration: Math.max(
+                  effectiveDur,
+                  aligned.totalDuration,
+                  p.storyboard.shots.at(-1)?.end ?? 10,
+                ),
+              },
+              captions: aligned.captions,
+            },
+          };
+        });
+
+        showToast(
+          `Loaded voiceover "${file.name}"${measuredDur ? ` (${measuredDur.toFixed(1)}s)` : ''} onto Live Stage!`,
+        );
+      };
+      reader.readAsDataURL(file);
+    },
+    [updateActiveProject, showToast],
+  );
+
+  const handleClearVoiceover = useCallback(() => {
+    setVoWaveform([]);
+    updateActiveProject((p) => ({
+      ...p,
+      vo: {
+        ...p.vo,
+        masterAudioDataUrl: undefined,
+        masterAudioFileName: undefined,
+        masterDurationSec: undefined,
+        segments: p.vo.segments.map((s) => ({
+          ...s,
+          audioDataUrl: undefined,
+        })),
+      },
+    }));
+    showToast('Cleared voiceover audio from stage.');
+  }, [updateActiveProject, showToast]);
+
   const handleRealignCaptions = () => {
     updateActiveProject((p) => {
       const aligned = alignCaptionsFromSegments(p.vo.segments, {
@@ -531,6 +746,100 @@ export default function App() {
       }));
     },
     [updateActiveProject],
+  );
+
+  const handleUpdateOverlayOnStage = useCallback(
+    (shotIndex: number, overlayIndex: number, patch: Partial<ShotOverlay>) => {
+      updateActiveProject((p) => ({
+        ...p,
+        storyboard: {
+          ...p.storyboard,
+          shots: p.storyboard.shots.map((shot, si) => {
+            if (si !== shotIndex) return shot;
+            return {
+              ...shot,
+              overlays: (shot.overlays || []).map((ov, oi) =>
+                oi === overlayIndex ? ({ ...ov, ...patch } as ShotOverlay) : ov,
+              ),
+            };
+          }),
+        },
+      }));
+    },
+    [updateActiveProject],
+  );
+
+  const handleRemoveOverlayOnStage = useCallback(
+    (shotIndex: number, overlayIndex: number) => {
+      updateActiveProject((p) => ({
+        ...p,
+        storyboard: {
+          ...p.storyboard,
+          shots: p.storyboard.shots.map((shot, si) => {
+            if (si !== shotIndex) return shot;
+            return {
+              ...shot,
+              overlays: (shot.overlays || []).filter((_, oi) => oi !== overlayIndex),
+            };
+          }),
+        },
+      }));
+      setSelectedOverlayIndex((prev) =>
+        prev === overlayIndex ? null : prev !== null && prev > overlayIndex ? prev - 1 : prev,
+      );
+    },
+    [updateActiveProject],
+  );
+
+  const handleRemoveActorOnStage = useCallback(
+    (shotIndex: number, actorIndex: number) => {
+      updateActiveProject((p) => ({
+        ...p,
+        storyboard: {
+          ...p.storyboard,
+          shots: p.storyboard.shots.map((shot, si) => {
+            if (si !== shotIndex || shot.actors.length <= 1) return shot;
+            return {
+              ...shot,
+              actors: shot.actors.filter((_, ai) => ai !== actorIndex),
+            };
+          }),
+        },
+      }));
+      setSelectedActorIndex((prev) => Math.max(0, prev - 1));
+    },
+    [updateActiveProject],
+  );
+
+  const handleQuickAddBubbleForActor = useCallback(
+    (shotIndex: number, actor: StageActor) => {
+      updateActiveProject((p) => ({
+        ...p,
+        storyboard: {
+          ...p.storyboard,
+          shots: p.storyboard.shots.map((shot, si) => {
+            if (si !== shotIndex) return shot;
+            const nextOverlay: ShotOverlay = {
+              type: 'speech_bubble',
+              text: 'Wait—what?!',
+              x: Math.max(260, Math.min(1660, actor.x + 120)),
+              y: Math.max(150, actor.y - actor.height - 60),
+              style: 'speech',
+              tail: 'bottom-left',
+              color: 'white',
+              scale: 1,
+            };
+            return {
+              ...shot,
+              overlays: [...(shot.overlays || []), nextOverlay],
+            };
+          }),
+        },
+      }));
+      setActiveStep(6);
+      showToast('Added speech bubble — customize text & style in Stage Editor.');
+    },
+    [updateActiveProject, showToast],
   );
 
   const handleSaveProjectJson = () => {
@@ -588,6 +897,105 @@ export default function App() {
     reader.readAsText(file);
   };
 
+  const workspaceControlStrip = (
+    <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex items-center gap-2">
+        <div
+          role="group"
+          aria-label="Studio complexity mode"
+          className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={studioMode === 'simple'}
+            onClick={() => setStudioMode('simple')}
+            className={`px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+              studioMode === 'simple'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            Guided
+          </button>
+          <button
+            type="button"
+            aria-pressed={studioMode === 'advanced'}
+            onClick={() => setStudioMode('advanced')}
+            className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+              studioMode === 'advanced'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            <Sliders className="w-3 h-3" aria-hidden="true" />
+            Pro
+          </button>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Connection mode"
+          className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={workMode === 'offline'}
+            onClick={() => setWorkMode('offline')}
+            className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+              workMode === 'offline'
+                ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            <WifiOff className="w-3 h-3" aria-hidden="true" />
+            Gemini Bridge
+          </button>
+          <button
+            type="button"
+            aria-pressed={workMode === 'online'}
+            onClick={() => setWorkMode('online')}
+            className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+              workMode === 'online'
+                ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            <Wifi className="w-3 h-3" aria-hidden="true" />
+            API
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => {
+            setSfxEnabled((prev) => {
+              setUiSfxEnabled(!prev);
+              return !prev;
+            });
+          }}
+          aria-label={sfxEnabled ? 'Mute UI sound effects' : 'Enable UI sound effects'}
+          className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+        >
+          {sfxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+        >
+          {theme === 'dark' ? (
+            <Sun className="w-3.5 h-3.5 text-amber-400" />
+          ) : (
+            <Moon className="w-3.5 h-3.5" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#0B1120] dark:text-slate-100">
       <TopBar
@@ -616,192 +1024,180 @@ export default function App() {
         ))}
       </div>
 
-      {/* 2-Pane Live Workspace Layout */}
+      {/* Live Workspace Layout */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-7">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left/Center: 5-Step Guided Studio Workflow */}
-          <div className="lg:col-span-7 xl:col-span-7 min-w-0">
-            {activeStep === 1 && (
-              <Step1HeroLaunchpad
-                project={activeProject}
-                studioMode={studioMode}
-                workMode={workMode}
-                onChangeFormat={handleChangeFormat}
-                onChangeMeta={handleChangeMeta}
-                onLoadTrackPreset={handleLoadTrackPreset}
-                onUpdateStoryBible={handleUpdateStoryBible}
-                onApplyGeneratedHero={handleApplyGeneratedHero}
-                onNextStep={() => setActiveStep(2)}
-              />
-            )}
-
-            {activeStep === 2 && (
-              <Step2ArtStudio
-                key="scenes"
-                section="scenes"
-                project={activeProject}
-                studioMode={studioMode}
-                onUpdateSprite={handleUpdateSprite}
-                onCloneExpression={handleCloneExpression}
-                onUploadSetImage={handleUploadSetImage}
-                onNextStep={() => setActiveStep(3)}
-              />
-            )}
-
-            {activeStep === 3 && (
-              <Step2ArtStudio
-                key="cast"
-                section="cast"
-                project={activeProject}
-                studioMode={studioMode}
-                onUpdateSprite={handleUpdateSprite}
-                onCloneExpression={handleCloneExpression}
-                onUploadSetImage={handleUploadSetImage}
-                onNextStep={() => setActiveStep(4)}
-              />
-            )}
-
-            {activeStep === 4 && (
-              <Step3ProductionHub
-                project={activeProject}
-                studioMode={studioMode}
-                workMode={workMode}
-                currentTime={currentTime}
-                selectedShotIndex={selectedShotIndex}
-                onSelectShotIndex={setSelectedShotIndex}
-                selectedActorIndex={selectedActorIndex}
-                onSelectActorIndex={setSelectedActorIndex}
-                onUpdateVo={handleUpdateVo}
-                onRealignCaptions={handleRealignCaptions}
-                onSeekToTime={setCurrentTime}
-                onUpdateStoryboard={(updater) =>
-                  updateActiveProject((p) => ({
-                    ...p,
-                    storyboard: updater(p.storyboard),
-                  }))
-                }
-                onNextStep={() => setActiveStep(5)}
-              />
-            )}
-
-            {activeStep === 5 && (
-              <Step6Export project={activeProject} onJumpToStep={setActiveStep} />
-            )}
-          </div>
-
-          {/* Right: Persistent Live Chibi Stage Preview + Quiet Workspace Preferences */}
-          <div className="lg:col-span-5 xl:col-span-5 lg:sticky lg:top-20 space-y-3">
-            <LiveChibiPreview
+        {activeStep === 6 ? (
+          <div className="space-y-4">
+            <Step6StageEditor
               project={activeProject}
               currentTime={currentTime}
               onTimeChange={setCurrentTime}
               selectedShotIndex={selectedShotIndex}
-              onSelectShotIndex={setSelectedShotIndex}
+              onSelectShotIndex={(idx) => {
+                setSelectedShotIndex(idx);
+                setSelectedOverlayIndex(null);
+              }}
               selectedActorIndex={selectedActorIndex}
               onSelectActorIndex={setSelectedActorIndex}
+              selectedOverlayIndex={selectedOverlayIndex}
+              onSelectOverlayIndex={setSelectedOverlayIndex}
               onUpdateActor={handleUpdateActorOnStage}
-              showStageGuides={activeStep === 4}
+              onUpdateStoryboard={(updater) =>
+                updateActiveProject((p) => ({
+                  ...p,
+                  storyboard: updater(p.storyboard),
+                }))
+              }
+              onUploadVoiceoverFile={handleUploadVoiceoverFile}
+              onClearVoiceover={handleClearVoiceover}
+              voWaveform={voWaveform}
+              onNextStep={() => setActiveStep(7)}
             />
-
-            {/* Quiet Workspace Control Strip (keeps TopBar uncluttered while giving 1-click Pro/Bridge/Theme access) */}
-            <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <div
-                  role="group"
-                  aria-label="Studio complexity mode"
-                  className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={studioMode === 'simple'}
-                    onClick={() => setStudioMode('simple')}
-                    className={`px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
-                      studioMode === 'simple'
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    Guided
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={studioMode === 'advanced'}
-                    onClick={() => setStudioMode('advanced')}
-                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
-                      studioMode === 'advanced'
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <Sliders className="w-3 h-3" aria-hidden="true" />
-                    Pro
-                  </button>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Connection mode"
-                  className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={workMode === 'offline'}
-                    onClick={() => setWorkMode('offline')}
-                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
-                      workMode === 'offline'
-                        ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <WifiOff className="w-3 h-3" aria-hidden="true" />
-                    Gemini Bridge
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={workMode === 'online'}
-                    onClick={() => setWorkMode('online')}
-                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
-                      workMode === 'online'
-                        ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <Wifi className="w-3 h-3" aria-hidden="true" />
-                    API
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSfxEnabled((prev) => {
-                      setUiSfxEnabled(!prev);
-                      return !prev;
-                    });
+            {workspaceControlStrip}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left/Center: 7-Step Guided Studio Workflow */}
+            <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-7 xl:col-span-7'} min-w-0`}>
+              {activeStep === 1 && (
+                <Step1HeroLaunchpad
+                  project={activeProject}
+                  workMode={workMode}
+                  suggestedIdeasCount={suggestedIdeas.length}
+                  onChangeFormat={handleChangeFormat}
+                  onImportSuggestedIdeas={(ideas) => {
+                    setSuggestedIdeas(ideas);
+                    setSelectedIdeaTitle(null);
+                    setHasExplicitHeroSelection(false);
                   }}
-                  aria-label={sfxEnabled ? 'Mute UI sound effects' : 'Enable UI sound effects'}
-                  className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  {sfxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                  aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                  className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  {theme === 'dark' ? (
-                    <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  ) : (
-                    <Moon className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
+                  onSelectCustomHero={handleSelectCustomHero}
+                  onApplyGeneratedHero={(hero) => {
+                    handleApplyGeneratedHero(hero);
+                    setSelectedIdeaTitle(hero.title);
+                    setHasExplicitHeroSelection(true);
+                  }}
+                  onNextStep={() => setActiveStep(2)}
+                />
+              )}
+
+              {activeStep === 2 && (
+                <Step2StoryBlueprint
+                  project={activeProject}
+                  studioMode={studioMode}
+                  workMode={workMode}
+                  selectedIdeaTitle={selectedIdeaTitle}
+                  onChangeFormat={handleChangeFormat}
+                  onChangeMeta={handleChangeMeta}
+                  onUpdateStoryBible={handleUpdateStoryBible}
+                  onApplyGeneratedHero={(hero) => {
+                    handleApplyGeneratedHero(hero);
+                    setSelectedIdeaTitle(hero.title);
+                    setHasExplicitHeroSelection(true);
+                  }}
+                  onBackToHero={() => setActiveStep(1)}
+                  onNextStep={() => setActiveStep(3)}
+                />
+              )}
+
+              {activeStep === 3 && (
+                <Step2ArtStudio
+                  key="scenes"
+                  section="scenes"
+                  project={activeProject}
+                  studioMode={studioMode}
+                  onUpdateSprite={handleUpdateSprite}
+                  onCloneExpression={handleCloneExpression}
+                  onUploadSetImage={handleUploadSetImage}
+                  onNextStep={() => setActiveStep(4)}
+                />
+              )}
+
+              {activeStep === 4 && (
+                <Step2ArtStudio
+                  key="cast"
+                  section="cast"
+                  project={activeProject}
+                  studioMode={studioMode}
+                  onUpdateSprite={handleUpdateSprite}
+                  onCloneExpression={handleCloneExpression}
+                  onUploadSetImage={handleUploadSetImage}
+                  onNextStep={() => setActiveStep(5)}
+                />
+              )}
+
+              {activeStep === 5 && (
+                <Step3ProductionHub
+                  project={activeProject}
+                  studioMode={studioMode}
+                  workMode={workMode}
+                  currentTime={currentTime}
+                  selectedShotIndex={selectedShotIndex}
+                  onSelectShotIndex={(idx) => {
+                    setSelectedShotIndex(idx);
+                    setSelectedOverlayIndex(null);
+                  }}
+                  selectedActorIndex={selectedActorIndex}
+                  onSelectActorIndex={setSelectedActorIndex}
+                  onUpdateVo={handleUpdateVo}
+                  onRealignCaptions={handleRealignCaptions}
+                  onSeekToTime={setCurrentTime}
+                  onUpdateStoryboard={(updater) =>
+                    updateActiveProject((p) => ({
+                      ...p,
+                      storyboard: updater(p.storyboard),
+                    }))
+                  }
+                  onNextStep={() => setActiveStep(6)}
+                />
+              )}
+
+              {activeStep === 7 && (
+                <Step6Export project={activeProject} onJumpToStep={setActiveStep} />
+              )}
+            </div>
+
+            {/* Right: Hero Selection on Page 1, Live Stage Preview on Pages 2-5 & 7 + Quiet Workspace Preferences */}
+            <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-5 xl:col-span-5'} lg:sticky lg:top-20 space-y-3`}>
+              {activeStep === 1 ? (
+                <HeroSelectionPanel
+                  project={activeProject}
+                  suggestedIdeas={suggestedIdeas}
+                  selectedIdeaTitle={selectedIdeaTitle}
+                  hasExplicitSelection={hasExplicitHeroSelection}
+                  onSelectIdea={handleSelectHeroIdea}
+                  onSelectPreset={handleSelectHeroPreset}
+                  onProceedToBlueprint={() => setActiveStep(2)}
+                />
+              ) : (
+                <LiveChibiPreview
+                  project={activeProject}
+                  currentTime={currentTime}
+                  onTimeChange={setCurrentTime}
+                  selectedShotIndex={selectedShotIndex}
+                  onSelectShotIndex={(idx) => {
+                    setSelectedShotIndex(idx);
+                    setSelectedOverlayIndex(null);
+                  }}
+                  selectedActorIndex={selectedActorIndex}
+                  onSelectActorIndex={setSelectedActorIndex}
+                  onUpdateActor={handleUpdateActorOnStage}
+                  showStageGuides={activeStep === 5}
+                  selectedOverlayIndex={selectedOverlayIndex}
+                  onSelectOverlayIndex={setSelectedOverlayIndex}
+                  onUpdateOverlay={handleUpdateOverlayOnStage}
+                  onRemoveOverlay={handleRemoveOverlayOnStage}
+                  onRemoveActor={handleRemoveActorOnStage}
+                  onQuickAddBubbleForActor={handleQuickAddBubbleForActor}
+                  onOpenStageEditor={() => setActiveStep(6)}
+                  onUploadVoiceoverFile={handleUploadVoiceoverFile}
+                  onClearVoiceover={handleClearVoiceover}
+                />
+              )}
+
+              {workspaceControlStrip}
             </div>
           </div>
-        </div>
+        )}
       </main>
 
       <ProjectsDrawer
@@ -813,6 +1209,9 @@ export default function App() {
         onLoadJsonFile={handleLoadProjectJson}
         onSelectProject={(id) => {
           setActiveProjectId(id);
+          setSelectedIdeaTitle(null);
+          setHasExplicitHeroSelection(false);
+          setVoWaveform([]);
           setCurrentTime(0.2);
           setSelectedShotIndex(0);
         }}
@@ -843,6 +1242,8 @@ export default function App() {
           const fresh = createHerculesSampleProject();
           setProjects((prev) => [fresh, ...prev.filter((p) => p.id !== fresh.id)]);
           setActiveProjectId(fresh.id);
+          setSelectedIdeaTitle(null);
+          setHasExplicitHeroSelection(false);
           setCurrentTime(0.45);
           setSelectedShotIndex(0);
           showToast('Reloaded Hercules (Heracles) sample project.');

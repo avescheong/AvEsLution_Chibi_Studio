@@ -65,6 +65,18 @@ def draw_chibi_emote(ctx, emote_type, x, y, t_sec=0.0, scale=1.0):
         ctx.rotate(math.radians(8.0 * math.sin(t_sec * 4.0)))
         draw_text_outlined(ctx, "?", 0, 18, size=72, color=GOLD_LIGHT, outline=INK, outline_w=10.0)
 
+    elif emote_type == "heart":
+        # Pulsing crimson-pink anime heart
+        pulse = 1.0 + 0.14 * abs(math.sin(t_sec * 6.5))
+        ctx.scale(pulse, pulse)
+        ctx.move_to(0, 18)
+        ctx.curve_to(-28, -2, -26, -28, -12, -28)
+        ctx.curve_to(-4, -28, 0, -20, 0, -16)
+        ctx.curve_to(0, -20, 4, -28, 12, -28)
+        ctx.curve_to(26, -28, 28, -2, 0, 18)
+        ctx.close_path()
+        fill_stroke(ctx, (0.94, 0.24, 0.42), INK, 4.5)
+
     ctx.restore()
 
 

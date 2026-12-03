@@ -1,19 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  FlipHorizontal,
   Maximize2,
+  MessageCircle,
+  Mic,
+  Monitor,
   Pause,
   Play,
   SkipBack,
   SkipForward,
+  Sliders,
   Smartphone,
-  Monitor,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import type {
   ChibiProject,
+  GraphicAssetOverlay,
+  PropStickerOverlay,
+  ShotOverlay,
+  SpeechBubbleOverlay,
   StageActor,
   StoryboardShot,
 } from '../types/studio';
-import { playUiClick } from '../utils/sfx';
+import { auditionStudioSfx, playUiClick } from '../utils/sfx';
 
 interface LiveChibiPreviewProps {
   project: ChibiProject;
@@ -25,6 +39,32 @@ interface LiveChibiPreviewProps {
   onSelectActorIndex: (idx: number) => void;
   onUpdateActor: (shotIndex: number, actorIndex: number, patch: Partial<StageActor>) => void;
   showStageGuides?: boolean;
+  editorMode?: boolean;
+  showSafeGuide?: boolean;
+  selectedOverlayIndex?: number | null;
+  onSelectOverlayIndex?: (idx: number | null) => void;
+  onUpdateOverlay?: (
+    shotIndex: number,
+    overlayIndex: number,
+    patch: Partial<ShotOverlay>,
+  ) => void;
+  onRemoveOverlay?: (shotIndex: number, overlayIndex: number) => void;
+  onRemoveActor?: (shotIndex: number, actorIndex: number) => void;
+  onQuickAddBubbleForActor?: (shotIndex: number, actor: StageActor) => void;
+  onOpenStageEditor?: () => void;
+  onUploadVoiceoverFile?: (file: File) => void;
+  onClearVoiceover?: () => void;
+  isPlaying?: boolean;
+  onTogglePlay?: () => void;
+}
+
+function easeProgress(u: number, ease?: 'linear' | 'ease_out' | 'ease_in_out'): number {
+  const c = Math.max(0, Math.min(1, u));
+  if (ease === 'ease_out') return 1 - Math.pow(1 - c, 3);
+  if (ease === 'ease_in_out') {
+    return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+  }
+  return c;
 }
 
 export function LiveChibiPreview({
@@ -37,25 +77,87 @@ export function LiveChibiPreview({
   onSelectActorIndex,
   onUpdateActor,
   showStageGuides = true,
+  editorMode = false,
+  showSafeGuide = false,
+  selectedOverlayIndex = null,
+  onSelectOverlayIndex,
+  onUpdateOverlay,
+  onRemoveOverlay,
+  onRemoveActor,
+  onQuickAddBubbleForActor,
+  onOpenStageEditor,
+  onUploadVoiceoverFile,
+  onClearVoiceover,
+  isPlaying: controlledIsPlaying,
+  onTogglePlay,
 }: LiveChibiPreviewProps) {
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [localIsPlaying, setLocalIsPlaying] = useState(false);
+  const isPlaying = controlledIsPlaying !== undefined ? controlledIsPlaying : localIsPlaying;
+
+  const togglePlay = () => {
+    playUiClick('soft');
+    if (onTogglePlay) {
+      onTogglePlay();
+    } else {
+      setLocalIsPlaying((p) => !p);
+    }
+  };
+
   const [previewAspect, setPreviewAspect] = useState<'16:9' | '9:16'>(
     project.format.aspectRatio === '9:16' ? '9:16' : '16:9',
   );
   const [animTick, setAnimTick] = useState(0);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{
-    type: 'move' | 'resize';
-    shotIndex: number;
-    actorIndex: number;
-    startClientX: number;
-    startClientY: number;
-    origX: number;
-    origY: number;
-    origHeight: number;
-  } | null>(null);
+  const [voMuted, setVoMuted] = useState(false);
+  const [liveSfxEnabled, setLiveSfxEnabled] = useState(true);
 
-  const duration = Math.max(1, project.storyboard.meta.duration || 60);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const voAudioRef = useRef<HTMLAudioElement | null>(null);
+  const voFileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastTimeRef = useRef<number>(currentTime);
+
+  const dragRef = useRef<
+    | {
+        type: 'move-actor' | 'resize-actor';
+        shotIndex: number;
+        actorIndex: number;
+        startClientX: number;
+        startClientY: number;
+        origX: number;
+        origY: number;
+        origHeight: number;
+      }
+    | {
+        type: 'move-overlay';
+        shotIndex: number;
+        overlayIndex: number;
+        startClientX: number;
+        startClientY: number;
+        origX: number;
+        origY: number;
+      }
+    | null
+  >(null);
+
+  const activeVoUrl = useMemo(
+    () =>
+      project.vo.masterAudioDataUrl ||
+      project.vo.segments.find((s) => Boolean(s.audioDataUrl))?.audioDataUrl ||
+      null,
+    [project.vo.masterAudioDataUrl, project.vo.segments],
+  );
+  const activeVoName = useMemo(
+    () =>
+      project.vo.masterAudioFileName ||
+      project.vo.segments.find((s) => Boolean(s.audioFileName))?.audioFileName ||
+      'Voiceover Audio',
+    [project.vo.masterAudioFileName, project.vo.segments],
+  );
+
+  const duration = Math.max(
+    1,
+    project.storyboard.meta.duration || 60,
+    project.vo.masterDurationSec || 0,
+  );
 
   // Sync aspect button when user explicitly switches format to 9:16 or 16:9
   useEffect(() => {
@@ -63,7 +165,45 @@ export function LiveChibiPreview({
     else if (project.format.aspectRatio === '16:9') setPreviewAspect('16:9');
   }, [project.format.aspectRatio]);
 
-  // Playback loop (16 fps throttled state tick for crisp karaoke + smooth sprite motion)
+  // Keep <audio> element synced with play/pause, mute, and scrubbing
+  useEffect(() => {
+    const audio = voAudioRef.current;
+    if (!audio) return;
+    audio.muted = voMuted;
+
+    if (!activeVoUrl) {
+      audio.pause();
+      return;
+    }
+
+    if (isPlaying) {
+      if (
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        currentTime < audio.duration - 0.1
+      ) {
+        if (Math.abs(audio.currentTime - currentTime) > 0.35) {
+          audio.currentTime = currentTime;
+        }
+        if (audio.paused) {
+          audio.play().catch(() => {});
+        }
+      } else if (!Number.isFinite(audio.duration)) {
+        if (audio.paused) audio.play().catch(() => {});
+      }
+    } else {
+      if (!audio.paused) audio.pause();
+      if (
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        Math.abs(audio.currentTime - currentTime) > 0.2
+      ) {
+        audio.currentTime = Math.min(currentTime, Math.max(0, audio.duration - 0.05));
+      }
+    }
+  }, [isPlaying, activeVoUrl, voMuted, currentTime]);
+
+  // Playback loop (prefers active VO audio clock for zero-drift audio/caption sync)
   useEffect(() => {
     if (!isPlaying) return;
     let last = performance.now();
@@ -74,13 +214,45 @@ export function LiveChibiPreview({
       if (dt >= 0.05) {
         last = now;
         setAnimTick((t) => t + dt);
-        onTimeChange(currentTime + dt >= duration ? 0 : Number((currentTime + dt).toFixed(3)));
+
+        const audio = voAudioRef.current;
+        if (
+          activeVoUrl &&
+          audio &&
+          !audio.paused &&
+          !audio.ended &&
+          Number.isFinite(audio.currentTime)
+        ) {
+          const audioT = Number(audio.currentTime.toFixed(3));
+          if (audioT >= duration) {
+            audio.currentTime = 0;
+            onTimeChange(0);
+          } else {
+            onTimeChange(audioT);
+          }
+        } else {
+          const nextT = currentTime + dt >= duration ? 0 : Number((currentTime + dt).toFixed(3));
+          onTimeChange(nextT);
+        }
       }
       rafId = requestAnimationFrame(step);
     };
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, currentTime, duration, onTimeChange]);
+  }, [isPlaying, currentTime, duration, activeVoUrl, onTimeChange]);
+
+  // Trigger SFX cues during playback when crossing cue.t
+  useEffect(() => {
+    const prevT = lastTimeRef.current;
+    if (isPlaying && liveSfxEnabled && currentTime > prevT && currentTime - prevT < 0.5) {
+      for (const cue of project.storyboard.sfx) {
+        if (cue.t > prevT && cue.t <= currentTime) {
+          auditionStudioSfx(cue.type, Math.min(1, cue.gain || 0.72));
+        }
+      }
+    }
+    lastTimeRef.current = currentTime;
+  }, [currentTime, isPlaying, liveSfxEnabled, project.storyboard.sfx]);
 
   // Determine active shot from currentTime
   const activeShotIndex = useMemo(() => {
@@ -92,15 +264,20 @@ export function LiveChibiPreview({
   }, [project.storyboard.shots, currentTime, selectedShotIndex]);
 
   const activeShot: StoryboardShot | undefined = project.storyboard.shots[activeShotIndex];
+  const shotTiming = useMemo(() => {
+    if (!activeShot) return { shotT: 0, prog: 0 };
+    const span = Math.max(0.1, activeShot.end - activeShot.start);
+    const shotT = Math.max(0, currentTime - activeShot.start);
+    const prog = Math.max(0, Math.min(1, shotT / span));
+    return { shotT, prog };
+  }, [activeShot, currentTime]);
 
-  // Active caption chunk & highlighted word
   const activeCaption = useMemo(() => {
     return project.storyboard.captions.find(
       (c) => currentTime >= c.start && currentTime <= c.end + 0.08,
     );
   }, [project.storyboard.captions, currentTime]);
 
-  // Active impact flash / shake near currentTime
   const activeImpact = useMemo(() => {
     return project.storyboard.impacts.find((imp) => Math.abs(currentTime - imp.t) <= 0.18);
   }, [project.storyboard.impacts, currentTime]);
@@ -109,16 +286,39 @@ export function LiveChibiPreview({
     return project.storyboard.shakes.find((sh) => Math.abs(currentTime - sh.t) <= 0.22);
   }, [project.storyboard.shakes, currentTime]);
 
-  // Compute camera zoom interpolation within active shot
-  const cameraZoom = useMemo(() => {
-    if (!activeShot) return 1;
-    const span = Math.max(0.1, activeShot.end - activeShot.start);
-    const prog = Math.max(0, Math.min(1, (currentTime - activeShot.start) / span));
+  const cameraTransform = useMemo(() => {
+    if (!activeShot) return { zoom: 1, panX: 0, panY: 0 };
+    const eased = easeProgress(shotTiming.prog, activeShot.camera?.ease);
     const [z0, z1] = activeShot.camera?.zoom ?? [1, 1.08];
-    return z0 + (z1 - z0) * prog;
-  }, [activeShot, currentTime]);
+    const [px0, px1] = activeShot.camera?.pan_x ?? [0, 0];
+    const [py0, py1] = activeShot.camera?.pan_y ?? [0, 0];
 
-  // Pointer drag / resize on stage
+    let zoom = z0 + (z1 - z0) * eased;
+    let panX = px0 + (px1 - px0) * eased;
+    const panY = py0 + (py1 - py0) * eased;
+
+    if (activeShot.transition && activeShot.transition !== 'cut' && shotTiming.shotT < 0.16) {
+      const rem = 1 - shotTiming.shotT / 0.16;
+      if (activeShot.transition === 'zoom_punch') {
+        zoom += 0.08 * rem;
+      } else if (activeShot.transition === 'whip_right') {
+        panX -= 110 * rem;
+      } else {
+        panX += 110 * rem;
+      }
+    }
+
+    return { zoom, panX, panY };
+  }, [activeShot, shotTiming]);
+
+  const entryBlurPx =
+    activeShot?.transition &&
+    activeShot.transition !== 'cut' &&
+    activeShot.transition !== 'zoom_punch' &&
+    shotTiming.shotT < 0.14
+      ? Number((2.5 * (1 - shotTiming.shotT / 0.14)).toFixed(2))
+      : 0;
+
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = dragRef.current;
@@ -130,13 +330,17 @@ export function LiveChibiPreview({
       const dxStage = ((e.clientX - drag.startClientX) / rect.width) * 1920;
       const dyStage = ((e.clientY - drag.startClientY) / rect.height) * 1080;
 
-      if (drag.type === 'move') {
-        const nextX = Math.round(Math.max(120, Math.min(1800, drag.origX + dxStage)));
-        const nextY = Math.round(Math.max(360, Math.min(1040, drag.origY + dyStage)));
+      if (drag.type === 'move-actor') {
+        const nextX = Math.round(Math.max(80, Math.min(1840, drag.origX + dxStage)));
+        const nextY = Math.round(Math.max(300, Math.min(1060, drag.origY + dyStage)));
         onUpdateActor(drag.shotIndex, drag.actorIndex, { x: nextX, y: nextY });
-      } else {
-        const nextH = Math.round(Math.max(450, Math.min(700, drag.origHeight - dyStage)));
+      } else if (drag.type === 'resize-actor') {
+        const nextH = Math.round(Math.max(250, Math.min(800, drag.origHeight - dyStage)));
         onUpdateActor(drag.shotIndex, drag.actorIndex, { height: nextH });
+      } else if (drag.type === 'move-overlay' && onUpdateOverlay) {
+        const nextX = Math.round(Math.max(80, Math.min(1840, drag.origX + dxStage)));
+        const nextY = Math.round(Math.max(60, Math.min(1000, drag.origY + dyStage)));
+        onUpdateOverlay(drag.shotIndex, drag.overlayIndex, { x: nextX, y: nextY });
       }
     };
 
@@ -150,7 +354,7 @@ export function LiveChibiPreview({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [onUpdateActor]);
+  }, [onUpdateActor, onUpdateOverlay]);
 
   const bgAsset = activeShot ? project.sets[activeShot.bg] : undefined;
 
@@ -162,83 +366,209 @@ export function LiveChibiPreview({
     );
     playUiClick('soft');
     onSelectShotIndex(nextIdx);
+    onSelectOverlayIndex?.(null);
     onTimeChange(project.storyboard.shots[nextIdx].start + 0.05);
   };
 
-  const getMotionOffset = (motion?: StageActor['motion']) => {
+  const getMotionOffset = (actor: StageActor) => {
+    const motion = actor.motion;
     const t = isPlaying ? animTick : currentTime;
-    if (motion === 'hop') return `translateY(${Math.round(-Math.abs(Math.sin(t * 7)) * 14)}px)`;
-    if (motion === 'bounce') return `translateY(${Math.round(Math.sin(t * 5) * 9)}px)`;
-    if (motion === 'float') return `translateY(${Math.round(Math.sin(t * 2.4) * 10)}px)`;
-    if (motion === 'shiver') return `translateX(${Math.round(Math.sin(t * 32) * 4)}px)`;
-    return `scaleY(${(1 + Math.sin(t * 3) * 0.018).toFixed(3)})`;
+    const lipBob =
+      actor.lipsync && isPlaying && Boolean(activeVoUrl)
+        ? ` translateY(${Math.round(-Math.abs(Math.sin(t * 14)) * 4)}px) scaleY(${(1 + Math.abs(Math.sin(t * 14)) * 0.032).toFixed(3)})`
+        : '';
+
+    if (motion === 'none') return lipBob.trim();
+    if (motion === 'hop') return `translateY(${Math.round(-Math.abs(Math.sin(t * 7)) * 18)}px)${lipBob}`;
+    if (motion === 'bounce') return `translateY(${Math.round(Math.sin(t * 5) * 10)}px)${lipBob}`;
+    if (motion === 'float') return `translateY(${Math.round(Math.sin(t * 2.4) * 12)}px)${lipBob}`;
+    if (motion === 'shiver') return `translateX(${Math.round(Math.sin(t * 32) * 5)}px)${lipBob}`;
+    if (motion === 'leap') {
+      const arc = Math.sin(shotTiming.prog * Math.PI);
+      const tilt = arc * (actor.flip_x ? -8 : 8);
+      return `translateY(${Math.round(-arc * 54)}px) rotate(${tilt.toFixed(1)}deg)${lipBob}`;
+    }
+    if (motion === 'walk_in_left') {
+      const slide = (1 - Math.min(1, shotTiming.prog * 2.2)) * -140;
+      const stepY = -Math.abs(Math.sin(t * 9)) * 8;
+      return `translateX(${Math.round(slide)}px) translateY(${Math.round(stepY)}px)${lipBob}`;
+    }
+    if (motion === 'walk_in_right') {
+      const slide = (1 - Math.min(1, shotTiming.prog * 2.2)) * 140;
+      const stepY = -Math.abs(Math.sin(t * 9)) * 8;
+      return `translateX(${Math.round(slide)}px) translateY(${Math.round(stepY)}px)${lipBob}`;
+    }
+    if (motion === 'sway') {
+      return `rotate(${(Math.sin(t * 3) * 5).toFixed(1)}deg)${lipBob}`;
+    }
+    return `scaleY(${(1 + Math.sin(t * 3) * 0.018).toFixed(3)})${lipBob}`;
   };
 
   const emoteGlyph = (emote?: StageActor['emote']) => {
-    if (emote === 'anger') return { text: '💢', bg: 'bg-red-600/90 text-white' };
-    if (emote === 'sweat') return { text: '💧', bg: 'bg-sky-500/90 text-white' };
+    if (emote === 'anger') return { text: '💢', bg: 'bg-red-600/95 text-white' };
+    if (emote === 'sweat') return { text: '💧', bg: 'bg-sky-500/95 text-white' };
     if (emote === 'sparkle') return { text: '✦', bg: 'bg-amber-400/95 text-slate-950' };
+    if (emote === 'shock') return { text: '⚡', bg: 'bg-yellow-400/95 text-slate-950' };
+    if (emote === 'question') return { text: '❓', bg: 'bg-indigo-600/95 text-white' };
+    if (emote === 'heart') return { text: '❤️', bg: 'bg-rose-500/95 text-white' };
     return null;
+  };
+
+  const getAnimTransform = (
+    anim?: PropStickerOverlay['animation'] | GraphicAssetOverlay['animation'],
+  ) => {
+    const t = isPlaying ? animTick : currentTime;
+    if (anim === 'pop') {
+      const p = Math.min(1, shotTiming.shotT / 0.25);
+      const sc = p < 0.7 ? 0.5 + (p / 0.7) * 0.68 : 1.18 - ((p - 0.7) / 0.3) * 0.18;
+      return `scale(${sc.toFixed(3)})`;
+    }
+    if (anim === 'float') return `translateY(${Math.round(Math.sin(t * 3) * 8)}px)`;
+    if (anim === 'pulse') return `scale(${(1 + Math.sin(t * 5) * 0.1).toFixed(3)})`;
+    if (anim === 'spin') return `rotate(${Math.round((t * 90) % 360)}deg)`;
+    if (anim === 'shake') return `rotate(${(Math.sin(t * 28) * 7).toFixed(1)}deg)`;
+    return '';
   };
 
   const activeAudioAct = project.storyboard.audio_acts.find(
     (a) => currentTime >= a.start && currentTime <= a.end,
   );
 
+  const selectedActor = activeShot?.actors[selectedActorIndex] ?? activeShot?.actors[0];
+  const resolvedActorIdx = activeShot?.actors[selectedActorIndex] ? selectedActorIndex : 0;
+
   return (
     <aside
       aria-label="Live Chibi Stage Preview"
       className="flex flex-col border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900/70 overflow-hidden"
     >
+      {/* Hidden synced Voiceover <audio> element */}
+      {activeVoUrl && (
+        <audio
+          ref={voAudioRef}
+          src={activeVoUrl}
+          preload="auto"
+          onEnded={() => {
+            if (isPlaying) {
+              if (onTogglePlay) onTogglePlay();
+              else setLocalIsPlaying(false);
+            }
+          }}
+        />
+      )}
+
+      {onUploadVoiceoverFile && (
+        <input
+          ref={voFileInputRef}
+          type="file"
+          accept="audio/*,.mp3,.wav,.m4a,.ogg"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUploadVoiceoverFile(f);
+            e.target.value = '';
+          }}
+        />
+      )}
+
       {/* Preview Header */}
-      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
-            Live Stage Monitor
+            {editorMode ? 'Live Stage Canvas' : 'Live Stage Monitor'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
             Shot {activeShotIndex + 1}/{Math.max(1, project.storyboard.shots.length)} ·{' '}
             {activeShot?.location_tag || activeShot?.bg || 'Stage'} ·{' '}
-            {activeAudioAct?.mood.replace('_', ' ') || project.storyboard.meta.music_mood}
+            {activeAudioAct?.mood.replace('_', ' ') || project.storyboard.meta.music_mood.replace('_', ' ')}
           </p>
         </div>
 
-        {/* 16:9 / 9:16 Stage Aspect Toggle */}
-        <div
-          role="group"
-          aria-label="Preview Aspect Ratio"
-          className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              playUiClick('soft');
-              setPreviewAspect('16:9');
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              previewAspect === '16:9'
-                ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* VO Status / Quick Load Pill */}
+          {activeVoUrl ? (
+            <div className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+              <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="max-w-[100px] truncate">{activeVoName}</span>
+              <button
+                type="button"
+                onClick={() => setVoMuted((m) => !m)}
+                title={voMuted ? 'Unmute Voiceover' : 'Mute Voiceover'}
+                className="p-0.5 hover:text-amber-600 cursor-pointer"
+              >
+                {voMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+              </button>
+              {onUploadVoiceoverFile && (
+                <button
+                  type="button"
+                  onClick={() => voFileInputRef.current?.click()}
+                  title="Replace Voiceover"
+                  className="p-0.5 hover:text-amber-600 cursor-pointer"
+                >
+                  <Upload className="w-3 h-3" />
+                </button>
+              )}
+              {onClearVoiceover && (
+                <button
+                  type="button"
+                  onClick={onClearVoiceover}
+                  title="Clear Voiceover"
+                  className="p-0.5 hover:text-rose-600 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ) : (
+            onUploadVoiceoverFile && (
+              <button
+                type="button"
+                onClick={() => voFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+              >
+                <Mic className="w-3 h-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                Load VO
+              </button>
+            )
+          )}
+
+          {/* 16:9 / 9:16 Stage Aspect Toggle */}
+          <div
+            role="group"
+            aria-label="Preview Aspect Ratio"
+            className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0"
           >
-            <Monitor className="w-3 h-3" aria-hidden="true" />
-            16:9
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playUiClick('soft');
-              setPreviewAspect('9:16');
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              previewAspect === '9:16'
-                ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            <Smartphone className="w-3 h-3" aria-hidden="true" />
-            9:16
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick('soft');
+                setPreviewAspect('16:9');
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                previewAspect === '16:9'
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-50 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Monitor className="w-3 h-3" aria-hidden="true" />
+              16:9
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick('soft');
+                setPreviewAspect('9:16');
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                previewAspect === '9:16'
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-50 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Smartphone className="w-3 h-3" aria-hidden="true" />
+              9:16
+            </button>
+          </div>
         </div>
       </div>
 
@@ -247,25 +577,31 @@ export function LiveChibiPreview({
         <div
           ref={stageRef}
           data-testid="live-chibi-stage"
+          onPointerDown={() => onSelectOverlayIndex?.(null)}
           className={`relative overflow-hidden rounded-lg select-none bg-slate-900 ring-1 ring-white/10 ${
-            previewAspect === '16:9' ? 'w-full aspect-video' : 'w-[240px] aspect-[9/16]'
+            previewAspect === '16:9'
+              ? 'w-full aspect-video'
+              : editorMode
+                ? 'w-[300px] aspect-[9/16]'
+                : 'w-[240px] aspect-[9/16]'
           }`}
           style={{
+            containerType: 'inline-size',
             transform: activeShake
               ? `translate(${Math.sin(currentTime * 90) * 4}px, ${Math.cos(currentTime * 110) * 3}px)`
               : undefined,
           }}
         >
-          {/* Blurred Set Backdrop with Camera Zoom */}
+          {/* Blurred Set Backdrop with Camera Zoom + Pan */}
           {bgAsset?.dataUrl ? (
             <img
               src={bgAsset.dataUrl}
               alt={bgAsset.name}
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-150"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-100"
               style={{
-                transform: `scale(${cameraZoom.toFixed(3)})`,
-                filter: 'blur(1.5px) saturate(1.06)',
+                transform: `translate(${((cameraTransform.panX / 1920) * 100).toFixed(2)}%, ${((cameraTransform.panY / 1080) * 100).toFixed(2)}%) scale(${cameraTransform.zoom.toFixed(3)})`,
+                filter: `blur(${(1.5 + entryBlurPx).toFixed(2)}px) saturate(1.06)`,
               }}
             />
           ) : (
@@ -281,79 +617,85 @@ export function LiveChibiPreview({
             }}
           />
 
+          {/* 9:16 Center Safe Crop Guide */}
+          {showSafeGuide && previewAspect === '16:9' && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[31.64%] border-x-2 border-dashed border-cyan-400/70 bg-cyan-400/5 pointer-events-none z-25"
+            >
+              <span className="absolute top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-cyan-500/90 text-slate-950 text-[9px] font-mono font-bold whitespace-nowrap">
+                9:16 SAFE
+              </span>
+            </div>
+          )}
+
           {/* 3-Plane Foreground Parallax Atmosphere */}
           {activeShot?.fg_parallax && activeShot.fg_parallax !== 'none' && (
             <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
-              {[0, 1, 2, 3, 4, 5].map((i) => {
-                const px = ((i * 19 + currentTime * (activeShot.fg_parallax === 'embers' ? 8 : 4)) % 100);
-                const py = ((i * 23 + (activeShot.fg_parallax === 'embers' ? -currentTime * 14 : currentTime * 3)) % 100 + 100) % 100;
-                const color =
-                  activeShot.fg_parallax === 'embers' || activeShot.fg_parallax === 'sparks'
-                    ? 'bg-amber-400/80'
-                    : activeShot.fg_parallax === 'clouds'
-                      ? 'bg-white/30'
-                      : activeShot.fg_parallax === 'sparkles'
-                        ? 'bg-yellow-200/90'
-                        : 'bg-slate-200/40';
-                const sizeClass =
-                  activeShot.fg_parallax === 'clouds' ? 'w-16 h-6 blur-md' : 'w-1.5 h-1.5';
-                return (
-                  <span
-                    key={i}
-                    className={`absolute rounded-full ${color} ${sizeClass}`}
-                    style={{ left: `${px}%`, top: `${py}%` }}
-                  />
-                );
-              })}
+              {activeShot.fg_parallax === 'speedlines' ? (
+                <div className="absolute inset-0">
+                  {Array.from({ length: 16 }).map((_, i) => {
+                    const deg = i * 22.5 + ((isPlaying ? animTick : currentTime) * 45) % 22.5;
+                    return (
+                      <span
+                        key={i}
+                        className="absolute left-1/2 top-1/2 w-[65%] h-0.5 origin-left bg-gradient-to-r from-transparent via-white/25 to-white/75"
+                        style={{ transform: `rotate(${deg}deg)` }}
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+                  const t = isPlaying ? animTick : currentTime;
+                  const mode = activeShot.fg_parallax;
+                  const px = ((i * 17 + t * (mode === 'embers' || mode === 'petals' ? 9 : 4)) % 100 + 100) % 100;
+                  const py =
+                    mode === 'embers' || mode === 'bubbles'
+                      ? ((i * 21 - t * 14) % 100 + 100) % 100
+                      : ((i * 23 + t * 8) % 100 + 100) % 100;
+                  const color =
+                    mode === 'embers' || mode === 'sparks'
+                      ? 'bg-amber-400/80'
+                      : mode === 'clouds'
+                        ? 'bg-white/30'
+                        : mode === 'petals'
+                          ? 'bg-pink-300/80'
+                          : mode === 'bubbles'
+                            ? 'border border-cyan-200/80 bg-cyan-100/20'
+                            : mode === 'sparkles'
+                              ? 'bg-yellow-200/90'
+                              : 'bg-slate-200/40';
+                  const sizeClass =
+                    mode === 'clouds'
+                      ? 'w-16 h-6 blur-md'
+                      : mode === 'petals'
+                        ? 'w-2.5 h-1.5 rotate-45'
+                        : mode === 'bubbles'
+                          ? 'w-3 h-3'
+                          : 'w-1.5 h-1.5';
+                  return (
+                    <span
+                      key={i}
+                      className={`absolute rounded-full ${color} ${sizeClass}`}
+                      style={{ left: `${px}%`, top: `${py}%` }}
+                    />
+                  );
+                })
+              )}
             </div>
           )}
 
           {/* Location Tag (Top-Left Documentary Stamp) */}
           {activeShot?.location_tag && (
-            <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded bg-slate-950/80 border border-amber-400/40 text-[10px] font-mono font-semibold tracking-wider text-amber-300">
+            <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded bg-slate-950/80 border border-amber-400/40 text-[10px] font-mono font-semibold tracking-wider text-amber-300 pointer-events-none">
               {activeShot.location_tag}
             </div>
           )}
 
-          {/* Shot Overlays: Callouts, SFX Bursts, Corkboard Pins */}
+          {/* Shot Overlays: Callouts, SFX Bursts, Speech Bubbles, Prop Stickers, Graphic Assets, Corkboard Pins */}
           {(activeShot?.overlays || []).map((ov, idx) => {
-            if (ov.type === 'callout') {
-              const colorClass =
-                ov.color === 'red'
-                  ? 'bg-red-600/95 text-white border-red-300'
-                  : 'bg-amber-400/95 text-slate-950 border-white';
-              return (
-                <div
-                  key={idx}
-                  className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 px-3 py-1 rounded-md border-2 font-display text-[11px] sm:text-xs font-extrabold tracking-wide shadow-md whitespace-nowrap ${colorClass}`}
-                  style={{
-                    left: `${(ov.x / 1920) * 100}%`,
-                    top: `${(ov.y / 1080) * 100}%`,
-                  }}
-                >
-                  {ov.main}
-                </div>
-              );
-            }
-
-            if (ov.type === 'sfx_burst') {
-              const burstColor =
-                ov.color === 'red'
-                  ? 'bg-red-600 text-amber-200 border-amber-300'
-                  : 'bg-amber-400 text-slate-950 border-slate-950';
-              return (
-                <div
-                  key={idx}
-                  className={`absolute z-20 -translate-x-1/2 -translate-y-1/2 -rotate-6 px-2.5 py-1 rounded border-2 font-display text-xs font-extrabold tracking-tight shadow-lg whitespace-nowrap ${burstColor}`}
-                  style={{
-                    left: `${(ov.x / 1920) * 100}%`,
-                    top: `${(ov.y / 1080) * 100}%`,
-                  }}
-                >
-                  {ov.text}
-                </div>
-              );
-            }
+            const isOverlaySelected = selectedOverlayIndex === idx;
 
             if (ov.type === 'corkboard_pin') {
               const note = project.storyboard.corkboard_notes[ov.note];
@@ -361,7 +703,13 @@ export function LiveChibiPreview({
               return (
                 <div
                   key={idx}
-                  className="absolute top-3 right-3 z-20 px-3 py-2 rounded bg-amber-100 text-slate-900 border border-amber-700/40 shadow-md max-w-[160px]"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSelectOverlayIndex?.(idx);
+                  }}
+                  className={`absolute top-3 right-3 z-20 px-3 py-2 rounded bg-amber-100 text-slate-900 border border-amber-700/40 shadow-md max-w-[160px] cursor-pointer ${
+                    isOverlaySelected ? 'ring-2 ring-amber-400' : ''
+                  }`}
                   style={{ transform: `rotate(${note.tilt_deg || -2}deg)` }}
                 >
                   <div className="w-2.5 h-2.5 rounded-full bg-red-600 mx-auto -mt-3 mb-1 border border-white" />
@@ -374,6 +722,286 @@ export function LiveChibiPreview({
                 </div>
               );
             }
+
+            const startOverlayDrag = (e: React.PointerEvent) => {
+              e.stopPropagation();
+              onSelectShotIndex(activeShotIndex);
+              onSelectOverlayIndex?.(idx);
+              if (!onUpdateOverlay) return;
+              dragRef.current = {
+                type: 'move-overlay',
+                shotIndex: activeShotIndex,
+                overlayIndex: idx,
+                startClientX: e.clientX,
+                startClientY: e.clientY,
+                origX: ov.x,
+                origY: ov.y,
+              };
+            };
+
+            if (ov.type === 'callout') {
+              const colorClass =
+                ov.color === 'red'
+                  ? 'bg-red-600/95 text-white border-red-300'
+                  : ov.color === 'cyan'
+                    ? 'bg-cyan-500/95 text-slate-950 border-white'
+                    : ov.color === 'emerald'
+                      ? 'bg-emerald-600/95 text-white border-emerald-200'
+                      : 'bg-amber-400/95 text-slate-950 border-white';
+              return (
+                <div
+                  key={idx}
+                  onPointerDown={startOverlayDrag}
+                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 px-3 py-1 rounded-md border-2 font-display text-[11px] sm:text-xs font-extrabold tracking-wide shadow-md whitespace-nowrap ${
+                    onUpdateOverlay ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${colorClass} ${isOverlaySelected ? 'ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-950' : ''}`}
+                  style={{
+                    left: `${(ov.x / 1920) * 100}%`,
+                    top: `${(ov.y / 1080) * 100}%`,
+                  }}
+                >
+                  {ov.main}
+                  {editorMode && isOverlaySelected && onRemoveOverlay && (
+                    <button
+                      type="button"
+                      aria-label="Remove overlay"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveOverlay(activeShotIndex, idx);
+                      }}
+                      className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            }
+
+            if (ov.type === 'sfx_burst') {
+              const burstColor =
+                ov.color === 'red'
+                  ? 'bg-red-600 text-amber-200 border-amber-300'
+                  : ov.color === 'cyan'
+                    ? 'bg-cyan-500 text-slate-950 border-white'
+                    : ov.color === 'emerald'
+                      ? 'bg-emerald-600 text-white border-emerald-200'
+                      : 'bg-amber-400 text-slate-950 border-slate-950';
+              return (
+                <div
+                  key={idx}
+                  onPointerDown={startOverlayDrag}
+                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 -rotate-6 px-2.5 py-1 rounded border-2 font-display text-xs font-extrabold tracking-tight shadow-lg whitespace-nowrap ${
+                    onUpdateOverlay ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${burstColor} ${isOverlaySelected ? 'ring-2 ring-amber-300' : ''}`}
+                  style={{
+                    left: `${(ov.x / 1920) * 100}%`,
+                    top: `${(ov.y / 1080) * 100}%`,
+                  }}
+                >
+                  {ov.text}
+                  {editorMode && isOverlaySelected && onRemoveOverlay && (
+                    <button
+                      type="button"
+                      aria-label="Remove burst"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveOverlay(activeShotIndex, idx);
+                      }}
+                      className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            }
+
+            if (ov.type === 'graphic_asset') {
+              const animTransform = getAnimTransform(ov.animation);
+              const widthPct = (ov.size / 1920) * 100;
+              return (
+                <div
+                  key={idx}
+                  onPointerDown={startOverlayDrag}
+                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 ${
+                    onUpdateOverlay ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${isOverlaySelected ? 'ring-2 ring-amber-400 rounded-lg bg-slate-950/20' : ''}`}
+                  style={{
+                    left: `${(ov.x / 1920) * 100}%`,
+                    top: `${(ov.y / 1080) * 100}%`,
+                    width: `${widthPct}%`,
+                  }}
+                >
+                  <img
+                    src={ov.src}
+                    alt={ov.label}
+                    draggable={false}
+                    className="w-full h-auto object-contain pointer-events-none drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
+                    style={{
+                      transform: `${animTransform} rotate(${ov.rotation ?? 0}deg) ${
+                        ov.flip_x ? 'scaleX(-1)' : ''
+                      }`,
+                    }}
+                  />
+                  {editorMode && isOverlaySelected && onRemoveOverlay && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${ov.label}`}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveOverlay(activeShotIndex, idx);
+                      }}
+                      className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            }
+
+            if (ov.type === 'speech_bubble') {
+              const bubbleColors: Record<SpeechBubbleOverlay['color'], string> = {
+                white: 'bg-white text-slate-950 border-slate-900',
+                gold: 'bg-amber-300 text-slate-950 border-slate-900',
+                dark: 'bg-slate-900/95 text-white border-amber-400/90',
+                crimson: 'bg-rose-600 text-white border-white',
+              };
+              const tailBg: Record<SpeechBubbleOverlay['color'], string> = {
+                white: 'bg-white border-slate-900',
+                gold: 'bg-amber-300 border-slate-900',
+                dark: 'bg-slate-900 border-amber-400/90',
+                crimson: 'bg-rose-600 border-white',
+              };
+              const styleShape =
+                ov.style === 'thought'
+                  ? 'rounded-full border-2 border-dashed italic px-4 py-2'
+                  : ov.style === 'shout'
+                    ? 'rounded-md border-[3px] font-extrabold uppercase tracking-wide shadow-[3px_3px_0_#0f172a] px-3.5 py-2'
+                    : ov.style === 'whisper'
+                      ? 'rounded-xl border border-dashed opacity-90 text-[11px] px-3 py-1.5'
+                      : ov.style === 'scroll'
+                        ? 'rounded-sm border-2 border-amber-800 bg-amber-100 text-amber-950 font-serif font-bold shadow-[0_4px_0_#78350f] px-4 py-2'
+                        : ov.style === 'narration'
+                          ? 'rounded border-2 border-amber-400 bg-slate-950/95 text-amber-100 font-display font-bold tracking-wide px-3.5 py-2'
+                          : 'rounded-2xl border-2 font-semibold px-3 py-1.5';
+
+              const useCustomColors = ov.style !== 'scroll' && ov.style !== 'narration';
+
+              return (
+                <div
+                  key={idx}
+                  onPointerDown={startOverlayDrag}
+                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 max-w-[44%] text-xs leading-snug shadow-lg text-center ${
+                    onUpdateOverlay ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${useCustomColors ? bubbleColors[ov.color] : ''} ${styleShape} ${
+                    isOverlaySelected ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-slate-950' : ''
+                  }`}
+                  style={{
+                    left: `${(ov.x / 1920) * 100}%`,
+                    top: `${(ov.y / 1080) * 100}%`,
+                    transform: `translate(-50%, -50%) scale(${ov.scale ?? 1})`,
+                  }}
+                >
+                  <span className="break-words">{ov.text}</span>
+                  {ov.tail !== 'none' &&
+                    ov.style !== 'thought' &&
+                    ov.style !== 'scroll' &&
+                    ov.style !== 'narration' && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute w-2.5 h-2.5 rotate-45 border-r-2 border-b-2 ${tailBg[ov.color]} ${
+                          ov.tail === 'bottom-left'
+                            ? '-bottom-1.5 left-4'
+                            : ov.tail === 'bottom-right'
+                              ? '-bottom-1.5 right-4'
+                              : ov.tail === 'left'
+                                ? 'top-1/2 -translate-y-1/2 -left-1.5 rotate-[135deg]'
+                                : 'top-1/2 -translate-y-1/2 -right-1.5 -rotate-45'
+                        }`}
+                      />
+                    )}
+                  {ov.tail !== 'none' && ov.style === 'thought' && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -bottom-2.5 ${
+                        ov.tail === 'bottom-right' || ov.tail === 'right' ? 'right-5' : 'left-5'
+                      } flex gap-0.5`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-white border border-slate-900" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-white border border-slate-900 translate-y-1" />
+                    </span>
+                  )}
+                  {editorMode && isOverlaySelected && onRemoveOverlay && (
+                    <button
+                      type="button"
+                      aria-label="Remove speech bubble"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveOverlay(activeShotIndex, idx);
+                      }}
+                      className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            }
+
+            if (ov.type === 'prop_sticker') {
+              const stickerAnim = getAnimTransform(ov.animation);
+              return (
+                <div
+                  key={idx}
+                  onPointerDown={startOverlayDrag}
+                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center ${
+                    onUpdateOverlay ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${isOverlaySelected ? 'ring-2 ring-amber-400 rounded-lg p-0.5 bg-slate-950/30' : ''}`}
+                  style={{
+                    left: `${(ov.x / 1920) * 100}%`,
+                    top: `${(ov.y / 1080) * 100}%`,
+                  }}
+                >
+                  <span
+                    className="leading-none drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)]"
+                    style={{
+                      fontSize: `${((ov.size / 1920) * 100).toFixed(2)}cqw`,
+                      transform: `${stickerAnim} rotate(${ov.rotation ?? 0}deg) ${
+                        ov.flip_x ? 'scaleX(-1)' : ''
+                      }`,
+                    }}
+                  >
+                    {ov.icon}
+                  </span>
+                  {ov.label && (
+                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-white/15 text-[9px] font-bold text-white whitespace-nowrap">
+                      {ov.label}
+                    </span>
+                  )}
+                  {editorMode && isOverlaySelected && onRemoveOverlay && (
+                    <button
+                      type="button"
+                      aria-label="Remove sticker"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveOverlay(activeShotIndex, idx);
+                      }}
+                      className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            }
+
             return null;
           })}
 
@@ -395,8 +1023,9 @@ export function LiveChibiPreview({
                   e.stopPropagation();
                   onSelectShotIndex(activeShotIndex);
                   onSelectActorIndex(actorIdx);
+                  onSelectOverlayIndex?.(null);
                   dragRef.current = {
-                    type: 'move',
+                    type: 'move-actor',
                     shotIndex: activeShotIndex,
                     actorIndex: actorIdx,
                     startClientX: e.clientX,
@@ -407,7 +1036,7 @@ export function LiveChibiPreview({
                   };
                 }}
                 className={`absolute z-20 -translate-x-1/2 -translate-y-full cursor-grab active:cursor-grabbing group rounded-md ${
-                  isSelected && showStageGuides
+                  isSelected && (showStageGuides || editorMode)
                     ? 'ring-2 ring-amber-400/90'
                     : 'hover:ring-2 hover:ring-amber-400/70'
                 }`}
@@ -416,16 +1045,20 @@ export function LiveChibiPreview({
                   top: `${topPct}%`,
                   height: `${heightPct}%`,
                   aspectRatio: '1 / 1',
+                  opacity: actor.opacity ?? 1,
                 }}
               >
                 <div
                   className="w-full h-full relative flex items-end justify-center"
                   style={{
-                    transform: `${getMotionOffset(actor.motion)} ${actor.flip_x ? 'scaleX(-1)' : ''}`,
-                    filter:
+                    transform: `${getMotionOffset(actor)} rotate(${actor.rotation ?? 0}deg) ${
+                      actor.flip_x ? 'scaleX(-1)' : ''
+                    }`,
+                    filter: `${actor.silhouette ? 'brightness(0) contrast(1.25) ' : ''}${
                       actor.glow && actor.glow > 0
                         ? `drop-shadow(0 0 ${Math.round(actor.glow * 14)}px rgba(251, 191, 36, ${actor.glow}))`
-                        : 'drop-shadow(0 6px 10px rgba(0,0,0,0.45))',
+                        : 'drop-shadow(0 6px 10px rgba(0,0,0,0.45))'
+                    }`,
                   }}
                 >
                   {imgUrl ? (
@@ -453,16 +1086,65 @@ export function LiveChibiPreview({
                   </span>
                 )}
 
+                {/* Floating Quick-Action Toolbar on Selected Actor */}
+                {isSelected && (editorMode || showStageGuides) && (
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="absolute -top-8 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-950/90 border border-amber-400/60 shadow-lg whitespace-nowrap"
+                  >
+                    <button
+                      type="button"
+                      title="Flip left / right"
+                      aria-label={`Flip ${actor.id} horizontally`}
+                      onClick={() => {
+                        playUiClick('soft');
+                        onUpdateActor(activeShotIndex, actorIdx, { flip_x: !actor.flip_x });
+                      }}
+                      className="p-1 rounded-full text-slate-200 hover:bg-amber-500 hover:text-slate-950 transition-colors cursor-pointer"
+                    >
+                      <FlipHorizontal className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                    {onQuickAddBubbleForActor && (
+                      <button
+                        type="button"
+                        title="Add speech bubble"
+                        aria-label={`Add speech bubble for ${actor.id}`}
+                        onClick={() => {
+                          playUiClick('confirm');
+                          onQuickAddBubbleForActor(activeShotIndex, actor);
+                        }}
+                        className="p-1 rounded-full text-slate-200 hover:bg-amber-500 hover:text-slate-950 transition-colors cursor-pointer"
+                      >
+                        <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {onRemoveActor && (activeShot?.actors.length ?? 0) > 1 && (
+                      <button
+                        type="button"
+                        title="Remove actor from shot"
+                        aria-label={`Remove ${actor.id}`}
+                        onClick={() => {
+                          playUiClick('soft');
+                          onRemoveActor(activeShotIndex, actorIdx);
+                        }}
+                        className="p-1 rounded-full text-rose-300 hover:bg-rose-600 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Corner Resize Handle */}
                 {isSelected && (
                   <button
                     type="button"
                     aria-label={`Resize ${actor.id}`}
-                    title="Drag vertically to resize actor height (450–700 px)"
+                    title="Drag vertically to resize actor height (250–800 px)"
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       dragRef.current = {
-                        type: 'resize',
+                        type: 'resize-actor',
                         shotIndex: activeShotIndex,
                         actorIndex: actorIdx,
                         startClientX: e.clientX,
@@ -473,7 +1155,7 @@ export function LiveChibiPreview({
                       };
                     }}
                     className={`absolute -top-2 -left-2 w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow cursor-ns-resize transition-opacity ${
-                      showStageGuides ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      showStageGuides || editorMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                     }`}
                   >
                     <Maximize2 className="w-2.5 h-2.5" aria-hidden="true" />
@@ -499,7 +1181,7 @@ export function LiveChibiPreview({
           {project.storyboard.meta.captions_mode !== 'off' && activeCaption && (
             <div className="absolute inset-x-3 bottom-3 z-30 flex justify-center pointer-events-none">
               <div className="px-3 py-1.5 rounded-md bg-slate-950/85 border border-white/15 text-center shadow-lg max-w-[94%]">
-                <p className="font-display text-xs sm:text-sm font-bold leading-snug tracking-tight">
+                <p className="font-display text-xs sm:text-sm font-bold leading-snug tracking-tight flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
                   {activeCaption.words.map((word, wi) => {
                     const isSpoken =
                       project.storyboard.meta.captions_mode === 'karaoke' &&
@@ -508,10 +1190,8 @@ export function LiveChibiPreview({
                     return (
                       <span
                         key={`${word.w}-${wi}`}
-                        className={`inline-block mx-0.5 transition-transform duration-75 ${
-                          isSpoken
-                            ? 'text-amber-300 scale-110'
-                            : 'text-white'
+                        className={`inline-block transition-transform duration-75 ${
+                          isSpoken ? 'text-amber-300 scale-110' : 'text-white'
                         }`}
                       >
                         {word.w}
@@ -539,10 +1219,7 @@ export function LiveChibiPreview({
 
           <button
             type="button"
-            onClick={() => {
-              playUiClick('soft');
-              setIsPlaying((p) => !p);
-            }}
+            onClick={togglePlay}
             aria-label={isPlaying ? 'Pause stage preview' : 'Play stage preview'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -591,14 +1268,65 @@ export function LiveChibiPreview({
             />
           </div>
 
+          <button
+            type="button"
+            onClick={() => setLiveSfxEnabled((v) => !v)}
+            title={liveSfxEnabled ? 'Live Timeline SFX On' : 'Live Timeline SFX Muted'}
+            className={`px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
+              liveSfxEnabled
+                ? 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-300 dark:border-slate-700 text-slate-400'
+            }`}
+          >
+            SFX
+          </button>
+
           <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
             {currentTime.toFixed(2)}s / {duration.toFixed(1)}s
           </span>
         </div>
 
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Drag any chibi actor directly on the stage to reposition X/Y, or drag its top-left handle to resize height (450–700 px).
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {editorMode
+              ? 'Drag actors, callouts, or bubbles directly on stage; drag top-left handle to resize (250–800 px).'
+              : 'Drag any chibi actor to reposition, or drag top-left handle to resize (250–800 px).'}
+          </p>
+
+          {!editorMode && (selectedActor || onOpenStageEditor) && (
+            <div className="flex items-center gap-2 ml-auto">
+              {selectedActor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    onUpdateActor(activeShotIndex, resolvedActorIdx, {
+                      flip_x: !selectedActor.flip_x,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                >
+                  <FlipHorizontal className="w-3 h-3" aria-hidden="true" />
+                  Flip Actor
+                </button>
+              )}
+              {onOpenStageEditor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('step');
+                    onOpenStageEditor();
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 hover:opacity-90 cursor-pointer"
+                >
+                  <Sliders className="w-3 h-3" aria-hidden="true" />
+                  Full Stage Editor
+                  <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </aside>
   );

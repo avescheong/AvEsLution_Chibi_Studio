@@ -90,7 +90,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       detail: vaultAudit.sealed
         ? '0 raw engine scripts · 0 skill files exported · Episode payload only'
         : `Blocked leaks: ${[...vaultAudit.leakedFiles, ...vaultAudit.leakedPatterns].join(', ')}`,
-      fixStep: 5,
+      fixStep: 7,
     },
     {
       id: 'alpha',
@@ -99,14 +99,14 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       detail: `${Object.values(project.sprites).filter((s) => s.audit.passed).length}/${
         Object.values(project.sprites).length
       } sprites PASS`,
-      fixStep: 3,
+      fixStep: 4,
     },
     {
       id: 'captions',
       label: '0-Missing-Words Verbatim Caption Gate',
       passed: captionAudit.passed,
       detail: `${captionAudit.missingWords.length} missing · ${captionAudit.overlaps} overlaps`,
-      fixStep: 4,
+      fixStep: 5,
     },
     {
       id: 'ip',
@@ -116,14 +116,14 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
         ipIssues.length === 0
           ? 'All cast visual DNA neutral & public-domain'
           : `${ipIssues.length} studio-trademarked phrase(s) flagged`,
-      fixStep: 1,
+      fixStep: 2,
     },
     {
       id: 'assets',
       label: 'All Shot Sprites & 16:9 Sets Resolved',
       passed: assetsResolved,
       detail: `${project.storyboard.shots.length} shots verified`,
-      fixStep: 4,
+      fixStep: 6,
     },
   ];
 
@@ -257,7 +257,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
           id="step6-heading"
           className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
         >
-          5. Pre-Flight QA & Export
+          7. Pre-Flight QA & Export
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
           Verify every quality gate, then export your sealed episode `.zip` or render locally.
