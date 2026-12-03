@@ -41,6 +41,7 @@ interface LiveChibiPreviewProps {
   onUpdateActor: (shotIndex: number, actorIndex: number, patch: Partial<StageActor>) => void;
   showStageGuides?: boolean;
   editorMode?: boolean;
+  readOnly?: boolean;
   showSafeGuide?: boolean;
   selectedOverlayIndex?: number | null;
   onSelectOverlayIndex?: (idx: number | null) => void;
@@ -79,6 +80,7 @@ export function LiveChibiPreview({
   onUpdateActor,
   showStageGuides = true,
   editorMode = false,
+  readOnly = false,
   showSafeGuide = false,
   selectedOverlayIndex = null,
   onSelectOverlayIndex,
@@ -509,7 +511,11 @@ export function LiveChibiPreview({
               }`}
             />
             <h2 className="font-display text-sm font-bold tracking-[-0.01em] text-slate-950 dark:text-slate-50 truncate">
-              {editorMode ? 'Live Stage Canvas' : 'Live Stage Monitor'}
+              {editorMode
+                ? 'Live Stage Canvas'
+                : readOnly
+                  ? 'Final Video Monitor'
+                  : 'Live Stage Monitor'}
             </h2>
           </div>
           <p className="text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5 pl-4">
@@ -759,6 +765,7 @@ export function LiveChibiPreview({
             }
 
             const startOverlayDrag = (e: React.PointerEvent) => {
+              if (readOnly) return;
               e.stopPropagation();
               onSelectShotIndex(activeShotIndex);
               onSelectOverlayIndex?.(idx);
@@ -1061,6 +1068,7 @@ export function LiveChibiPreview({
                 key={`${actor.id}-${actorIdx}`}
                 data-testid={`stage-actor-${actor.id}`}
                 onPointerDown={(e) => {
+                  if (readOnly) return;
                   e.stopPropagation();
                   onSelectShotIndex(activeShotIndex);
                   onSelectActorIndex(actorIdx);
@@ -1076,10 +1084,12 @@ export function LiveChibiPreview({
                     origHeight: actor.height,
                   };
                 }}
-                className={`absolute z-20 -translate-x-1/2 -translate-y-full cursor-grab active:cursor-grabbing group rounded-md ${
-                  isSelected && (showStageGuides || editorMode)
-                    ? 'ring-2 ring-amber-400/90'
-                    : 'hover:ring-2 hover:ring-amber-400/70'
+                className={`absolute z-20 -translate-x-1/2 -translate-y-full group rounded-md ${
+                  readOnly
+                    ? 'pointer-events-none'
+                    : isSelected && (showStageGuides || editorMode)
+                      ? 'cursor-grab active:cursor-grabbing ring-2 ring-amber-400/90'
+                      : 'cursor-grab active:cursor-grabbing hover:ring-2 hover:ring-amber-400/70'
                 }`}
                 style={{
                   left: `${leftPct}%`,
@@ -1335,14 +1345,16 @@ export function LiveChibiPreview({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {editorMode
-              ? 'Drag actors, callouts, or bubbles directly on stage · top-left handle resizes.'
-              : 'Drag any chibi actor to reposition · top-left handle resizes.'}
+            {readOnly
+              ? 'Preview your final timing, audio & captions before exporting.'
+              : editorMode
+                ? 'Drag actors, callouts, or bubbles directly on stage · top-left handle resizes.'
+                : 'Drag any chibi actor to reposition · top-left handle resizes.'}
           </p>
 
-          {!editorMode && (selectedActor || onOpenStageEditor) && (
+          {!editorMode && ((selectedActor && !readOnly) || onOpenStageEditor) && (
             <div className="flex items-center gap-2 ml-auto">
-              {selectedActor && (
+              {selectedActor && !readOnly && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1367,7 +1379,7 @@ export function LiveChibiPreview({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors cursor-pointer"
                 >
                   <Sliders className="w-3 h-3" aria-hidden="true" />
-                  Full Stage Editor
+                  {readOnly ? 'Back to Stage Editor' : 'Full Stage Editor'}
                   <ArrowRight className="w-3 h-3" aria-hidden="true" />
                 </button>
               )}

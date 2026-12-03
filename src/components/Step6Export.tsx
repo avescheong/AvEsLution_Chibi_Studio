@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   FileJson,
+  FileText,
+  Film,
+  Monitor,
   PlayCircle,
-  Server,
+  Smartphone,
+  Square,
+  Terminal,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -17,9 +24,17 @@ import type {
   ServerHealthStatus,
 } from '../types/studio';
 import { auditVerbatimCaptions } from '../utils/captionAligner';
-import { auditIpSafeCharacters, serializeStoryBibleForEngine } from '../utils/chromaGuard';
-import { auditBridgeExportSafety, buildProtectedBridgeDirective } from '../utils/geminiBridge';
-import { buildGeminiWebchatPrompt, buildProjectZipBundle } from '../utils/zip';
+import { serializeStoryBibleForEngine } from '../utils/chromaGuard';
+import {
+  buildCaptionsSrt,
+  buildGeminiWebchatPrompt,
+  buildProjectZipBundle,
+} from '../utils/zip';
+import {
+  renderEpisodeInBrowser,
+  type BrowserRenderProgress,
+  type BrowserRenderResult,
+} from '../utils/browserVideoExporter';
 import { playUiClick } from '../utils/sfx';
 
 interface Step6ExportProps {
@@ -27,14 +42,25 @@ interface Step6ExportProps {
   onJumpToStep: (step: number) => void;
 }
 
+const LOCAL_SETUP_CMD = 'pip install pycairo opencv-python numpy scipy pyphen';
+
 export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
   const [health, setHealth] = useState<ServerHealthStatus | null>(null);
-  const [zipSummary, setZipSummary] = useState<{ fileCount: number; kb: number } | null>(
-    null,
-  );
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [zipSummary, setZipSummary] = useState<{ fileCount: number; kb: number } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Instant Browser Video Render State (Free & Open — works anywhere!)
+  const [exportAspect, setExportAspect] = useState<'16:9' | '9:16'>('16:9');
+  const [renderClipMode, setRenderClipMode] = useState<'full' | 'test15'>('full');
+  const [browserProgress, setBrowserProgress] = useState<BrowserRenderProgress | null>(null);
+  const [browserResult, setBrowserResult] = useState<BrowserRenderResult | null>(null);
+  const [browserError, setBrowserError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Local 1080p MP4 Render State (Open Local Engine)
   const [renderJob, setRenderJob] = useState<RenderJobProgress | null>(null);
   const [isStartingRender, setIsStartingRender] = useState(false);
+  const [showLocalGuide, setShowLocalGuide] = useState(false);
 
   useEffect(() => {
     fetch('/api/health')
@@ -43,20 +69,25 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       .catch(() => setHealth(null));
   }, []);
 
-  // Pre-flight Readiness Gates
-  const alphaPassedAll = useMemo(() => {
-    const vals = Object.values(project.sprites);
-    return vals.length > 0 && vals.every((s) => s.audit.passed);
-  }, [project.sprites]);
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      if (browserResult?.url) URL.revokeObjectURL(browserResult.url);
+    };
+  }, [browserResult?.url]);
+
+  // Plain-English Pre-Flight Checks
+  const spriteList = Object.values(project.sprites);
+  const spritesReadyCount = spriteList.filter((s) => s.audit.passed).length;
+  const alphaPassedAll = spriteList.length > 0 && spritesReadyCount === spriteList.length;
 
   const captionAudit = useMemo(
     () => auditVerbatimCaptions(project.vo.segments, project.storyboard.captions),
     [project.vo.segments, project.storyboard.captions],
   );
 
-  const ipIssues = useMemo(
-    () => auditIpSafeCharacters(project.storyBible.characters),
-    [project.storyBible.characters],
+  const hasVoiceoverAudio = Boolean(
+    project.vo.masterAudioDataUrl || project.vo.segments.some((s) => Boolean(s.audioDataUrl)),
   );
 
   const assetsResolved = useMemo(() => {
@@ -69,63 +100,52 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
     return project.storyboard.shots.length > 0;
   }, [project.storyboard.shots, project.sets, project.sprites]);
 
-  const vaultAudit = useMemo(() => {
-    const directive = buildProtectedBridgeDirective(project);
-    const exportFiles = [
-      'story_bible.json',
-      'vo_manifest.json',
-      'storyboard.json',
-      'bridge_handoff.txt',
-      ...Object.keys(project.sprites).map((id) => `sprites/${id}.png`),
-      ...Object.keys(project.sets).map((id) => `sets/${id}.png`),
-    ];
-    return auditBridgeExportSafety(exportFiles, directive);
-  }, [project]);
-
   const gates = [
     {
-      id: 'vault',
-      label: 'Sealed Skill Pack Vault (Zero Proprietary Exposure)',
-      passed: vaultAudit.sealed,
-      detail: vaultAudit.sealed
-        ? '0 raw engine scripts · 0 skill files exported · Episode payload only'
-        : `Blocked leaks: ${[...vaultAudit.leakedFiles, ...vaultAudit.leakedPatterns].join(', ')}`,
-      fixStep: 9,
-    },
-    {
-      id: 'alpha',
-      label: '100% Cast Rim-Calibrated Alpha QA',
-      passed: alphaPassedAll,
-      detail: `${Object.values(project.sprites).filter((s) => s.audit.passed).length}/${
-        Object.values(project.sprites).length
-      } sprites PASS`,
-      fixStep: 6,
-    },
-    {
-      id: 'captions',
-      label: '0-Missing-Words Verbatim Caption Gate',
-      passed: captionAudit.passed,
-      detail: `${captionAudit.missingWords.length} missing · ${captionAudit.overlaps} overlaps`,
+      id: 'vo',
+      label: 'Voiceover Audio',
+      passed: hasVoiceoverAudio,
+      detail: hasVoiceoverAudio
+        ? `${project.vo.masterAudioFileName || 'Master VO'} · ${(project.vo.masterDurationSec || project.storyboard.meta.duration).toFixed(1)}s`
+        : 'Optional — upload narration in Step 3 for audio',
       fixStep: 3,
     },
     {
-      id: 'ip',
-      label: 'IP-Safe Mythological Prompt Guard',
-      passed: ipIssues.length === 0,
-      detail:
-        ipIssues.length === 0
-          ? 'All cast visual DNA neutral & public-domain'
-          : `${ipIssues.length} studio-trademarked phrase(s) flagged`,
-      fixStep: 2,
+      id: 'captions',
+      label: 'Synced Captions',
+      passed: captionAudit.passed,
+      detail: `${project.storyboard.captions.length} chunks · ${captionAudit.missingWords.length} missing · ${captionAudit.overlaps} overlaps`,
+      fixStep: 3,
     },
     {
       id: 'assets',
-      label: 'All Shot Sprites & 16:9 Sets Resolved',
+      label: 'Shots & Background Scenes',
       passed: assetsResolved,
-      detail: `${project.storyboard.shots.length} shots verified`,
+      detail: `${project.storyboard.shots.length} shots · ${Object.keys(project.sets).length} scenes verified`,
       fixStep: 8,
     },
+    {
+      id: 'alpha',
+      label: 'Transparent Cast Sprites',
+      passed: alphaPassedAll,
+      detail: `${spritesReadyCount}/${spriteList.length} clean PNG sprites ready`,
+      fixStep: 6,
+    },
   ];
+
+  const passingCount = gates.filter((g) => g.passed).length;
+  const durationSec = project.vo.masterDurationSec || project.storyboard.meta.duration || 0;
+  const isBrowserRendering =
+    browserProgress?.stage === 'preparing' ||
+    browserProgress?.stage === 'rendering' ||
+    browserProgress?.stage === 'encoding';
+
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    playUiClick('confirm');
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1800);
+  };
 
   const handleDownloadZipBundle = () => {
     playUiClick('confirm');
@@ -136,7 +156,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${project.storyboard.meta.slug}_bundle.zip`;
+    a.download = `${project.storyboard.meta.slug}_episode_package.zip`;
     a.click();
     URL.revokeObjectURL(url);
     setZipSummary({
@@ -145,29 +165,60 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
     });
   };
 
-  const handleDownloadSingleJson = (kind: 'story_bible' | 'storyboard') => {
+  const handleDownloadSingleFile = (kind: 'srt' | 'story_bible' | 'storyboard') => {
     playUiClick('soft');
-    const data =
-      kind === 'story_bible'
-        ? serializeStoryBibleForEngine(project.storyBible)
-        : project.storyboard;
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: 'application/json',
-    });
+    let content = '';
+    let mime = 'application/json';
+    let filename = `${kind}.json`;
+    if (kind === 'srt') {
+      content = buildCaptionsSrt(project.storyboard.captions || []);
+      mime = 'text/plain;charset=utf-8';
+      filename = `${project.storyboard.meta.slug}_captions.srt`;
+    } else if (kind === 'story_bible') {
+      content = JSON.stringify(serializeStoryBibleForEngine(project.storyBible), null, 2);
+    } else {
+      content = JSON.stringify(project.storyboard, null, 2);
+    }
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${kind}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const handleCopyWebchatPrompt = () => {
-    const prompt = buildGeminiWebchatPrompt(project);
-    navigator.clipboard?.writeText(prompt).catch(() => {});
+  const handleStartBrowserRender = async () => {
+    if (isBrowserRendering) return;
     playUiClick('confirm');
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 1800);
+    setBrowserError(null);
+    if (browserResult?.url) URL.revokeObjectURL(browserResult.url);
+    setBrowserResult(null);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const result = await renderEpisodeInBrowser(project, {
+        aspect: exportAspect,
+        maxDurationSec: renderClipMode === 'test15' ? 15 : undefined,
+        signal: controller.signal,
+        onProgress: (p) => setBrowserProgress(p),
+      });
+      setBrowserResult(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Browser video export failed.';
+      if (msg !== 'Render cancelled.') {
+        setBrowserError(msg);
+      }
+    } finally {
+      abortRef.current = null;
+    }
+  };
+
+  const handleCancelBrowserRender = () => {
+    playUiClick('soft');
+    abortRef.current?.abort();
   };
 
   const handleStartLocalRender = async () => {
@@ -197,6 +248,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
           shortCrf: project.format.shortCrf,
           sprites: spriteMap,
           sets: setMap,
+          masterAudioDataUrl: project.vo.masterAudioDataUrl,
           voSegments: project.vo.segments.map((s) => ({
             id: s.id,
             audioDataUrl: s.audioDataUrl,
@@ -207,14 +259,15 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       });
       const data = await res.json();
       if (!res.ok || !data.jobId) {
+        setShowLocalGuide(true);
         setRenderJob({
           jobId: 'error',
           stage: 'error',
-          message: data.error || 'Could not start local render job.',
+          message:
+            'Local Python MP4 renderer needs one-time setup below — or click "Render Video Now" above to render free in your browser right away.',
           frame: 0,
           totalFrames: 1,
           percent: 0,
-          error: data.error,
           logs: [],
         });
         return;
@@ -239,7 +292,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       setRenderJob({
         jobId: 'error',
         stage: 'error',
-        message: err instanceof Error ? err.message : 'Render request failed.',
+        message: err instanceof Error ? err.message : 'Local render request failed.',
         frame: 0,
         totalFrames: 1,
         percent: 0,
@@ -250,41 +303,46 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
     }
   };
 
+  const localMp4Ready = Boolean(
+    health?.pythonReady && health?.ffmpegReady && health?.pythonDepsReady && health?.engineScriptsReady,
+  );
+
   return (
     <section aria-labelledby="step6-heading" className="space-y-6">
+      {/* Header */}
       <div className="space-y-1.5">
         <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-400">
-          Step 9 of 9 · Quality Gates &amp; Delivery
+          Step 9 of 9 · Final Delivery
         </div>
         <h1
           id="step6-heading"
           className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.025em] leading-tight text-slate-950 dark:text-slate-50"
         >
-          Pre-Flight QA &amp; Export
+          Export &amp; Render Video
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-          Verify every quality gate, then export your sealed episode bundle or render locally.
+          Preview your finished episode on the right, then render a playable video right away or download the complete asset package for CapCut, Premiere, or DaVinci.
         </p>
       </div>
 
-      {/* Pre-flight Readiness Checklist */}
+      {/* Compact Pre-Flight Readiness Summary */}
       <div className="studio-card rounded-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex items-center justify-between">
+        <div className="px-5 py-3 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex items-center justify-between gap-2">
           <h2 className="font-display text-sm font-bold text-slate-950 dark:text-slate-50">
-            Pre-Flight Readiness Gates
+            Episode Readiness
           </h2>
-          <span className="font-mono text-xs tabular-nums font-semibold text-slate-500 dark:text-slate-400">
-            {gates.filter((g) => g.passed).length}/{gates.length} Passing
+          <span className="font-mono text-xs tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+            {passingCount}/{gates.length} Ready · {durationSec.toFixed(1)}s
           </span>
         </div>
 
-        <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-slate-200/75 dark:bg-slate-800/75">
           {gates.map((gate) => (
             <div
               key={gate.id}
-              className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+              className="px-4 py-3 bg-white dark:bg-[#0F172A] flex items-center justify-between gap-3"
             >
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
                 {gate.passed ? (
                   <CheckCircle2
                     className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0"
@@ -296,11 +354,11 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
                     aria-hidden="true"
                   />
                 )}
-                <div>
+                <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {gate.label}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
                     {gate.detail}
                   </div>
                 </div>
@@ -310,9 +368,9 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
                 <button
                   type="button"
                   onClick={() => onJumpToStep(gate.fixStep)}
-                  className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Fix in Step {gate.fixStep}
+                  Fix
                 </button>
               )}
             </div>
@@ -320,204 +378,415 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
         </div>
       </div>
 
-      {/* Dual Export Modes */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        {/* Mode A: Protected Offline Bridge Episode Bundle */}
-        <div className="studio-card p-5 sm:p-6 rounded-2xl flex flex-col justify-between gap-4">
-          <div className="space-y-2">
+      {/* Primary Option 1: Open & Free Video Render */}
+      <div className="studio-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
             <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
-              <Archive className="w-4 h-4" aria-hidden="true" />
-              <span className="text-xs font-semibold">Mode A · Protected Offline Bridge</span>
+              <Film className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-semibold">Option 1 · Free Direct Video Render</span>
             </div>
-            <h3 className="font-display text-[17px] font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
-              1-Click Episode Handoff ZIP (Skill Pack Sealed)
-            </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Packs ONLY episode data (<span className="font-mono">story_bible.json</span>,{' '}
-              <span className="font-mono">vo_manifest.json</span>,{' '}
-              <span className="font-mono">storyboard.json</span>, RGBA sprites, sets, WAVs, and sanitized{' '}
-              <span className="font-mono">bridge_handoff.txt</span>). Zero proprietary engine or skill files are ever exposed.
+            <h2 className="font-display text-lg font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
+              Render Playable Video (16:9 or 9:16)
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+              Render your scenes, animated chibi characters, callouts, karaoke captions, and synced voiceover straight into a downloadable video file — completely open and free to use.
             </p>
           </div>
 
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              onClick={handleDownloadZipBundle}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 shadow-sm shadow-amber-600/20 active:scale-[0.99] transition-all cursor-pointer"
+          {/* Aspect Ratio + Duration Controls */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Video render aspect ratio"
+              className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-0.5"
             >
-              <Download className="w-4 h-4" aria-hidden="true" />
-              Download Protected Episode (.zip)
-            </button>
-
-            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={handleCopyWebchatPrompt}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                onClick={() => {
+                  playUiClick('soft');
+                  setExportAspect('16:9');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
+                  exportAspect === '16:9'
+                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
               >
-                {copiedPrompt ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                {copiedPrompt ? 'Copied Handoff Brief' : 'Copy Bridge Handoff'}
+                <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+                16:9 YouTube
               </button>
               <button
                 type="button"
-                onClick={() => handleDownloadSingleJson('story_bible')}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                onClick={() => {
+                  playUiClick('soft');
+                  setExportAspect('9:16');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
+                  exportAspect === '9:16'
+                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
               >
-                <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
-                Bible
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDownloadSingleJson('storyboard')}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
-                Storyboard
+                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                9:16 Short
               </button>
             </div>
 
-            {zipSummary && (
-              <p
-                data-testid="zip-export-confirmation"
-                className="text-xs font-medium text-emerald-700 dark:text-emerald-400 font-mono tabular-nums"
+            {durationSec > 20 && (
+              <div
+                role="group"
+                aria-label="Render length"
+                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-0.5"
               >
-                Exported {zipSummary.fileCount} episode files ({zipSummary.kb} KB · 0 engine files) into{' '}
-                {project.storyboard.meta.slug}_bundle.zip
-              </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setRenderClipMode('full');
+                  }}
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
+                    renderClipMode === 'full'
+                      ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  Full ({Math.round(exportAspect === '9:16' ? Math.min(durationSec, project.format.maxShortDur || 59.5) : durationSec)}s)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setRenderClipMode('test15');
+                  }}
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
+                    renderClipMode === 'test15'
+                      ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  15s Test
+                </button>
+              </div>
             )}
           </div>
         </div>
 
-        {/* Mode B: Sealed Local Studio Engine Runner */}
-        <div className="studio-card p-5 sm:p-6 rounded-2xl flex flex-col justify-between gap-4">
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-              <Server className="w-4 h-4" aria-hidden="true" />
-              <span className="text-xs font-semibold">Mode B · Sealed Local Studio Engine</span>
-            </div>
-            <h3 className="font-display text-[17px] font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
-              1-Click Local 1080p MP4 + 9:16 Short Render
-            </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Executes your sealed AvEsLuTion v4.3 rendering pipeline strictly server-side with live SSE progress — end users operate the GUI without ever accessing raw engine or skill files.
-            </p>
-
-            {health && (
-              <div className="space-y-2 pt-1">
-                <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                  Python: {health.pythonReady ? 'Ready' : 'Missing'} · FFmpeg:{' '}
-                  {health.ffmpegReady ? 'Ready' : 'Missing'} · Sealed Vault:{' '}
-                  {health.engineScriptsReady
-                    ? `${health.engineScriptCount ?? 14}/14 modules locked`
-                    : `${health.engineScriptCount ?? 0}/14 modules`}
-                </div>
-                {health.engineScriptsReady && health.pythonDepsReady === false && (
-                  <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
-                    Local render libraries not installed on this host (
-                    {(health.missingPythonDeps || []).join(', ')}). Run{' '}
-                    <code className="font-mono font-semibold">
-                      pip install pycairo opencv-python numpy scipy pyphen
-                    </code>{' '}
-                    locally or use Mode A Protected ZIP export.
-                  </div>
-                )}
-              </div>
+        {/* Action Buttons Row */}
+        <div className="space-y-2">
+          <div className="flex flex-col sm:flex-row gap-3">
+            {!isBrowserRendering ? (
+              <button
+                type="button"
+                onClick={handleStartBrowserRender}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 shadow-sm shadow-amber-600/20 active:scale-[0.99] transition-all whitespace-nowrap cursor-pointer"
+              >
+                <PlayCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Render {exportAspect} {renderClipMode === 'test15' ? '15s Test Video' : 'Video Now'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleCancelBrowserRender}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-rose-600 text-white hover:bg-rose-700 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
+                <span>Cancel Video Render</span>
+              </button>
             )}
-          </div>
 
-          <div className="space-y-3">
             <button
               type="button"
               disabled={isStartingRender}
               onClick={handleStartLocalRender}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white disabled:opacity-50 active:scale-[0.99] transition-all cursor-pointer"
+              className="sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-slate-400 dark:hover:border-slate-500 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
             >
-              <PlayCircle className="w-4 h-4" aria-hidden="true" />
-              {isStartingRender ? 'Starting Local Pipeline...' : 'Run Local v4.3 Render'}
+              <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{isStartingRender ? 'Starting MP4 Render…' : 'Local 1080p MP4'}</span>
             </button>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Browser render creates a playable <span className="font-mono">.webm</span> video in real time with zero setup (try <strong>15s Test</strong> for a fast preview). Local 1080p MP4 uses Python + FFmpeg on your machine.
+          </p>
+        </div>
 
-            {renderJob && (
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                    {renderJob.stage === 'error' ? (
-                      <XCircle className="w-3.5 h-3.5 text-red-500" aria-hidden="true" />
-                    ) : renderJob.stage === 'done' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
-                    ) : null}
-                    {renderJob.message}
-                  </span>
-                  <span className="font-mono tabular-nums text-slate-500">
-                    {renderJob.percent}%
-                  </span>
-                </div>
-
-                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${
-                      renderJob.stage === 'error' ? 'bg-red-500' : 'bg-amber-500'
-                    }`}
-                    style={{ width: `${renderJob.percent}%` }}
-                  />
-                </div>
-
-                {renderJob.error && (
-                  <p className="text-[11px] text-red-600 dark:text-red-400">
-                    {renderJob.error}
-                  </p>
+        {/* Live Browser Render Progress / Completed Download */}
+        {browserProgress && browserProgress.stage !== 'cancelled' && (
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-950/70 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                {browserProgress.stage === 'done' && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 )}
+                {browserProgress.message}
+              </span>
+              <span className="font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
+                {browserProgress.percent}%
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  browserProgress.stage === 'done' ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+                style={{ width: `${browserProgress.percent}%` }}
+              />
+            </div>
 
-                {(renderJob.mp4Url ||
-                  renderJob.shortUrl ||
-                  renderJob.drivePreviewUrl ||
-                  renderJob.contactSheetUrl) && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {renderJob.mp4Url && (
-                      <a
-                        href={renderJob.mp4Url}
-                        download
-                        className="px-2.5 py-1 text-xs font-semibold rounded bg-emerald-600 text-white"
-                      >
-                        Download 16:9 1080p MP4
-                      </a>
-                    )}
-                    {renderJob.shortUrl && (
-                      <a
-                        href={renderJob.shortUrl}
-                        download
-                        className="px-2.5 py-1 text-xs font-semibold rounded bg-amber-600 text-white"
-                      >
-                        Download 9:16 Short
-                      </a>
-                    )}
-                    {renderJob.drivePreviewUrl && (
-                      <a
-                        href={renderJob.drivePreviewUrl}
-                        download
-                        className="px-2.5 py-1 text-xs font-medium rounded border border-slate-300 dark:border-slate-700"
-                      >
-                        Drive Preview
-                        {renderJob.drivePreviewMb ? ` (${renderJob.drivePreviewMb} MB)` : ''}
-                      </a>
-                    )}
-                    {renderJob.contactSheetUrl && (
-                      <a
-                        href={renderJob.contactSheetUrl}
-                        download
-                        className="px-2.5 py-1 text-xs font-medium rounded border border-slate-300 dark:border-slate-700"
-                      >
-                        24-Frame Contact Sheet
-                      </a>
-                    )}
-                  </div>
+            {browserResult && (
+              <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {browserResult.filename} · {browserResult.sizeMb} MB · {browserResult.durationSec.toFixed(1)}s
+                </span>
+                <a
+                  href={browserResult.url}
+                  download={browserResult.filename}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  Download Video
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
+        {browserError && (
+          <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{browserError}</span>
+          </div>
+        )}
+
+        {/* Local MP4 Render Progress / Outputs */}
+        {renderJob && (
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-950/70 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                {renderJob.stage === 'error' ? (
+                  <XCircle className="w-4 h-4 text-rose-500 shrink-0" aria-hidden="true" />
+                ) : renderJob.stage === 'done' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
+                ) : null}
+                {renderJob.message}
+              </span>
+              <span className="font-mono tabular-nums text-slate-500">{renderJob.percent}%</span>
+            </div>
+
+            <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  renderJob.stage === 'error' ? 'bg-rose-500' : 'bg-amber-500'
+                }`}
+                style={{ width: `${renderJob.percent}%` }}
+              />
+            </div>
+
+            {renderJob.error && (
+              <p className="text-xs text-rose-600 dark:text-rose-400">{renderJob.error}</p>
+            )}
+
+            {(renderJob.mp4Url ||
+              renderJob.shortUrl ||
+              renderJob.drivePreviewUrl ||
+              renderJob.contactSheetUrl) && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {renderJob.mp4Url && (
+                  <a
+                    href={renderJob.mp4Url}
+                    download
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    Download 16:9 1080p MP4
+                  </a>
+                )}
+                {renderJob.shortUrl && (
+                  <a
+                    href={renderJob.shortUrl}
+                    download
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    Download 9:16 Short
+                  </a>
+                )}
+                {renderJob.drivePreviewUrl && (
+                  <a
+                    href={renderJob.drivePreviewUrl}
+                    download
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                  >
+                    Preview ({renderJob.drivePreviewMb ? `${renderJob.drivePreviewMb} MB` : 'MP4'})
+                  </a>
+                )}
+                {renderJob.contactSheetUrl && (
+                  <a
+                    href={renderJob.contactSheetUrl}
+                    download
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                  >
+                    24-Frame Contact Sheet
+                  </a>
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Quiet Optional Local MP4 Setup Drawer (never a scary warning banner) */}
+        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80">
+          <button
+            type="button"
+            onClick={() => setShowLocalGuide((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
+          >
+            <span>
+              {localMp4Ready
+                ? 'Local 1080p MP4 engine is ready on this machine (Python + FFmpeg detected)'
+                : 'Optional: How to enable full 1080p MP4 + 9:16 Short rendering on your own computer'}
+            </span>
+            {showLocalGuide ? (
+              <ChevronUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+
+          {showLocalGuide && (
+            <div className="mt-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
+              <p className="leading-relaxed">
+                <strong>Render Video Now</strong> above works free right in your browser with zero install. If you want hardware-accelerated 1080p H.264 MP4 + 9:16 Short rendering locally on Windows/macOS, install the free Python libraries once:
+              </p>
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px]">
+                <code className="truncate text-slate-800 dark:text-slate-200">{LOCAL_SETUP_CMD}</code>
+                <button
+                  type="button"
+                  onClick={() => copyText('pip-cmd', LOCAL_SETUP_CMD)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 font-sans text-[11px] font-semibold shrink-0 cursor-pointer"
+                >
+                  {copiedKey === 'pip-cmd' ? (
+                    <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3 h-3" aria-hidden="true" />
+                  )}
+                  {copiedKey === 'pip-cmd' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Option 2: Download Complete Episode Package + Step-by-Step Usage Guide */}
+      <div className="studio-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
+            <Archive className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold">Option 2 · Complete Episode Asset Package</span>
+          </div>
+          <h2 className="font-display text-lg font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
+            Download Episode Package (.zip)
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            Downloads every asset you created in one clean folder — ready for CapCut, Premiere Pro, DaVinci Resolve, or YouTube subtitles.
+          </p>
+        </div>
+
+        {/* Crystal-Clear 3-Step Usage Guide */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
+            <div className="font-mono text-[11px] font-bold text-amber-700 dark:text-amber-400">
+              01 · Unzip Folder
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Get <span className="font-mono text-slate-800 dark:text-slate-200">sets/</span> (16:9 scenes),{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200">sprites/</span> (transparent PNGs),{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200">vo/</span> audio, and{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200">captions.srt</span>.
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
+            <div className="font-mono text-[11px] font-bold text-amber-700 dark:text-amber-400">
+              02 · Drop Into Any Editor
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Import the voiceover + <span className="font-mono text-slate-800 dark:text-slate-200">captions.srt</span> into CapCut, Premiere, or DaVinci for instant synced subtitles.
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
+            <div className="font-mono text-[11px] font-bold text-amber-700 dark:text-amber-400">
+              03 · Archive or Share
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Includes <span className="font-mono text-slate-800 dark:text-slate-200">README_HOW_TO_USE.txt</span> and timed{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200">storyboard.json</span> for easy reuse anytime.
+            </p>
+          </div>
+        </div>
+
+        {/* Download Primary + Individual File Actions */}
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={handleDownloadZipBundle}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white active:scale-[0.99] transition-all cursor-pointer"
+          >
+            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Download Episode Package (.zip)</span>
+          </button>
+
+          {zipSummary && (
+            <div
+              data-testid="zip-export-confirmation"
+              className="p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/30 flex items-center gap-2 text-xs font-medium text-emerald-800 dark:text-emerald-300 font-mono tabular-nums"
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                Episode Package ready · downloaded {zipSummary.fileCount} files ({zipSummary.kb} KB)
+              </span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleDownloadSingleFile('srt')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 transition-colors cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              Captions (.srt)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadSingleFile('story_bible')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 transition-colors cursor-pointer"
+            >
+              <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
+              Story Bible
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadSingleFile('storyboard')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 transition-colors cursor-pointer"
+            >
+              <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
+              Storyboard JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => copyText('handoff', buildGeminiWebchatPrompt(project))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 transition-colors cursor-pointer"
+            >
+              {copiedKey === 'handoff' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {copiedKey === 'handoff' ? 'Copied Notes' : 'Copy Production Notes'}
+            </button>
           </div>
         </div>
       </div>

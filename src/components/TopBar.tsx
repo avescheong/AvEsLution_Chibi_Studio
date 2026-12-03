@@ -3,14 +3,11 @@ import {
   FolderOpen,
   Moon,
   Save,
-  Sliders,
   Sun,
   Volume2,
   VolumeX,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
-import type { StudioMode, ThemeMode, WorkMode } from '../types/studio';
+import type { ThemeMode } from '../types/studio';
 import { playUiClick } from '../utils/sfx';
 
 export interface WizardStepMeta {
@@ -23,7 +20,7 @@ export const WIZARD_STEPS: WizardStepMeta[] = [
   { step: 1, shortLabel: 'Hero', fullLabel: '1. Hero' },
   { step: 2, shortLabel: 'Story', fullLabel: '2. Story & Script' },
   { step: 3, shortLabel: 'Voice', fullLabel: '3. Voice & Music' },
-  { step: 4, shortLabel: 'Scene Plan', fullLabel: '4. Scene Planner (~3s)' },
+  { step: 4, shortLabel: 'Scene Plan', fullLabel: '4. Scene Planner' },
   { step: 5, shortLabel: 'Scenes', fullLabel: '5. Background Scenes' },
   { step: 6, shortLabel: 'Cast', fullLabel: '6. Cast Characters' },
   { step: 7, shortLabel: 'Stage Plan', fullLabel: '7. AI Stage Plan' },
@@ -36,10 +33,6 @@ interface TopBarProps {
   onSelectStep: (step: number) => void;
   projectTitle: string;
   completedSteps?: Partial<Record<number, boolean>>;
-  studioMode: StudioMode;
-  onChangeStudioMode: (mode: StudioMode) => void;
-  workMode: WorkMode;
-  onChangeWorkMode: (mode: WorkMode) => void;
   sfxEnabled: boolean;
   onToggleSfx: () => void;
   theme: ThemeMode;
@@ -54,10 +47,6 @@ export function TopBar({
   onSelectStep,
   projectTitle,
   completedSteps = {},
-  studioMode,
-  onChangeStudioMode,
-  workMode,
-  onChangeWorkMode,
   sfxEnabled,
   onToggleSfx,
   theme,
@@ -68,17 +57,17 @@ export function TopBar({
 }: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-200/85 dark:border-slate-800/85 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-      {/* Row 1: Primary Studio Command Bar */}
-      <div className="h-14 max-w-[1600px] mx-auto px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+      {/* Row 1: Clean Studio Command Bar */}
+      <div className="h-14 max-w-[1600px] mx-auto px-3 sm:px-6 flex items-center justify-between gap-3">
         {/* Left: Brand Identity + Active Episode Breadcrumb */}
-        <div className="flex items-center gap-2 min-w-0 shrink">
+        <div className="flex items-center gap-2.5 min-w-0 shrink">
           <button
             type="button"
             onClick={() => {
               playUiClick('soft');
               onSelectStep(1);
             }}
-            className="inline-flex items-center gap-2 font-display text-[15px] sm:text-[17px] font-bold tracking-[-0.02em] text-slate-900 dark:text-slate-50 whitespace-nowrap min-w-0 cursor-pointer group"
+            className="inline-flex items-center gap-2.5 font-display text-[15px] sm:text-[17px] font-bold tracking-[-0.02em] text-slate-900 dark:text-slate-50 whitespace-nowrap min-w-0 cursor-pointer group"
           >
             <img
               src="/aveslution-logo-cobalt.svg"
@@ -94,13 +83,13 @@ export function TopBar({
           </button>
 
           {projectTitle && (
-            <div className="hidden xl:flex items-center gap-2.5 min-w-0 pl-1">
+            <div className="hidden md:flex items-center gap-2.5 min-w-0 pl-1">
               <span className="text-slate-300 dark:text-slate-700 select-none" aria-hidden="true">
                 /
               </span>
               <span
                 title={projectTitle}
-                className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate max-w-[220px]"
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate max-w-[260px] lg:max-w-[340px]"
               >
                 {projectTitle}
               </span>
@@ -108,105 +97,15 @@ export function TopBar({
           )}
         </div>
 
-        {/* Right: Moved Workspace Controls (Guided/Pro, Bridge/API, Sound, Theme) + Save & Projects */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          {/* Guided | Pro Segmented Toggle (Desktop/Tablet) */}
-          <div
-            role="group"
-            aria-label="Studio complexity mode"
-            className="hidden md:inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5"
-          >
-            <button
-              type="button"
-              aria-pressed={studioMode === 'simple'}
-              onClick={() => {
-                playUiClick('soft');
-                onChangeStudioMode('simple');
-              }}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
-                studioMode === 'simple'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              Guided
-            </button>
-            <button
-              type="button"
-              aria-pressed={studioMode === 'advanced'}
-              onClick={() => {
-                playUiClick('soft');
-                onChangeStudioMode('advanced');
-              }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
-                studioMode === 'advanced'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              <Sliders className="w-3 h-3" aria-hidden="true" />
-              Pro
-            </button>
-          </div>
-
-          {/* Gemini Bridge | API Segmented Toggle (Desktop/Tablet) */}
-          <div
-            role="group"
-            aria-label="Connection mode"
-            className="hidden md:inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5"
-          >
-            <button
-              type="button"
-              aria-pressed={workMode === 'offline'}
-              onClick={() => {
-                playUiClick('soft');
-                onChangeWorkMode('offline');
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
-                workMode === 'offline'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              <WifiOff
-                className={`w-3 h-3 ${
-                  workMode === 'offline' ? 'text-amber-600 dark:text-amber-400' : ''
-                }`}
-                aria-hidden="true"
-              />
-              Gemini Bridge
-            </button>
-            <button
-              type="button"
-              aria-pressed={workMode === 'online'}
-              onClick={() => {
-                playUiClick('soft');
-                onChangeWorkMode('online');
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-[6px] transition-all whitespace-nowrap cursor-pointer ${
-                workMode === 'online'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              <Wifi
-                className={`w-3 h-3 ${
-                  workMode === 'online' ? 'text-emerald-600 dark:text-emerald-400' : ''
-                }`}
-                aria-hidden="true"
-              />
-              API
-            </button>
-          </div>
-
-          {/* Sound + Theme Utility Icons */}
+        {/* Right: Sound, Theme, Save Work & Projects */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div className="inline-flex items-center gap-0.5">
             <button
               type="button"
               onClick={onToggleSfx}
               title={sfxEnabled ? 'Mute UI sound effects' : 'Enable UI sound effects'}
               aria-label={sfxEnabled ? 'Mute UI sound effects' : 'Enable UI sound effects'}
-              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
             >
               {sfxEnabled ? (
                 <Volume2 className="w-4 h-4" aria-hidden="true" />
@@ -222,7 +121,7 @@ export function TopBar({
               }}
               title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
@@ -237,7 +136,6 @@ export function TopBar({
             className="hidden sm:block h-5 w-px bg-slate-200 dark:bg-slate-800 mx-0.5"
           />
 
-          {/* Save Work + Projects Actions */}
           <button
             type="button"
             onClick={() => {
@@ -245,7 +143,7 @@ export function TopBar({
               onSaveWork();
             }}
             aria-label={justSaved ? 'Saved' : 'Save Work'}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             {justSaved ? (
               <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
@@ -267,100 +165,10 @@ export function TopBar({
               playUiClick('soft');
               onOpenProjects();
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Projects</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile Compact Mode Controls Strip (< md only) */}
-      <div className="md:hidden border-t border-slate-200/70 dark:border-slate-800/70 bg-white/90 dark:bg-[#0B1120]/90 px-3 py-1.5 flex items-center justify-between gap-2">
-        <div
-          role="group"
-          aria-label="Studio complexity mode mobile"
-          className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={studioMode === 'simple'}
-            onClick={() => {
-              playUiClick('soft');
-              onChangeStudioMode('simple');
-            }}
-            className={`px-2 py-0.5 text-[11px] font-semibold rounded-[5px] transition-all cursor-pointer ${
-              studioMode === 'simple'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Guided
-          </button>
-          <button
-            type="button"
-            aria-pressed={studioMode === 'advanced'}
-            onClick={() => {
-              playUiClick('soft');
-              onChangeStudioMode('advanced');
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-[5px] transition-all cursor-pointer ${
-              studioMode === 'advanced'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            <Sliders className="w-3 h-3" aria-hidden="true" />
-            Pro
-          </button>
-        </div>
-
-        <div
-          role="group"
-          aria-label="Connection mode mobile"
-          className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={workMode === 'offline'}
-            onClick={() => {
-              playUiClick('soft');
-              onChangeWorkMode('offline');
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-[5px] transition-all cursor-pointer ${
-              workMode === 'offline'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            <WifiOff
-              className={`w-3 h-3 ${
-                workMode === 'offline' ? 'text-amber-600 dark:text-amber-400' : ''
-              }`}
-              aria-hidden="true"
-            />
-            Gemini Bridge
-          </button>
-          <button
-            type="button"
-            aria-pressed={workMode === 'online'}
-            onClick={() => {
-              playUiClick('soft');
-              onChangeWorkMode('online');
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-[5px] transition-all cursor-pointer ${
-              workMode === 'online'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            <Wifi
-              className={`w-3 h-3 ${
-                workMode === 'online' ? 'text-emerald-600 dark:text-emerald-400' : ''
-              }`}
-              aria-hidden="true"
-            />
-            API
           </button>
         </div>
       </div>
@@ -410,7 +218,7 @@ export function TopBar({
             })}
           </nav>
 
-          {/* Right: Quiet Step Counter + Mobile Mode Switchers */}
+          {/* Right: Quiet Step Counter */}
           <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
             <span>
               Step <strong className="text-slate-700 dark:text-slate-300 font-semibold">{activeStep}</strong> / {WIZARD_STEPS.length}

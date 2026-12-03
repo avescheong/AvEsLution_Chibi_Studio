@@ -6,7 +6,12 @@ import {
   cloneCharacterExpression,
   compileScoutPrompts,
 } from './chromaGuard';
-import { DEFAULT_ALPHA_CONFIG, processChromaAndAudit } from './alphaProcessor';
+import {
+  BULK_ALPHA_PRESETS,
+  DEFAULT_ALPHA_CONFIG,
+  mergeAlphaCleanConfig,
+  processChromaAndAudit,
+} from './alphaProcessor';
 import { alignCaptionsFromSegments, auditVerbatimCaptions } from './captionAligner';
 import {
   alignCaptionsToMasterAudio,
@@ -14,7 +19,7 @@ import {
   parseSrtOrVttCaptions,
 } from './audioSync';
 import { computeActorTransitionState } from './actorTransitions';
-import { buildProjectZipBundle, buildZipArchive, crc32 } from './zip';
+import { buildCaptionsSrt, buildProjectZipBundle, buildZipArchive, crc32 } from './zip';
 import {
   auditBridgeExportSafety,
   buildBatchArtPrompts,
@@ -1253,6 +1258,103 @@ test('Acoustic DP sentence-to-pause caption aligner locks sentences strictly to 
     seg2First.start >= 5.9 && seg2First.start <= 6.2,
     `Segment 2 should start near 6.05s, got ${seg2First.start}s`,
   );
+});
+
+test('Episode Package ZIP includes captions.srt, README_HOW_TO_USE.txt, and master voiceover while staying sealed', () => {
+  const baseProject = createBlankProjectFromPreset('greek_myth', {
+    title: HERCULES_STORY_BIBLE.story_title,
+    premise: 'Born with impossible strength.',
+    storyBible: HERCULES_STORY_BIBLE,
+  });
+
+  const captions = [
+    {
+      seg_id: 1,
+      start: 0.25,
+      end: 2.5,
+      text: 'You are born in Thebes.',
+      words: [
+        { w: 'You', start: 0.25, end: 0.7 },
+        { w: 'are', start: 0.7, end: 1.1 },
+        { w: 'born', start: 1.1, end: 1.6 },
+        { w: 'in', start: 1.6, end: 1.9 },
+        { w: 'Thebes.', start: 1.9, end: 2.5 },
+      ],
+    },
+    {
+      seg_id: 2,
+      start: 62.125,
+      end: 65.0,
+      text: '',
+      words: [
+        { w: 'Twelve', start: 62.125, end: 63.5 },
+        { w: 'labors.', start: 63.5, end: 65.0 },
+      ],
+    },
+  ];
+
+  const srt = buildCaptionsSrt(captions);
+  assert.ok(srt.includes('00:00:00,250 --> 00:00:02,500'));
+  assert.ok(srt.includes('You are born in Thebes.'));
+  assert.ok(srt.includes('00:01:02,125 --> 00:01:05,000'));
+  assert.ok(srt.includes('Twelve labors.'));
+
+  const projectWithMasterVo = {
+    ...baseProject,
+    vo: {
+      ...baseProject.vo,
+      masterAudioDataUrl: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEA',
+      masterAudioFileName: 'hercules_master.wav',
+    },
+    storyboard: {
+      ...baseProject.storyboard,
+      captions,
+    },
+  };
+
+  const bundle = buildProjectZipBundle(projectWithMasterVo);
+  assert.equal(bundle.sealed, true);
+  assert.ok(bundle.fileNames.includes('README_HOW_TO_USE.txt'));
+  assert.ok(bundle.fileNames.includes('captions.srt'));
+  assert.ok(bundle.fileNames.includes('vo/master_voiceover.wav'));
+  assert.ok(!bundle.fileNames.some((n) => /\.py$|skill\.md|engine_v43/i.test(n)));
+});
+
+test('Bulk sprite alpha presets and mergeAlphaCleanConfig clamp parameters safely without mutating base config', () => {
+  assert.equal(BULK_ALPHA_PRESETS.length, 4);
+  for (const preset of BULK_ALPHA_PRESETS) {
+    const merged = mergeAlphaCleanConfig(DEFAULT_ALPHA_CONFIG, preset.patch);
+    assert.ok(merged.tolerance >= 10 && merged.tolerance <= 50, `Invalid tolerance in ${preset.id}`);
+    assert.ok(merged.erosion >= 0 && merged.erosion <= 3, `Invalid erosion in ${preset.id}`);
+    assert.ok(merged.feather >= 0 && merged.feather <= 3, `Invalid feather in ${preset.id}`);
+    assert.ok(merged.despill >= 0 && merged.despill <= 1, `Invalid despill in ${preset.id}`);
+  }
+
+  const clampedHigh = mergeAlphaCleanConfig(DEFAULT_ALPHA_CONFIG, {
+    mode: 'green',
+    tolerance: 99,
+    erosion: 9,
+    feather: 8,
+    despill: 2.5,
+  });
+  assert.equal(clampedHigh.mode, 'green');
+  assert.equal(clampedHigh.tolerance, 50);
+  assert.equal(clampedHigh.erosion, 3);
+  assert.equal(clampedHigh.feather, 3);
+  assert.equal(clampedHigh.despill, 1);
+  assert.equal(clampedHigh.pocketThreshold, DEFAULT_ALPHA_CONFIG.pocketThreshold);
+
+  const clampedLow = mergeAlphaCleanConfig(DEFAULT_ALPHA_CONFIG, {
+    tolerance: -5,
+    erosion: -2,
+    feather: -1,
+    despill: -0.4,
+  });
+  assert.equal(clampedLow.tolerance, 10);
+  assert.equal(clampedLow.erosion, 0);
+  assert.equal(clampedLow.feather, 0);
+  assert.equal(clampedLow.despill, 0);
+  assert.equal(DEFAULT_ALPHA_CONFIG.tolerance, 28);
 });
 
 

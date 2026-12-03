@@ -9,7 +9,6 @@ import {
   Clock,
   ExternalLink,
   FileAudio,
-  Film,
   Layers,
   Sparkles,
   Upload,
@@ -195,280 +194,299 @@ export function Step3ScenePlanner({
         </button>
       </div>
 
-      {/* Pacing + 3x3 Batch Count + Optional Early VO Strip */}
-      <div className="studio-card p-5 rounded-2xl space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-              <Clock className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
-              Scene Cut Pacing
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {PACING_OPTIONS.map((opt) => (
+      {/* 50/50 Split Workspace: Left = Pacing & Gemini Prompt/Paste | Right = Current Planned Scenes */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        {/* LEFT HALF (50%): Pacing, VO Lock, Copy Prompt & Paste Plan */}
+        <div className="space-y-5 min-w-0">
+          {/* Pacing + 3x3 Batch Count + Optional Early VO Strip */}
+          <div className="studio-card p-5 rounded-2xl space-y-4">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <Clock className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+                  Scene Cut Pacing
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {PACING_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.sec}
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setPacingSec(opt.sec);
+                        setBatchCountOverride(null);
+                      }}
+                      className={`py-1.5 px-1.5 rounded-lg border flex flex-col items-center justify-center leading-tight transition-colors cursor-pointer ${
+                        pacingSec === opt.sec
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                      }`}
+                    >
+                      <span className="text-xs font-bold">{opt.title}</span>
+                      <span className="text-[10px] font-medium opacity-80">{opt.sub}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <Layers className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+                  3×3 Scene Batches ({targetSceneCount} scenes)
+                </span>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[1, 2, 3, 4, 5].map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setBatchCountOverride(b);
+                      }}
+                      className={`py-1.5 px-1 text-[11px] font-semibold rounded-lg border text-center transition-colors cursor-pointer ${
+                        activeBatches === b
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                      }`}
+                    >
+                      {b}× ({b * 9})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Step 3 Voiceover Lock Status */}
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileAudio
+                  className={`w-4 h-4 shrink-0 ${
+                    project.vo.masterAudioFileName
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span
+                  className={`truncate ${
+                    project.vo.masterAudioFileName
+                      ? 'font-semibold text-emerald-800 dark:text-emerald-300'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {project.vo.masterAudioFileName
+                    ? `VO Locked (${project.vo.masterAudioFileName} · ${(project.vo.masterDurationSec || estDuration).toFixed(1)}s)`
+                    : `Script estimate (~${estDuration.toFixed(1)}s · ${project.vo.segments.length} beats) — lock VO in Step 3 for exact sync`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {onJumpToStep && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiClick('soft');
+                      onJumpToStep(3);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 font-semibold cursor-pointer"
+                  >
+                    {project.vo.masterAudioFileName ? '3. Voice' : 'Go to 3. Voice'}
+                  </button>
+                )}
                 <button
-                  key={opt.sec}
                   type="button"
                   onClick={() => {
                     playUiClick('soft');
-                    setPacingSec(opt.sec);
-                    setBatchCountOverride(null);
+                    voEarlyInputRef.current?.click();
                   }}
-                  className={`py-1.5 px-1.5 rounded-lg border flex flex-col items-center justify-center leading-tight transition-colors cursor-pointer ${
-                    pacingSec === opt.sec
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
-                  }`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer shrink-0"
                 >
-                  <span className="text-xs font-bold">{opt.title}</span>
-                  <span className="text-[10px] font-medium opacity-80">{opt.sub}</span>
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  {project.vo.masterAudioFileName ? 'Replace VO' : 'Load VO'}
                 </button>
-              ))}
+              </div>
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-              <Layers className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
-              3×3 Scene Batches ({targetSceneCount} scenes total)
-            </span>
-            <div className="grid grid-cols-5 gap-1.5">
-              {[1, 2, 3, 4, 5].map((b) => (
+          {/* 2-Step Gemini Scene Planner Bridge Card */}
+          <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  <span className="font-mono font-bold text-amber-700 dark:text-amber-400">01</span>
+                  Generate Detailed ~{pacingSec}s Scene Breakdown in Gemini
+                </span>
+
                 <button
-                  key={b}
                   type="button"
-                  onClick={() => {
-                    playUiClick('soft');
-                    setBatchCountOverride(b);
-                  }}
-                  className={`py-1.5 px-1 text-[11px] font-semibold rounded-lg border text-center transition-colors cursor-pointer ${
-                    activeBatches === b
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
-                  }`}
+                  onClick={() => setShowPromptPreview((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
                 >
-                  {b}× ({b * 9})
+                  {showPromptPreview ? 'Hide prompt' : 'Inspect prompt'}
+                  {showPromptPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
-              ))}
+              </div>
+
+              <a
+                href={buildGeminiLaunchUrl(plannerPrompt)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleCopyPrompt}
+                className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 text-sm font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 shadow-md shadow-amber-600/20 active:scale-[0.99] transition-all text-center cursor-pointer"
+              >
+                {copiedPrompt ? <Check className="w-4 h-4 shrink-0" /> : <Sparkles className="w-4 h-4 shrink-0" />}
+                <span>
+                  {copiedPrompt
+                    ? 'Scene Plan Prompt Copied'
+                    : `1. Copy Scene Plan (${targetSceneCount} Scenes · ${activeBatches}× 3×3)`}
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
+              </a>
+
+              {showPromptPreview && (
+                <pre className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0F1C] text-[11px] font-mono text-slate-700 dark:text-slate-300 max-h-56 overflow-y-auto studio-scroll whitespace-pre-wrap">
+                  {plannerPrompt}
+                </pre>
+              )}
             </div>
+
+            <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="gemini-scene-plan-input"
+                  className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                >
+                  <span className="font-mono font-bold text-slate-400 dark:text-slate-500">02</span>
+                  Paste Gemini’s Scene Plan JSON
+                </label>
+                <button
+                  type="button"
+                  onClick={() => replyFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  Upload .json / .txt
+                </button>
+              </div>
+
+              <textarea
+                ref={replyTextareaRef}
+                id="gemini-scene-plan-input"
+                value={geminiReply}
+                onChange={(e) => setGeminiReply(e.target.value)}
+                rows={6}
+                placeholder='Paste Gemini’s full JSON reply here ({ "locations": [...], "characters": [...], "shots": [...] })…'
+                className="w-full px-3.5 py-3 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                  Updates your scenes, cast poses, and shot timings on the right.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => processPlanReply(geminiReply)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                  2. Apply Scene Plan to Project
+                </button>
+              </div>
+            </div>
+
+            {statusMsg && (
+              <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span className="font-medium">{statusMsg}</span>
+                </div>
+                {appliedSuccess && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiClick('step');
+                      onNextStep();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <span>Next: Background Scenes</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {errorMsg && (
+              <div className="p-3.5 rounded-xl border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/80 dark:bg-rose-950/30 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Step 3 Voiceover Lock Status */}
-        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <FileAudio
-              className={`w-4 h-4 shrink-0 ${
-                project.vo.masterAudioFileName
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-amber-600 dark:text-amber-400'
-              }`}
-              aria-hidden="true"
-            />
-            <span
-              className={`truncate ${
-                project.vo.masterAudioFileName
-                  ? 'font-semibold text-emerald-800 dark:text-emerald-300'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {project.vo.masterAudioFileName
-                ? `Step 3 Voiceover Locked (${project.vo.masterAudioFileName} · ${(project.vo.masterDurationSec || estDuration).toFixed(1)}s · ${project.storyboard.captions.length} synced captions)`
-                : `Using script estimate (~${estDuration.toFixed(1)}s · ${project.vo.segments.length} beats) — lock real audio in 3. Voice & Music first for exact second-by-second sync`}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {onJumpToStep && (
-              <button
-                type="button"
-                onClick={() => {
-                  playUiClick('soft');
-                  onJumpToStep(3);
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 font-semibold cursor-pointer"
-              >
-                {project.vo.masterAudioFileName ? '3. Voice' : 'Go to 3. Voice'}
-              </button>
-            )}
+        {/* RIGHT HALF (50%): Dedicated Current Planned Scenes Overview */}
+        <div
+          data-testid="scene-plan-right-panel"
+          className="studio-card rounded-2xl overflow-hidden lg:sticky lg:top-[116px] flex flex-col"
+        >
+          <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
+                Current Planned Scenes
+              </h2>
+              <p className="text-[11.5px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
+                {project.storyBible.locations.length} scenes · {groupedSceneBatches.length} batch{groupedSceneBatches.length === 1 ? '' : 'es'} · {project.storyBible.characters.length} cast poses
+              </p>
+            </div>
+
             <button
               type="button"
               onClick={() => {
-                playUiClick('soft');
-                voEarlyInputRef.current?.click();
+                playUiClick('step');
+                onNextStep();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              {project.vo.masterAudioFileName ? 'Replace VO' : 'Load VO Here'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 2-Step Gemini Scene Planner Bridge Card */}
-      <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
-              <span className="font-mono font-bold text-amber-700 dark:text-amber-400">01</span>
-              <Film className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              Generate Detailed ~{pacingSec}s Scene Breakdown in Gemini
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setShowPromptPreview((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
-            >
-              {showPromptPreview ? 'Hide prompt' : 'Inspect prompt'}
-              {showPromptPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              Continue to Scenes
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <a
-            href={buildGeminiLaunchUrl(plannerPrompt)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={handleCopyPrompt}
-            className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 text-sm font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 shadow-md shadow-amber-600/20 active:scale-[0.99] transition-all text-center cursor-pointer"
-          >
-            {copiedPrompt ? <Check className="w-4 h-4 shrink-0" /> : <Sparkles className="w-4 h-4 shrink-0" />}
-            <span>
-              {copiedPrompt
-                ? 'Scene Planner Prompt Copied · Opening Gemini'
-                : `1. Copy ~${pacingSec}s Scene Plan (${targetSceneCount} Scenes · ${activeBatches}× 3×3) & Open Gemini`}
-            </span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
-          </a>
-
-          {showPromptPreview && (
-            <pre className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0F1C] text-[11px] font-mono text-slate-700 dark:text-slate-300 max-h-60 overflow-y-auto studio-scroll whitespace-pre-wrap">
-              {plannerPrompt}
-            </pre>
-          )}
-        </div>
-
-        <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor="gemini-scene-plan-input"
-              className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
-            >
-              <span className="font-mono font-bold text-slate-400 dark:text-slate-500">02</span>
-              Paste Gemini’s Scene Plan JSON
-            </label>
-            <button
-              type="button"
-              onClick={() => replyFileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              Upload .json / .txt
-            </button>
-          </div>
-
-          <textarea
-            ref={replyTextareaRef}
-            id="gemini-scene-plan-input"
-            value={geminiReply}
-            onChange={(e) => setGeminiReply(e.target.value)}
-            rows={5}
-            placeholder='Paste Gemini’s full JSON reply here ({ "locations": [...], "characters": [...], "shots": [...] })…'
-            className="w-full px-3.5 py-3 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-          />
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => processPlanReply(geminiReply)}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors cursor-pointer"
-            >
-              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-              2. Apply Scene Plan to Project
-            </button>
-          </div>
-        </div>
-
-        {statusMsg && (
-          <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
-            <div className="flex items-center gap-2 min-w-0">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <span className="font-medium">{statusMsg}</span>
-            </div>
-            {appliedSuccess && (
-              <button
-                type="button"
-                onClick={() => {
-                  playUiClick('step');
-                  onNextStep();
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          <div className="p-4 sm:p-5 space-y-3.5 lg:max-h-[calc(100vh-230px)] overflow-y-auto studio-scroll">
+            {groupedSceneBatches.map((group) => (
+              <div
+                key={group.batchNum}
+                className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-950/45 space-y-2.5"
               >
-                <span>Next: Background Scenes</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        )}
-
-        {errorMsg && (
-          <div className="p-3.5 rounded-xl border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/80 dark:bg-rose-950/30 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
-            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Batch-Grouped Scene Overview */}
-      <div className="studio-card p-5 rounded-2xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
-              Current Planned Scenes ({project.storyBible.locations.length} scenes · {groupedSceneBatches.length} batch{groupedSceneBatches.length === 1 ? '' : 'es'}) &amp; {project.storyBible.characters.length} Cast Poses
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Each batch of 9 maps cleanly to one 3×3 16:9 Gemini image sheet in Step 5, and every planned shot locks directly into Step 7’s AI Stage Plan.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              playUiClick('step');
-              onNextStep();
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors cursor-pointer"
-          >
-            Continue to Background Scenes
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="space-y-3 max-h-80 overflow-y-auto studio-scroll pr-1">
-          {groupedSceneBatches.map((group) => (
-            <div
-              key={group.batchNum}
-              className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2"
-            >
-              <div className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400">
-                Batch {group.batchNum} · {group.items.length} scene{group.items.length === 1 ? '' : 's'} (Scenes {(group.batchNum - 1) * 9 + 1}–{(group.batchNum - 1) * 9 + group.items.length})
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {group.items.map((loc, idx) => (
-                  <div
-                    key={loc.id}
-                    className="p-2 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[11px]"
-                  >
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      #{(group.batchNum - 1) * 9 + idx + 1} {loc.name}
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400">
+                  <span>
+                    Batch {group.batchNum} · Scenes {(group.batchNum - 1) * 9 + 1}–{(group.batchNum - 1) * 9 + group.items.length}
+                  </span>
+                  <span className="text-slate-400 dark:text-slate-500 font-normal">
+                    3×3 Sheet
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {group.items.map((loc, idx) => (
+                    <div
+                      key={loc.id}
+                      className="p-2.5 rounded-lg border border-slate-200/85 dark:border-slate-800 bg-white dark:bg-[#0F172A] text-xs"
+                    >
+                      <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <span className="font-mono text-[10.5px] text-slate-400 mr-1">
+                          #{(group.batchNum - 1) * 9 + idx + 1}
+                        </span>
+                        {loc.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 leading-relaxed">
+                        {loc.architecture_and_landmarks}
+                      </div>
                     </div>
-                    <div className="text-[10px] text-slate-500 line-clamp-2 mt-0.5">
-                      {loc.architecture_and_landmarks}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     </section>

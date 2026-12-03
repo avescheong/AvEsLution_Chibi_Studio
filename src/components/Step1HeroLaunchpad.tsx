@@ -475,6 +475,34 @@ export function Step1HeroLaunchpad({
             </button>
           </div>
         </form>
+
+        {/* Quiet 3-Phase Studio Workflow Overview */}
+        <div className="px-5 sm:px-6 py-4 bg-white dark:bg-[#0F172A]/60 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="space-y-0.5">
+            <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              Steps 1–4 · Plan
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Pick a hero, lock your script &amp; voiceover, and build a timed scene plan.
+            </p>
+          </div>
+          <div className="space-y-0.5">
+            <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              Steps 5–6 · Artwork
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Generate 16:9 scenes and transparent chibi cast sprites in bulk sheets.
+            </p>
+          </div>
+          <div className="space-y-0.5">
+            <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              Steps 7–9 · Direct
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Stage your shots, fine-tune in the live editor, and render playable video.
+            </p>
+          </div>
+        </div>
       </div>
     </section>
   );

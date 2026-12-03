@@ -684,386 +684,347 @@ export function Step3ProductionHub({
       {/* TAB 1: CLEAN VOICEOVER SCRIPT & UPLOAD                              */}
       {/* =================================================================== */}
       {activeTab === 'voice' && (
-        <div className="space-y-5">
-          <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
-            {/* Crisp 2-Button Pair (single-line, zero truncation) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <a
-                href={buildGeminiLaunchUrl(voGenerationPrompt)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  copyPrompt(
-                    'vo-script',
-                    voGenerationPrompt,
-                    'Copied Voiceover Generation Prompt (asks Gemini to create downloadable audio) & opened Gemini! Press Ctrl+V in Gemini, download the file, then drop it below.',
-                  )
-                }
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                {copiedKey === 'vo-script' ? (
-                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {copiedKey === 'vo-script'
-                    ? 'VO Prompt Copied · Opening Gemini'
-                    : '1. Copy VO Prompt & Open Gemini'}
-                </span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
-              </a>
-
-              <button
-                type="button"
-                onClick={() => {
-                  playUiClick('soft');
-                  bulkVoInputRef.current?.click();
-                }}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 hover:border-amber-500 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>2. Upload Voiceover (.mp3 / .wav)</span>
-              </button>
-            </div>
-
-            {/* Dedicated Drag & Drop Voiceover Upload Box */}
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragOverVo(true);
-              }}
-              onDragLeave={() => setIsDragOverVo(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragOverVo(false);
-                if (e.dataTransfer.files?.length) handleVoiceoverUploadFiles(e.dataTransfer.files);
-              }}
-              onClick={() => bulkVoInputRef.current?.click()}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  bulkVoInputRef.current?.click();
-                }
-              }}
-              className={`p-4 rounded-xl border-2 border-dashed transition-colors cursor-pointer flex flex-col sm:flex-row items-center justify-between gap-3 ${
-                isDragOverVo
-                  ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
-                  : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:border-amber-500/70'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <FileAudio className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                    {masterAudioName
-                      ? `Voiceover Ready: ${masterAudioName}`
-                      : 'Drop your generated Voiceover audio here (1 full track or scene clips)'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Supports MP3, WAV, M4A, OGG · Automatically syncs karaoke caption timing
-                  </div>
-                </div>
-              </div>
-
-              {masterAudioUrl && (
-                <div onClick={(e) => e.stopPropagation()} className="w-full sm:w-56 shrink-0">
-                  <audio controls src={masterAudioUrl} className="w-full h-8" />
-                </div>
-              )}
-            </div>
-
-            {/* Clean Spoken VO Script Box (100% pure spoken text, ZERO [Scene] headers!) */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-slate-800 dark:text-slate-100">
-                    Clean Spoken VO Script
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          {/* LEFT HALF (50%): Voiceover Generation, Audio Upload, Sync & Beat Editor */}
+          <div className="space-y-5 min-w-0">
+            <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
+              {/* Crisp 2-Button Pair (single-line, zero truncation) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <a
+                  href={buildGeminiLaunchUrl(voGenerationPrompt)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() =>
+                    copyPrompt(
+                      'vo-script',
+                      voGenerationPrompt,
+                      'Copied Voiceover Generation Prompt (asks Gemini to create downloadable audio) & opened Gemini! Press Ctrl+V in Gemini, download the file, then drop it below.',
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {copiedKey === 'vo-script' ? (
+                    <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {copiedKey === 'vo-script'
+                      ? 'VO Prompt Copied'
+                      : '1. Copy VO Prompt'}
                   </span>
-                  <span className="text-slate-400" aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {vo.segments.length} beats · {totalWords} words ·{' '}
-                    {vo.masterDurationSec && vo.masterDurationSec > 1 ? (
-                      <strong className="text-emerald-700 dark:text-emerald-400">
-                        {vo.masterDurationSec.toFixed(1)}s locked
-                      </strong>
-                    ) : (
-                      `~${totalEstDur.toFixed(1)}s est`
-                    )}
-                  </span>
-                </div>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
+                </a>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyPrompt(
-                        'raw-vo',
-                        cleanVoScript,
-                        'Copied pure spoken VO script text only (no instructions or headers).',
-                      )
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
-                  >
-                    {copiedKey === 'raw-vo' ? (
-                      <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
-                    ) : (
-                      <Copy className="w-3 h-3" aria-hidden="true" />
-                    )}
-                    {copiedKey === 'raw-vo' ? 'Copied' : 'Copy Script Only'}
-                  </button>
-                  <select
-                    aria-label="Narrator voice style"
-                    value={vo.voice}
-                    onChange={(e) => onUpdateVo({ voice: e.target.value as NarratorVoice })}
-                    className="text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 px-2 py-1"
-                  >
-                    {VOICES.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.id} ({v.tone})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div
-                data-testid="full-voice-script-preview"
-                className="max-h-60 overflow-y-auto studio-scroll rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0A0F1C] p-4 text-[13px] leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-sans"
-              >
-                {cleanVoScript}
-              </div>
-            </div>
-
-            {/* Quiet Verbatim Caption Status Strip */}
-            <div
-              data-testid="verbatim-caption-gate"
-              className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
-            >
-              <div className="flex items-center gap-2">
-                {audit.passed ? (
-                  <CheckCircle2
-                    className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <AlertCircle
-                    className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="font-medium text-slate-700 dark:text-slate-200">
-                  {audit.passed
-                    ? `Captions Locked: 0 missing words · ${storyboard.captions.length} karaoke chunks`
-                    : `Captions out of sync (${audit.missingWords.length} words changed)`}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                {!audit.passed && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playUiClick('confirm');
-                      onRealignCaptions();
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                    Sync Captions
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => {
                     playUiClick('soft');
-                    setShowScriptWriter((v) => !v);
+                    bulkVoInputRef.current?.click();
                   }}
-                  className="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 hover:border-amber-500 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  {showScriptWriter ? 'Hide Script Writer' : 'Rewrite Script with Gemini'}
+                  <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>2. Upload Voiceover</span>
                 </button>
               </div>
-            </div>
 
-            {/* Caption & Voiceover Sync Fine-Tune Strip */}
-            {onUpdateCaptionSync && (
-              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-800 dark:text-slate-100">
-                    Caption ↔ Voiceover Sync Fine-Tune
+              {/* Dedicated Drag & Drop Voiceover Upload Box */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragOverVo(true);
+                }}
+                onDragLeave={() => setIsDragOverVo(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragOverVo(false);
+                  if (e.dataTransfer.files?.length) handleVoiceoverUploadFiles(e.dataTransfer.files);
+                }}
+                onClick={() => bulkVoInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    bulkVoInputRef.current?.click();
+                  }
+                }}
+                className={`p-4 rounded-xl border-2 border-dashed transition-colors cursor-pointer space-y-3 ${
+                  isDragOverVo
+                    ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
+                    : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:border-amber-500/70'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <FileAudio className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {masterAudioName
+                        ? `Voiceover Ready: ${masterAudioName}`
+                        : 'Drop your generated Voiceover audio here (1 full track or scene clips)'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Supports MP3, WAV, M4A, OGG · Automatically syncs karaoke caption timing
+                    </div>
+                  </div>
+                </div>
+
+                {masterAudioUrl && (
+                  <div onClick={(e) => e.stopPropagation()} className="w-full">
+                    <audio controls src={masterAudioUrl} className="w-full h-9" />
+                  </div>
+                )}
+              </div>
+
+              {/* Narrator Voice Style Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <label htmlFor="narrator-voice-select" className="font-semibold text-slate-700 dark:text-slate-200">
+                  Narrator Voice Style
+                </label>
+                <select
+                  id="narrator-voice-select"
+                  aria-label="Narrator voice style"
+                  value={vo.voice}
+                  onChange={(e) => onUpdateVo({ voice: e.target.value as NarratorVoice })}
+                  className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 px-2.5 py-1.5"
+                >
+                  {VOICES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.id} ({v.tone})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Caption & Voiceover Sync Fine-Tune Strip */}
+              {onUpdateCaptionSync && (
+                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      Caption ↔ Voiceover Sync
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiClick('confirm');
+                          onRealignCaptions();
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                        Re-Sync to VO
+                      </button>
+                      {onImportSubtitleFile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playUiClick('soft');
+                            srtInputRef.current?.click();
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                        >
+                          <Upload className="w-3 h-3" aria-hidden="true" />
+                          Import .SRT/.VTT
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {vo.speechStartSec !== undefined && vo.speechEndSec !== undefined && (
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      Detected speech: {vo.speechStartSec.toFixed(1)}s–{vo.speechEndSec.toFixed(1)}s ·{' '}
+                      {vo.detectedPauseTimes?.length ?? 0} pauses
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                        <span>Start Offset (Earlier ← → Later)</span>
+                        <span className="font-mono font-semibold tabular-nums">
+                          {(vo.captionOffsetSec ?? 0) >= 0 ? '+' : ''}
+                          {(vo.captionOffsetSec ?? 0).toFixed(2)}s
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Caption start offset seconds"
+                        min={-2}
+                        max={2}
+                        step={0.05}
+                        value={vo.captionOffsetSec ?? 0}
+                        onChange={(e) => onUpdateCaptionSync({ offsetSec: Number(e.target.value) })}
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                        <span>Timing Speed / Stretch</span>
+                        <span className="font-mono font-semibold tabular-nums">
+                          {(vo.captionStretch ?? 1).toFixed(2)}×
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Caption timing stretch"
+                        min={0.9}
+                        max={1.1}
+                        step={0.01}
+                        value={vo.captionStretch ?? 1}
+                        onChange={(e) => onUpdateCaptionSync({ stretch: Number(e.target.value) })}
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Quiet Verbatim Caption Status + Rewrite Script Toggle */}
+              <div
+                data-testid="verbatim-caption-gate"
+                className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2">
+                  {audit.passed ? (
+                    <CheckCircle2
+                      className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertCircle
+                      className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                    {audit.passed
+                      ? `Captions Locked: 0 missing · ${storyboard.captions.length} chunks`
+                      : `Captions out of sync (${audit.missingWords.length} words changed)`}
                   </span>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                    {vo.speechStartSec !== undefined && vo.speechEndSec !== undefined && (
-                      <span>
-                        Speech: {vo.speechStartSec.toFixed(1)}s–{vo.speechEndSec.toFixed(1)}s ·{' '}
-                        {vo.detectedPauseTimes?.length ?? 0} pauses
-                      </span>
-                    )}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  {!audit.passed && (
                     <button
                       type="button"
                       onClick={() => {
                         playUiClick('confirm');
                         onRealignCaptions();
                       }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950 cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                      Re-Sync to VO
-                    </button>
-                    {onImportSubtitleFile && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playUiClick('soft');
-                          srtInputRef.current?.click();
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
-                      >
-                        <Upload className="w-3 h-3" aria-hidden="true" />
-                        Import .SRT/.VTT
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
-                      <span>Start Offset (Earlier ← → Later)</span>
-                      <span className="font-mono font-semibold">
-                        {(vo.captionOffsetSec ?? 0) >= 0 ? '+' : ''}
-                        {(vo.captionOffsetSec ?? 0).toFixed(2)}s
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Caption start offset seconds"
-                      min={-2}
-                      max={2}
-                      step={0.05}
-                      value={vo.captionOffsetSec ?? 0}
-                      onChange={(e) => onUpdateCaptionSync({ offsetSec: Number(e.target.value) })}
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
-                      <span>Timing Speed / Stretch</span>
-                      <span className="font-mono font-semibold">
-                        {(vo.captionStretch ?? 1).toFixed(2)}×
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Caption timing stretch"
-                      min={0.9}
-                      max={1.1}
-                      step={0.01}
-                      value={vo.captionStretch ?? 1}
-                      onChange={(e) => onUpdateCaptionSync({ stretch: Number(e.target.value) })}
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Optional: Ask Gemini to Rewrite Script */}
-            {showScriptWriter && (
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    Write a Fresh Narration Script with Gemini
-                  </span>
-                  {workMode === 'offline' ? (
-                    <a
-                      href={buildGeminiLaunchUrl(scriptWriterPrompt)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() =>
-                        copyPrompt(
-                          'script-writer',
-                          scriptWriterPrompt,
-                          'Copied Script Writer prompt & opened Gemini! Paste Gemini’s JSON reply below.',
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                      Copy Script Prompt & Open Gemini
-                      <ExternalLink className="w-3 h-3 opacity-75" aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleGenerateOnlineScript}
-                      disabled={isGeneratingScript}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                      {isGeneratingScript ? 'Writing...' : 'Generate Script via API'}
+                      Sync Captions
                     </button>
                   )}
-                </div>
-                <div className="flex gap-2">
-                  <textarea
-                    aria-label="Paste Gemini App script JSON reply"
-                    rows={2}
-                    value={scriptBridgePaste}
-                    onChange={(e) => setScriptBridgePaste(e.target.value)}
-                    placeholder="Paste Gemini’s new script reply here..."
-                    className="flex-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-2"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleImportScriptBridge}
-                    disabled={!scriptBridgePaste.trim()}
-                    className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 disabled:opacity-40 whitespace-nowrap self-start cursor-pointer"
-                  >
-                    Import Script
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {statusMsg && (
-              <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  <span className="font-medium">{statusMsg}</span>
-                </div>
-                {readyForNext && (
                   <button
                     type="button"
                     onClick={() => {
-                      stopMoodMusicPreview();
-                      setPlayingMood(null);
-                      playUiClick('step');
-                      onNextStep();
+                      playUiClick('soft');
+                      setShowScriptWriter((v) => !v);
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    className="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
                   >
-                    <span>Next: Scene Planner</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    {showScriptWriter ? 'Hide Script Writer' : 'Rewrite Script with Gemini'}
                   </button>
-                )}
+                </div>
               </div>
-            )}
-            {errorMsg && <p className="text-xs text-red-700 dark:text-red-400">{errorMsg}</p>}
-          </div>
 
-          {/* Collapsible Per-Scene Script Editor */}
-          <div className="studio-card p-5 rounded-2xl space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                Edit Individual Beats ({vo.segments.length} scenes)
-              </div>
+              {/* Optional: Ask Gemini to Rewrite Script */}
+              {showScriptWriter && (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      Write a Fresh Narration Script with Gemini
+                    </span>
+                    {workMode === 'offline' ? (
+                      <a
+                        href={buildGeminiLaunchUrl(scriptWriterPrompt)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() =>
+                          copyPrompt(
+                            'script-writer',
+                            scriptWriterPrompt,
+                            'Copied Script Writer prompt & opened Gemini! Paste Gemini’s JSON reply below.',
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                        Copy Script Prompt
+                        <ExternalLink className="w-3 h-3 opacity-75" aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleGenerateOnlineScript}
+                        disabled={isGeneratingScript}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                        {isGeneratingScript ? 'Writing...' : 'Generate Script via API'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <textarea
+                      aria-label="Paste Gemini App script JSON reply"
+                      rows={2}
+                      value={scriptBridgePaste}
+                      onChange={(e) => setScriptBridgePaste(e.target.value)}
+                      placeholder="Paste Gemini’s new script reply here..."
+                      className="flex-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-2"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleImportScriptBridge}
+                      disabled={!scriptBridgePaste.trim()}
+                      className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 disabled:opacity-40 whitespace-nowrap self-start cursor-pointer"
+                    >
+                      Import Script
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {statusMsg && (
+                <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-800 dark:text-emerald-300">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span className="font-medium">{statusMsg}</span>
+                  </div>
+                  {readyForNext && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopMoodMusicPreview();
+                        setPlayingMood(null);
+                        playUiClick('step');
+                        onNextStep();
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    >
+                      <span>Next: Scene Planner</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )}
+              {errorMsg && <p className="text-xs text-red-700 dark:text-red-400">{errorMsg}</p>}
+            </div>
+
+            {/* Collapsible Per-Scene Script Editor (Left Column) */}
+            <div className="studio-card p-5 rounded-2xl space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  Edit Individual Beats ({vo.segments.length} scenes)
+                </div>
               <div className="flex items-center gap-2">
                 {showSceneEditor && (
                   <button
@@ -1226,21 +1187,83 @@ export function Step3ProductionHub({
               </div>
             )}
           </div>
+          </div>
 
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                stopMoodMusicPreview();
-                setPlayingMood(null);
-                playUiClick('step');
-                onNextStep();
-              }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
-            >
-              Continue to 4. Scene Planner
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+          {/* RIGHT HALF (50%): Dedicated Clean Spoken VO Script Reading Panel */}
+          <div
+            data-testid="voice-script-right-panel"
+            className="studio-card rounded-2xl overflow-hidden flex flex-col min-w-0 lg:sticky lg:top-[116px]"
+          >
+            <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
+                  Clean Spoken VO Script
+                </h2>
+                <p className="text-[11.5px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">
+                  {vo.segments.length} beats · {totalWords} words · ~{Math.round(totalEstDur)}s spoken · Zero stage tags
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  copyPrompt(
+                    'raw-clean-vo',
+                    cleanVoScript,
+                    'Copied Clean Spoken Script ONLY (zero stage tags or headers).',
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copiedKey === 'raw-clean-vo' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {copiedKey === 'raw-clean-vo' ? 'Script Copied' : 'Copy Script Only'}
+              </button>
+            </div>
+
+            <div className="p-5 sm:p-6 flex-1 min-h-[340px] lg:max-h-[calc(100vh-370px)] overflow-y-auto studio-scroll bg-white dark:bg-[#0B1222]">
+              <div
+                data-testid="full-voice-script-preview"
+                className="text-[14.5px] leading-[1.82] text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-normal selection:bg-amber-200/70 dark:selection:bg-amber-500/30"
+              >
+                {cleanVoScript}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <CheckCircle2
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    masterAudioUrl
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {masterAudioUrl
+                    ? `Master VO locked (${vo.masterDurationSec ? `${vo.masterDurationSec.toFixed(1)}s` : 'ready'}) · ${audit.passed ? 'Verbatim captions synced' : 'Re-sync available'}`
+                    : 'Copy Button 1 to generate audio in Gemini, then drop MP3/WAV on the left.'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  stopMoodMusicPreview();
+                  setPlayingMood(null);
+                  playUiClick('step');
+                  onNextStep();
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Continue to 4. Scene Planner
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1273,8 +1296,8 @@ export function Step3ProductionHub({
                 )}
                 <span>
                   {copiedKey === 'music-prompt'
-                    ? 'Music Brief Copied · Opening Gemini'
-                    : '1. Copy Music Prompt & Open Gemini'}
+                    ? 'Music Prompt Copied'
+                    : '1. Copy Music Prompt'}
                 </span>
                 <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
               </a>
@@ -1288,7 +1311,7 @@ export function Step3ProductionHub({
                 className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 hover:border-amber-500 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>2. Upload Music Track (.mp3 / .wav)</span>
+                <span>2. Upload Music Track</span>
               </button>
             </div>
 

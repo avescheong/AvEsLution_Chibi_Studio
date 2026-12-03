@@ -172,8 +172,8 @@ export default function App() {
   const [suggestedIdeas, setSuggestedIdeas] = useState<HeroIdeaSuggestion[]>([]);
   const [selectedIdeaTitle, setSelectedIdeaTitle] = useState<string | null>(null);
   const [hasExplicitHeroSelection, setHasExplicitHeroSelection] = useState<boolean>(false);
-  const [studioMode, setStudioMode] = useState<StudioMode>('simple');
-  const [workMode, setWorkMode] = useState<WorkMode>('offline');
+  const studioMode: StudioMode = 'simple';
+  const workMode: WorkMode = 'offline';
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(THEME_KEY);
     return saved === 'light' || saved === 'dark' ? saved : 'light';
@@ -541,6 +541,24 @@ export default function App() {
             [id]: { ...current, ...patch },
           },
         };
+      });
+    },
+    [updateActiveProject],
+  );
+
+  const handleBatchUpdateSprites = useCallback(
+    (patches: Record<string, Partial<SpriteAsset>>) => {
+      updateActiveProject((p) => {
+        const nextSprites = { ...p.sprites };
+        let changed = false;
+        for (const [id, patch] of Object.entries(patches)) {
+          const current = nextSprites[id];
+          if (current) {
+            nextSprites[id] = { ...current, ...patch };
+            changed = true;
+          }
+        }
+        return changed ? { ...p, sprites: nextSprites } : p;
       });
     },
     [updateActiveProject],
@@ -1369,10 +1387,6 @@ export default function App() {
         onSelectStep={setActiveStep}
         projectTitle={activeProject.storyBible.story_title || activeProject.name}
         completedSteps={completedSteps}
-        studioMode={studioMode}
-        onChangeStudioMode={setStudioMode}
-        workMode={workMode}
-        onChangeWorkMode={setWorkMode}
         sfxEnabled={sfxEnabled}
         onToggleSfx={() => {
           setSfxEnabled((prev) => {
@@ -1418,10 +1432,10 @@ export default function App() {
               onNextStep={() => setActiveStep(9)}
             />
           </div>
-        ) : (
+        ) : activeStep === 1 || activeStep === 9 ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 xl:gap-8 items-start">
-            {/* Left/Center: 9-Step Guided Studio Workflow */}
-            <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-7 xl:col-span-7'} min-w-0`}>
+            {/* Left: Hero Setup (Step 1) or Export Hub (Step 9) */}
+            <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-7'} min-w-0`}>
               {activeStep === 1 && (
                 <Step1HeroLaunchpad
                   project={activeProject}
@@ -1443,113 +1457,13 @@ export default function App() {
                 />
               )}
 
-              {activeStep === 2 && (
-                <Step2StoryBlueprint
-                  project={activeProject}
-                  studioMode={studioMode}
-                  workMode={workMode}
-                  selectedIdeaTitle={selectedIdeaTitle}
-                  onChangeFormat={handleChangeFormat}
-                  onChangeMeta={handleChangeMeta}
-                  onUpdateStoryBible={handleUpdateStoryBible}
-                  onApplyGeneratedHero={(hero) => {
-                    handleApplyGeneratedHero(hero);
-                    setSelectedIdeaTitle(hero.title);
-                    setHasExplicitHeroSelection(true);
-                  }}
-                  onBackToHero={() => setActiveStep(1)}
-                  onNextStep={() => setActiveStep(3)}
-                />
-              )}
-
-              {activeStep === 3 && (
-                <Step3ProductionHub
-                  project={activeProject}
-                  studioMode={studioMode}
-                  workMode={workMode}
-                  currentTime={currentTime}
-                  selectedShotIndex={selectedShotIndex}
-                  onSelectShotIndex={(idx) => {
-                    setSelectedShotIndex(idx);
-                    setSelectedOverlayIndex(null);
-                  }}
-                  selectedActorIndex={selectedActorIndex}
-                  onSelectActorIndex={setSelectedActorIndex}
-                  onUpdateVo={handleUpdateVo}
-                  onRealignCaptions={handleRealignCaptions}
-                  onUploadVoiceoverFile={handleUploadVoiceoverFile}
-                  onUpdateCaptionSync={handleUpdateCaptionSync}
-                  onImportSubtitleFile={handleImportSubtitleFile}
-                  onSeekToTime={setCurrentTime}
-                  onUpdateStoryboard={(updater) =>
-                    updateActiveProject((p) => ({
-                      ...p,
-                      storyboard: updater(p.storyboard),
-                    }))
-                  }
-                  onNextStep={() => setActiveStep(4)}
-                />
-              )}
-
-              {activeStep === 4 && (
-                <Step3ScenePlanner
-                  project={activeProject}
-                  onApplyScenePlan={handleApplyScenePlan}
-                  onUploadVoiceoverFile={handleUploadVoiceoverFile}
-                  onJumpToStep={setActiveStep}
-                  onNextStep={() => setActiveStep(5)}
-                />
-              )}
-
-              {activeStep === 5 && (
-                <Step2ArtStudio
-                  key="scenes"
-                  section="scenes"
-                  project={activeProject}
-                  studioMode={studioMode}
-                  onUpdateSprite={handleUpdateSprite}
-                  onCloneExpression={handleCloneExpression}
-                  onUploadSetImage={handleUploadSetImage}
-                  onNextStep={() => setActiveStep(6)}
-                />
-              )}
-
-              {activeStep === 6 && (
-                <Step2ArtStudio
-                  key="cast"
-                  section="cast"
-                  project={activeProject}
-                  studioMode={studioMode}
-                  onUpdateSprite={handleUpdateSprite}
-                  onCloneExpression={handleCloneExpression}
-                  onUploadSetImage={handleUploadSetImage}
-                  onNextStep={() => setActiveStep(7)}
-                />
-              )}
-
-              {activeStep === 7 && (
-                <Step5StagePlanner
-                  project={activeProject}
-                  selectedShotIndex={selectedShotIndex}
-                  onSelectShotIndex={(idx) => {
-                    setSelectedShotIndex(idx);
-                    setSelectedOverlayIndex(null);
-                  }}
-                  onSeekToTime={setCurrentTime}
-                  onApplyStagePlan={handleApplyStagePlan}
-                  onJumpToStep={setActiveStep}
-                  onNextStep={() => setActiveStep(8)}
-                  onOpenStageEditor={() => setActiveStep(8)}
-                />
-              )}
-
               {activeStep === 9 && (
                 <Step6Export project={activeProject} onJumpToStep={setActiveStep} />
               )}
             </div>
 
-            {/* Right: Hero Selection on Page 1, Live Stage Preview on Pages 2-7 & 9 */}
-            <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-5 xl:col-span-5'} lg:sticky lg:top-[116px] space-y-3`}>
+            {/* Right: Hero Selection on Step 1, Final Stage Preview Monitor on Step 9 Export */}
+            <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-5'} lg:sticky lg:top-[116px] space-y-3`}>
               {activeStep === 1 ? (
                 <HeroSelectionPanel
                   project={activeProject}
@@ -1575,7 +1489,8 @@ export default function App() {
                   selectedActorIndex={selectedActorIndex}
                   onSelectActorIndex={setSelectedActorIndex}
                   onUpdateActor={handleUpdateActorOnStage}
-                  showStageGuides={activeStep === 7}
+                  showStageGuides={false}
+                  readOnly={true}
                   selectedOverlayIndex={selectedOverlayIndex}
                   onSelectOverlayIndex={setSelectedOverlayIndex}
                   onUpdateOverlay={handleUpdateOverlayOnStage}
@@ -1588,6 +1503,111 @@ export default function App() {
                 />
               )}
             </div>
+          </div>
+        ) : (
+          /* Step 2: Focused centered canvas; Steps 3–7: Full-width 50/50 split studio workspaces */
+          <div className={activeStep === 2 ? 'max-w-[1040px] mx-auto min-w-0' : 'w-full min-w-0'}>
+            {activeStep === 2 && (
+              <Step2StoryBlueprint
+                project={activeProject}
+                studioMode={studioMode}
+                workMode={workMode}
+                selectedIdeaTitle={selectedIdeaTitle}
+                onChangeFormat={handleChangeFormat}
+                onChangeMeta={handleChangeMeta}
+                onUpdateStoryBible={handleUpdateStoryBible}
+                onApplyGeneratedHero={(hero) => {
+                  handleApplyGeneratedHero(hero);
+                  setSelectedIdeaTitle(hero.title);
+                  setHasExplicitHeroSelection(true);
+                }}
+                onBackToHero={() => setActiveStep(1)}
+                onNextStep={() => setActiveStep(3)}
+              />
+            )}
+
+            {activeStep === 3 && (
+              <Step3ProductionHub
+                project={activeProject}
+                studioMode={studioMode}
+                workMode={workMode}
+                currentTime={currentTime}
+                selectedShotIndex={selectedShotIndex}
+                onSelectShotIndex={(idx) => {
+                  setSelectedShotIndex(idx);
+                  setSelectedOverlayIndex(null);
+                }}
+                selectedActorIndex={selectedActorIndex}
+                onSelectActorIndex={setSelectedActorIndex}
+                onUpdateVo={handleUpdateVo}
+                onRealignCaptions={handleRealignCaptions}
+                onUploadVoiceoverFile={handleUploadVoiceoverFile}
+                onUpdateCaptionSync={handleUpdateCaptionSync}
+                onImportSubtitleFile={handleImportSubtitleFile}
+                onSeekToTime={setCurrentTime}
+                onUpdateStoryboard={(updater) =>
+                  updateActiveProject((p) => ({
+                    ...p,
+                    storyboard: updater(p.storyboard),
+                  }))
+                }
+                onNextStep={() => setActiveStep(4)}
+              />
+            )}
+
+            {activeStep === 4 && (
+              <Step3ScenePlanner
+                project={activeProject}
+                onApplyScenePlan={handleApplyScenePlan}
+                onUploadVoiceoverFile={handleUploadVoiceoverFile}
+                onJumpToStep={setActiveStep}
+                onNextStep={() => setActiveStep(5)}
+              />
+            )}
+
+            {activeStep === 5 && (
+              <Step2ArtStudio
+                key="scenes"
+                section="scenes"
+                project={activeProject}
+                studioMode={studioMode}
+                onUpdateSprite={handleUpdateSprite}
+                onBatchUpdateSprites={handleBatchUpdateSprites}
+                onCloneExpression={handleCloneExpression}
+                onUploadSetImage={handleUploadSetImage}
+                onNextStep={() => setActiveStep(6)}
+              />
+            )}
+
+            {activeStep === 6 && (
+              <Step2ArtStudio
+                key="cast"
+                section="cast"
+                project={activeProject}
+                studioMode={studioMode}
+                onUpdateSprite={handleUpdateSprite}
+                onBatchUpdateSprites={handleBatchUpdateSprites}
+                onCloneExpression={handleCloneExpression}
+                onUploadSetImage={handleUploadSetImage}
+                onNextStep={() => setActiveStep(7)}
+              />
+            )}
+
+            {activeStep === 7 && (
+              <Step5StagePlanner
+                project={activeProject}
+                selectedShotIndex={selectedShotIndex}
+                onSelectShotIndex={(idx) => {
+                  setSelectedShotIndex(idx);
+                  setSelectedOverlayIndex(null);
+                }}
+                onSeekToTime={setCurrentTime}
+                onApplyStagePlan={handleApplyStagePlan}
+                onJumpToStep={setActiveStep}
+                onNextStep={() => setActiveStep(8)}
+                onOpenStageEditor={() => setActiveStep(8)}
+              />
+            )}
           </div>
         )}
       </main>

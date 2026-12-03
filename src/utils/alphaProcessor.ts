@@ -14,6 +14,55 @@ export const DEFAULT_ALPHA_CONFIG: AlphaCleanConfig = {
   showEyeSafeBox: true,
 };
 
+export interface BulkAlphaPreset {
+  id: string;
+  label: string;
+  summary: string;
+  patch: Partial<AlphaCleanConfig>;
+}
+
+export const BULK_ALPHA_PRESETS: BulkAlphaPreset[] = [
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    summary: 'Default auto key',
+    patch: { mode: 'auto', tolerance: 28, erosion: 1, feather: 1, despill: 0.72 },
+  },
+  {
+    id: 'tight',
+    label: 'Tight Cut',
+    summary: 'Trims edge halos',
+    patch: { mode: 'auto', tolerance: 36, erosion: 2, feather: 1, despill: 0.85 },
+  },
+  {
+    id: 'soft',
+    label: 'Soft Edge',
+    summary: 'Keeps thin hair',
+    patch: { mode: 'auto', tolerance: 22, erosion: 0, feather: 2, despill: 0.65 },
+  },
+  {
+    id: 'heavy_despill',
+    label: 'Max Despill',
+    summary: 'Kills color fringe',
+    patch: { mode: 'auto', tolerance: 32, erosion: 1, feather: 1, despill: 1.0 },
+  },
+];
+
+export function mergeAlphaCleanConfig(
+  base: AlphaCleanConfig,
+  patch: Partial<AlphaCleanConfig>,
+): AlphaCleanConfig {
+  const next: AlphaCleanConfig = { ...base, ...patch };
+  return {
+    ...next,
+    tolerance: Math.max(10, Math.min(50, Math.round(next.tolerance))),
+    erosion: Math.max(0, Math.min(3, Math.round(next.erosion))),
+    feather: Math.max(0, Math.min(3, Math.round(next.feather))),
+    despill: Number(Math.max(0, Math.min(1, next.despill)).toFixed(2)),
+    pocketThreshold: Math.max(200, Math.min(20000, Math.round(next.pocketThreshold))),
+  };
+}
+
 export const EYE_SAFE_BOX = {
   xMin: 0.18,
   xMax: 0.82,

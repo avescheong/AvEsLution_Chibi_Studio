@@ -148,6 +148,35 @@ export function buildGeminiWebchatPrompt(project: ChibiProject): string {
   return buildProtectedBridgeDirective(project);
 }
 
+function formatSrtTimestamp(sec: number): string {
+  const clamped = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = Math.floor(clamped % 60);
+  const ms = Math.round((clamped - Math.floor(clamped)) * 1000);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const pad3 = (n: number) => String(Math.min(999, n)).padStart(3, '0');
+  return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)},${pad3(ms)}`;
+}
+
+export function buildCaptionsSrt(captions: ChibiProject['storyboard']['captions']): string {
+  return captions
+    .map((cap, idx) => {
+      const text = cap.text || cap.words.map((item) => item.w).join(' ');
+      return `${idx + 1}\n${formatSrtTimestamp(cap.start)} --> ${formatSrtTimestamp(cap.end)}\n${text}\n`;
+    })
+    .join('\n');
+}
+
+function guessAudioExt(fileName?: string, dataUrl?: string): string {
+  const fromName = (fileName || '').match(/\.(mp3|wav|m4a|ogg|webm)$/i)?.[1]?.toLowerCase();
+  if (fromName) return fromName;
+  const fromMime = (dataUrl || '').match(/^data:audio\/([a-z0-9]+)/i)?.[1]?.toLowerCase();
+  if (fromMime === 'mpeg') return 'mp3';
+  if (fromMime === 'x-wav' || fromMime === 'wave') return 'wav';
+  return fromMime || 'wav';
+}
+
 export function buildProjectZipBundle(project: ChibiProject): {
   bytes: Uint8Array;
   fileCount: number;
@@ -169,10 +198,37 @@ export function buildProjectZipBundle(project: ChibiProject): {
   );
   const storyboardJson = JSON.stringify(project.storyboard, null, 2);
   const bridgeHandoff = buildProtectedBridgeDirective(project);
+  const captionsSrt = buildCaptionsSrt(project.storyboard.captions || []);
+  const howToGuide = [
+    `AvEsLuTion Chibi Studio — Episode Package Guide`,
+    `Episode: ${project.storyboard.meta.title || project.name}`,
+    `================================================`,
+    ``,
+    `WHAT IS INSIDE THIS ZIP:`,
+    `- sets/                 16:9 painted background scenes`,
+    `- sprites/              Transparent PNG chibi characters (chroma-keyed)`,
+    `- vo/                   Master voiceover audio (and any per-scene clips)`,
+    `- captions.srt          Time-synced subtitles ready for CapCut, Premiere, DaVinci, or YouTube`,
+    `- storyboard.json       Complete timed shot list, actor positions, camera moves & overlays`,
+    `- story_bible.json      Character visual DNA & location descriptions`,
+    `- vo_manifest.json      Voiceover script segments & durations`,
+    ``,
+    `HOW TO USE THIS PACKAGE:`,
+    `1. Edit in CapCut / Premiere Pro / DaVinci Resolve:`,
+    `   - Unzip this folder.`,
+    `   - Import vo/master_voiceover.* onto your audio track.`,
+    `   - Import captions.srt for instant time-synced captions.`,
+    `   - Drop sets/ on your background track and sprites/ on top (already transparent PNGs).`,
+    ``,
+    `2. Or render automatically on your computer:`,
+    `   - Re-open AvEsLuTion Chibi Studio locally and click "Render Local 1080p MP4" on Step 9 Export.`,
+  ].join('\n');
 
+  entries.push({ name: 'README_HOW_TO_USE.txt', data: encoder.encode(howToGuide) });
   entries.push({ name: 'story_bible.json', data: encoder.encode(storyBibleJson) });
   entries.push({ name: 'vo_manifest.json', data: encoder.encode(voManifestJson) });
   entries.push({ name: 'storyboard.json', data: encoder.encode(storyboardJson) });
+  entries.push({ name: 'captions.srt', data: encoder.encode(captionsSrt) });
   entries.push({ name: 'bridge_handoff.txt', data: encoder.encode(bridgeHandoff) });
 
   for (const [id, sprite] of Object.entries(project.sprites)) {
@@ -191,6 +247,14 @@ export function buildProjectZipBundle(project: ChibiProject): {
       if (bin) {
         entries.push({ name: `sets/${id}.png`, data: bin });
       }
+    }
+  }
+
+  if (project.vo.masterAudioDataUrl) {
+    const bin = dataUrlToBytes(project.vo.masterAudioDataUrl);
+    if (bin) {
+      const ext = guessAudioExt(project.vo.masterAudioFileName, project.vo.masterAudioDataUrl);
+      entries.push({ name: `vo/master_voiceover.${ext}`, data: bin });
     }
   }
 

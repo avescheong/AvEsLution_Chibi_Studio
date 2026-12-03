@@ -664,21 +664,6 @@ export function Step6StageEditor({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => voInputRef.current?.click()}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
-              hasVoAudio
-                ? 'border-emerald-500/80 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
-                : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
-            }`}
-          >
-            <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="max-w-[140px] truncate">
-              {hasVoAudio ? `VO: ${activeVoFile || 'Loaded'}` : 'Load Voiceover'}
-            </span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
               playUiClick('soft');
               setShowSafeGuide((v) => !v);

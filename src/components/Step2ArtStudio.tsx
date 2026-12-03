@@ -7,10 +7,12 @@ import {
   Download,
   ExternalLink,
   Image as ImageIcon,
+  RotateCcw,
   Sliders,
   Sparkles,
   Upload,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -21,7 +23,12 @@ import type {
   SpriteAsset,
   StudioMode,
 } from '../types/studio';
-import { processChromaAndAudit } from '../utils/alphaProcessor';
+import {
+  BULK_ALPHA_PRESETS,
+  DEFAULT_ALPHA_CONFIG,
+  mergeAlphaCleanConfig,
+  processChromaAndAudit,
+} from '../utils/alphaProcessor';
 import { analyzeSmartChroma, type ExpressionVariant } from '../utils/chromaGuard';
 import {
   buildBulkBackgroundSceneBatchPrompt,
@@ -82,6 +89,7 @@ interface Step2ArtStudioProps {
   project: ChibiProject;
   studioMode: StudioMode;
   onUpdateSprite: (id: string, patch: Partial<SpriteAsset>) => void;
+  onBatchUpdateSprites?: (patches: Record<string, Partial<SpriteAsset>>) => void;
   onCloneExpression: (baseId: string, variant: ExpressionVariant) => void;
   onUploadSetImage: (setId: string, dataUrl: string) => void;
   onNextStep: () => void;
@@ -103,6 +111,7 @@ export function Step2ArtStudio({
   project,
   studioMode,
   onUpdateSprite,
+  onBatchUpdateSprites,
   onCloneExpression,
   onUploadSetImage,
   onNextStep,
@@ -130,6 +139,12 @@ export function Step2ArtStudio({
   const [castBatchMode, setCastBatchMode] = useState<'single6x6' | 'batch3x3'>('single6x6');
   const [activeCastBatch, setActiveCastBatch] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
+  const [bulkConfig, setBulkConfig] = useState<AlphaCleanConfig>(() => ({
+    ...DEFAULT_ALPHA_CONFIG,
+  }));
+  const [bulkScope, setBulkScope] = useState<'all' | 'filtered'>('all');
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkSummary, setBulkSummary] = useState<string | null>(null);
   const [lastSheet, setLastSheet] = useState<{
     targetType: 'cast' | 'scenes';
     dataUrl: string;
@@ -452,20 +467,119 @@ export function Step2ArtStudio({
     sprite: SpriteAsset,
     patch: Partial<SpriteAsset['config']>,
   ) => {
-    const nextConfig = { ...sprite.config, ...patch };
+    const nextConfig = mergeAlphaCleanConfig(sprite.config, patch);
     onUpdateSprite(sprite.id, { config: nextConfig });
-    if (!sprite.rawDataUrl) return;
+    const sourceUrl = sprite.rawDataUrl || sprite.cleanDataUrl;
+    if (!sourceUrl) return;
     setIsProcessing(sprite.id);
     try {
-      const { cleanDataUrl, audit } = await keyImageDataUrlInBrowser(
-        sprite.rawDataUrl,
-        nextConfig,
-      );
+      const { cleanDataUrl, audit } = await keyImageDataUrlInBrowser(sourceUrl, nextConfig);
       onUpdateSprite(sprite.id, { config: nextConfig, cleanDataUrl, audit });
     } finally {
       setIsProcessing(null);
     }
   };
+
+  const castGroupsAndFiltered = useMemo(() => {
+    const groupMap = new Map<string, number>();
+    for (const sp of spriteList) {
+      const ch = project.storyBible.characters.find((c) => c.id === sp.id);
+      const group =
+        ch?.base_character || (ch?.name || sp.label).replace(/\s*\([^)]*\)\s*$/, '').trim();
+      groupMap.set(group, (groupMap.get(group) || 0) + 1);
+    }
+    const groups = Array.from(groupMap.entries());
+    const filteredSprites =
+      castGroupFilter === 'all'
+        ? spriteList
+        : spriteList.filter((sp) => {
+            const ch = project.storyBible.characters.find((c) => c.id === sp.id);
+            const group =
+              ch?.base_character ||
+              (ch?.name || sp.label).replace(/\s*\([^)]*\)\s*$/, '').trim();
+            return group === castGroupFilter;
+          });
+    return { groups, filteredSprites };
+  }, [castGroupFilter, project.storyBible.characters, spriteList]);
+
+  const bulkTargetSprites = useMemo(() => {
+    if (bulkScope === 'filtered' && castGroupFilter !== 'all') {
+      return castGroupsAndFiltered.filteredSprites;
+    }
+    return spriteList;
+  }, [bulkScope, castGroupFilter, castGroupsAndFiltered.filteredSprites, spriteList]);
+
+  const handleApplyBulkFineTune = useCallback(
+    async (configOverride?: AlphaCleanConfig) => {
+      const targets = bulkTargetSprites;
+      if (targets.length === 0 || bulkProgress) return;
+      const cfg = configOverride ? mergeAlphaCleanConfig(DEFAULT_ALPHA_CONFIG, configOverride) : bulkConfig;
+      setBulkSummary(null);
+      setBulkProgress({ done: 0, total: targets.length });
+
+      const patches: Record<string, Partial<SpriteAsset>> = {};
+      let passedCount = 0;
+      let processedCount = 0;
+
+      try {
+        for (let i = 0; i < targets.length; i++) {
+          const sp = targets[i];
+          const nextConfig = mergeAlphaCleanConfig(sp.config, {
+            mode: cfg.mode,
+            tolerance: cfg.tolerance,
+            erosion: cfg.erosion,
+            feather: cfg.feather,
+            despill: cfg.despill,
+          });
+          const sourceUrl = sp.rawDataUrl || sp.cleanDataUrl;
+          if (sourceUrl) {
+            try {
+              const { cleanDataUrl, audit } = await keyImageDataUrlInBrowser(sourceUrl, nextConfig);
+              patches[sp.id] = { config: nextConfig, cleanDataUrl, audit };
+              if (audit.passed) passedCount++;
+              processedCount++;
+            } catch {
+              patches[sp.id] = { config: nextConfig };
+            }
+          } else {
+            patches[sp.id] = { config: nextConfig };
+          }
+          setBulkProgress({ done: i + 1, total: targets.length });
+          if ((i + 1) % 2 === 0) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+
+        if (onBatchUpdateSprites) {
+          onBatchUpdateSprites(patches);
+        } else {
+          for (const [id, patch] of Object.entries(patches)) {
+            onUpdateSprite(id, patch);
+          }
+        }
+
+        const scopeLabel =
+          bulkScope === 'filtered' && castGroupFilter !== 'all'
+            ? `${castGroupFilter} sprites`
+            : 'cast sprites';
+        setBulkSummary(
+          `Updated ${processedCount}/${targets.length} ${scopeLabel} · ${passedCount}/${processedCount || targets.length} passed QA (Tol ${cfg.tolerance} · Despill ${Math.round(cfg.despill * 100)}% · Erode ${cfg.erosion}px · Feather ${cfg.feather}px)`,
+        );
+        playUiClick('confirm');
+      } finally {
+        setBulkProgress(null);
+      }
+    },
+    [
+      bulkConfig,
+      bulkProgress,
+      bulkScope,
+      bulkTargetSprites,
+      castGroupFilter,
+      onBatchUpdateSprites,
+      onUpdateSprite,
+    ],
+  );
 
   const copyPrompt = (key: string, prompt: string, msg: string) => {
     navigator.clipboard?.writeText(prompt).catch(() => {});
@@ -597,821 +711,600 @@ export function Step2ArtStudio({
         </button>
       </div>
 
-      {/* CLEAN 2-BUTTON BULK GEMINI BRIDGE DOCK */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOverId('bulk-zone');
-        }}
-        onDragLeave={() => setDragOverId(null)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOverId(null);
-          if (e.dataTransfer.files?.length) {
-            ingestBulkFiles(activeTab, e.dataTransfer.files, currentBulkStartIndex);
-          }
-        }}
-        className={`studio-card p-5 sm:p-6 rounded-2xl transition-all space-y-4 ${
-          dragOverId === 'bulk-zone'
-            ? 'ring-2 ring-amber-500 bg-amber-50/40 dark:bg-amber-500/10'
-            : ''
-        }`}
-      >
-        {/* Dedicated Section Counter Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-50">
-            {activeTab === 'scenes' ? (
-              <>
-                <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                <span>
-                  16:9 Background Scenes ({setList.length})
-                </span>
-              </>
-            ) : (
-              <>
-                <Users className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                <span>
-                  Chibi Cast Characters ({spriteList.length})
-                </span>
-              </>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {canUse2x2SceneBatch && (
-              <div
-                role="group"
-                aria-label="Scene sheet layout mode"
-                className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5 text-[11px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiClick('soft');
-                    setSceneBatchMode('all');
-                  }}
-                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
-                    !is2x2BatchActive
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  All-in-One ({activeGridSpec.label})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiClick('soft');
-                    setSceneBatchMode('batch2x2');
-                  }}
-                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
-                    is2x2BatchActive
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  Exact 2×2 Batch
-                </button>
+      {/* 50/50 SPLIT WORKSPACE: Left Controls (+ Bulk Fine-Tune on Cast) · Right Asset Gallery */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        {/* LEFT HALF (50%): Bulk Gemini Bridge Dock + Quick Controls */}
+        <div className="space-y-5 min-w-0">
+          {/* CLEAN 2-BUTTON BULK GEMINI BRIDGE DOCK */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOverId('bulk-zone');
+            }}
+            onDragLeave={() => setDragOverId(null)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOverId(null);
+              if (e.dataTransfer.files?.length) {
+                ingestBulkFiles(activeTab, e.dataTransfer.files, currentBulkStartIndex);
+              }
+            }}
+            className={`studio-card p-5 sm:p-6 rounded-2xl transition-all space-y-4 ${
+              dragOverId === 'bulk-zone'
+                ? 'ring-2 ring-amber-500 bg-amber-50/40 dark:bg-amber-500/10'
+                : ''
+            }`}
+          >
+            {/* Dedicated Section Counter Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-50">
+                {activeTab === 'scenes' ? (
+                  <>
+                    <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <span>16:9 Background Sheets ({setList.length})</span>
+                  </>
+                ) : (
+                  <>
+                    <Users className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <span>Chibi Cast Sheets ({spriteList.length})</span>
+                  </>
+                )}
               </div>
-            )}
 
-            {activeTab === 'cast' && spriteList.length > 9 && (
-              <div
-                role="group"
-                aria-label="Cast sheet grid mode"
-                className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5 text-[11px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiClick('soft');
-                    setCastBatchMode('single6x6');
-                  }}
-                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
-                    !isCastBatchActive
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  1 Sheet ({computeBulkGridSpec(spriteList.length).label})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiClick('soft');
-                    setCastBatchMode('batch3x3');
-                  }}
-                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
-                    isCastBatchActive
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  Crisp 3×3 Batches
-                </button>
-              </div>
-            )}
-
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-              {activeTab === 'scenes'
-                ? `${customSceneCount}/${setList.length} scenes uploaded`
-                : `${customSpriteCount}/${spriteList.length} characters uploaded`}
-            </span>
-          </div>
-        </div>
-
-        {/* Multi-Batch Selector Strip for 3×3 Scene Batches (1..5 batches = 9..45 scenes) */}
-        {is3x3BatchActive && sceneBatchCount > 1 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {Array.from({ length: sceneBatchCount }).map((_, bIdx) => {
-                const start = bIdx * 9;
-                const slice = setList.slice(start, start + 9);
-                const doneCount = slice.filter((s) => s.source === 'uploaded').length;
-                const isCurr = bIdx === safeSceneBatch;
-                return (
-                  <button
-                    key={bIdx}
-                    type="button"
-                    onClick={() => {
-                      playUiClick('soft');
-                      setActiveSceneBatch(bIdx);
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                      isCurr
-                        ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
-                        : doneCount === slice.length && slice.length > 0
-                          ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
-                          : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-amber-500'
-                    }`}
+              <div className="flex flex-wrap items-center gap-2">
+                {canUse2x2SceneBatch && (
+                  <div
+                    role="group"
+                    aria-label="Scene sheet layout mode"
+                    className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5 text-[11px]"
                   >
-                    <span>Batch {bIdx + 1}</span>
-                    <span className="font-mono text-[10px] opacity-85">
-                      ({start + 1}–{start + slice.length} · {doneCount}/{slice.length})
-                    </span>
-                  </button>
-                );
-              })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setSceneBatchMode('all');
+                      }}
+                      className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
+                        !is2x2BatchActive
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      All ({activeGridSpec.label})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setSceneBatchMode('batch2x2');
+                      }}
+                      className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
+                        is2x2BatchActive
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      2×2 Batch
+                    </button>
+                  </div>
+                )}
+
+                {activeTab === 'cast' && spriteList.length > 9 && (
+                  <div
+                    role="group"
+                    aria-label="Cast sheet grid mode"
+                    className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setCastBatchMode('single6x6');
+                      }}
+                      className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                        !isCastBatchActive
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      1 Sheet ({computeBulkGridSpec(spriteList.length).label})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setCastBatchMode('batch3x3');
+                      }}
+                      className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                        isCastBatchActive
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      3×3 Batches
+                    </button>
+                  </div>
+                )}
+
+                <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {activeTab === 'scenes'
+                    ? `${customSceneCount}/${setList.length} uploaded`
+                    : `${customSpriteCount}/${spriteList.length} uploaded`}
+                </span>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowAllSceneBatchesInGallery((v) => !v)}
-              className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
-            >
-              {showAllSceneBatchesInGallery
-                ? `Filter to Batch ${safeSceneBatch + 1} only`
-                : `Show all ${setList.length} cards`}
-            </button>
-          </div>
-        )}
-
-        {/* Crisp 3×3 Cast Batch Strip (when user chooses Crisp 3×3 Batches for 10..36 cast) */}
-        {isCastBatchActive && castBatchCount > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            {Array.from({ length: castBatchCount }).map((_, bIdx) => {
-              const start = bIdx * 9;
-              const slice = spriteList.slice(start, start + 9);
-              const doneCount = slice.filter((s) => s.source === 'uploaded').length;
-              const isCurr = bIdx === safeCastBatch;
-              return (
-                <button
-                  key={bIdx}
-                  type="button"
-                  onClick={() => {
-                    playUiClick('soft');
-                    setActiveCastBatch(bIdx);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                    isCurr
-                      ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
-                      : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-amber-500'
-                  }`}
-                >
-                  <span>Batch {bIdx + 1}</span>
-                  <span className="font-mono text-[10px] opacity-85">
-                    ({start + 1}–{start + slice.length} · {doneCount}/{slice.length})
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* THE 2 MAIN BULK BUTTONS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <a
-            href={buildGeminiLaunchUrl(activeBulkPrompt)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() =>
-              copyPrompt(
-                `bulk-${activeTab}`,
-                activeBulkPrompt,
-                activeTab === 'scenes'
-                  ? is3x3BatchActive
-                    ? `Copied Scene Batch ${safeSceneBatch + 1}/${sceneBatchCount} (3×3 · Scenes ${safeSceneBatch * 9 + 1}–${Math.min(setList.length, (safeSceneBatch + 1) * 9)}) & opened Gemini!`
-                    : is2x2BatchActive
-                      ? `Copied Exact 2×2 Scenes 1–4 prompt & opened Gemini! Zero empty cells — upload with Button 2 to fill Scenes 1–4.`
-                      : `Copied ${activeGridSpec.label} Background Scenes Sheet prompt (${setList.length} scenes) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice.`
-                  : isCastBatchActive
-                    ? `Copied Cast Batch ${safeCastBatch + 1}/${castBatchCount} (3×3) & opened Gemini! Upload with Button 2 to auto-slice & key.`
-                    : `Copied ${activeGridSpec.label} Uniform-Chroma Cast Sheet prompt (${spriteList.length} characters) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice & clean.`,
-              )
-            }
-            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors text-center cursor-pointer"
-          >
-            {copiedKey === `bulk-${activeTab}` ? (
-              <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+            {/* Multi-Batch Selector Strip for 3×3 Scene Batches */}
+            {is3x3BatchActive && sceneBatchCount > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Array.from({ length: sceneBatchCount }).map((_, bIdx) => {
+                    const start = bIdx * 9;
+                    const slice = setList.slice(start, start + 9);
+                    const doneCount = slice.filter((s) => s.source === 'uploaded').length;
+                    const isCurr = bIdx === safeSceneBatch;
+                    return (
+                      <button
+                        key={bIdx}
+                        type="button"
+                        onClick={() => {
+                          playUiClick('soft');
+                          setActiveSceneBatch(bIdx);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                          isCurr
+                            ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                            : doneCount === slice.length && slice.length > 0
+                              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-amber-500'
+                        }`}
+                      >
+                        <span>Batch {bIdx + 1}</span>
+                        <span className="font-mono text-[10px] opacity-85">
+                          ({start + 1}–{start + slice.length} · {doneCount}/{slice.length})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
-            <span className="truncate">
-              {copiedKey === `bulk-${activeTab}`
-                ? 'Grid Sheet Prompt Copied · Opening Gemini'
-                : activeTab === 'scenes'
-                  ? is3x3BatchActive
-                    ? `1. Copy Batch ${safeSceneBatch + 1} (3×3 · #${safeSceneBatch * 9 + 1}–${Math.min(setList.length, (safeSceneBatch + 1) * 9)}) & Gemini`
-                    : is2x2BatchActive
-                      ? '1. Copy Exact 2×2 (Scenes 1–4) & Open Gemini'
-                      : `1. Copy ${activeGridSpec.label} Scenes Sheet & Open Gemini`
-                  : isCastBatchActive
-                    ? `1. Copy Cast Batch ${safeCastBatch + 1} (3×3) & Gemini`
-                    : `1. Copy ${activeGridSpec.label} Cast Sheet & Open Gemini`}
-            </span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
-          </a>
 
-          <button
-            type="button"
-            onClick={() => {
-              playUiClick('soft');
-              bulkStartSlotRef.current = currentBulkStartIndex;
-              bulkFileInputRef.current?.click();
-            }}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 hover:border-amber-500 transition-colors cursor-pointer"
-          >
-            <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">
-              {isProcessing === 'bulk-sheet'
-                ? 'Auto-Slicing Gemini Sheet…'
-                : activeTab === 'scenes'
-                  ? is3x3BatchActive
-                    ? `2. Upload Batch ${safeSceneBatch + 1} Sheet (Auto-Splits)`
-                    : is2x2BatchActive
-                      ? '2. Upload 2×2 Sheet (Fills Scenes 1–4)'
-                      : '2. Upload Gemini Sheet (Auto-Splits)'
-                  : isCastBatchActive
-                    ? `2. Upload Batch ${safeCastBatch + 1} Sheet (Splits & Keys)`
-                    : '2. Upload Gemini Sheet (Auto-Splits & Keys)'}
-            </span>
-          </button>
-        </div>
+            {/* Crisp 3×3 Cast Batch Strip */}
+            {isCastBatchActive && castBatchCount > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {Array.from({ length: castBatchCount }).map((_, bIdx) => {
+                  const start = bIdx * 9;
+                  const slice = spriteList.slice(start, start + 9);
+                  const doneCount = slice.filter((s) => s.source === 'uploaded').length;
+                  const isCurr = bIdx === safeCastBatch;
+                  return (
+                    <button
+                      key={bIdx}
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setActiveCastBatch(bIdx);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        isCurr
+                          ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-amber-500'
+                      }`}
+                    >
+                      <span>Batch {bIdx + 1}</span>
+                      <span className="font-mono text-[10px] opacity-85">
+                        ({start + 1}–{start + slice.length} · {doneCount}/{slice.length})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-        {/* Extra Scenes Bar when Exact 2×2 Batch Mode is active for 5–8 scenes */}
-        {is2x2BatchActive && setList.length > 4 && (
-          <div className="px-3.5 py-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-slate-700 dark:text-slate-300">
-              Remaining scene{setList.length - 4 === 1 ? '' : 's'} ({setList.slice(4).map((s) => s.name).join(', ')}):
-              generate separately for exact 16:9 framing.
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
+            {/* THE 2 MAIN BULK BUTTONS */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
-                href={buildGeminiLaunchUrl(bulkScenesBatch2Prompt)}
+                href={buildGeminiLaunchUrl(activeBulkPrompt)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>
                   copyPrompt(
-                    'bulk-scenes-b2',
-                    bulkScenesBatch2Prompt,
-                    `Copied prompt for Scene${setList.length - 4 === 1 ? ` "${setList[4]?.name}"` : `s 5–${setList.length}`} & opened Gemini!`,
+                    `bulk-${activeTab}`,
+                    activeBulkPrompt,
+                    activeTab === 'scenes'
+                      ? is3x3BatchActive
+                        ? `Copied Scene Batch ${safeSceneBatch + 1}/${sceneBatchCount} (3×3 · Scenes ${safeSceneBatch * 9 + 1}–${Math.min(setList.length, (safeSceneBatch + 1) * 9)}) & opened Gemini!`
+                        : is2x2BatchActive
+                          ? `Copied Exact 2×2 Scenes 1–4 prompt & opened Gemini! Zero empty cells — upload with Button 2 to fill Scenes 1–4.`
+                          : `Copied ${activeGridSpec.label} Background Scenes Sheet prompt (${setList.length} scenes) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice.`
+                      : isCastBatchActive
+                        ? `Copied Cast Batch ${safeCastBatch + 1}/${castBatchCount} (3×3) & opened Gemini! Upload with Button 2 to auto-slice & key.`
+                        : `Copied ${activeGridSpec.label} Uniform-Chroma Cast Sheet prompt (${spriteList.length} characters) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice & clean.`,
                   )
                 }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 font-semibold cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors text-center whitespace-nowrap cursor-pointer"
               >
-                {copiedKey === 'bulk-scenes-b2' ? <Check className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
-                Copy {setList.length === 5 ? `Scene 5 (${setList[4]?.name})` : `Scenes 5–${setList.length}`} & Open Gemini
+                {copiedKey === `bulk-${activeTab}` ? (
+                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">
+                  {copiedKey === `bulk-${activeTab}`
+                    ? 'Prompt Copied'
+                    : activeTab === 'scenes'
+                      ? is3x3BatchActive
+                        ? `1. Copy Batch ${safeSceneBatch + 1} Prompt`
+                        : is2x2BatchActive
+                          ? '1. Copy 2×2 Scenes Prompt'
+                          : `1. Copy ${activeGridSpec.label} Scenes Prompt`
+                      : isCastBatchActive
+                        ? `1. Copy Cast Batch ${safeCastBatch + 1}`
+                        : `1. Copy ${activeGridSpec.label} Cast Prompt`}
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
               </a>
+
               <button
                 type="button"
                 onClick={() => {
                   playUiClick('soft');
-                  bulkStartSlotRef.current = 4;
+                  bulkStartSlotRef.current = currentBulkStartIndex;
                   bulkFileInputRef.current?.click();
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-[13px] font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 hover:border-amber-500 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Upload className="w-3 h-3" />
-                Upload into Scene{setList.length > 5 ? `s 5–${setList.length}` : ' 5'}
+                <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {isProcessing === 'bulk-sheet'
+                    ? 'Auto-Slicing Sheet…'
+                    : activeTab === 'scenes'
+                      ? is3x3BatchActive
+                        ? `2. Upload Batch ${safeSceneBatch + 1} Sheet`
+                        : is2x2BatchActive
+                          ? '2. Upload 2×2 Sheet'
+                          : '2. Upload Scenes Sheet'
+                      : isCastBatchActive
+                        ? `2. Upload Cast Batch ${safeCastBatch + 1}`
+                        : '2. Upload Cast Sheet'}
+                </span>
               </button>
             </div>
-          </div>
-        )}
 
-        {/* Compact Re-Split Adjuster Strip (only appears after uploading a single Gemini sheet) */}
-        {lastSheet && lastSheet.targetType === activeTab && (
-          <div
-            data-testid="sheet-split-bar"
-            className="px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-xs"
-          >
-            <span className="text-slate-600 dark:text-slate-300">
-              Sheet split:{' '}
-              <strong className="text-slate-900 dark:text-slate-100">
-                {lastSheet.activeSplit}
-              </strong>{' '}
-              ({lastSheet.panelCount} panel{lastSheet.panelCount === 1 ? '' : 's'})
-            </span>
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  { label: 'Auto', mode: 'auto' as const },
-                  { label: '2×2', mode: { cols: 2, rows: 2 } },
-                  { label: '3×2', mode: { cols: 3, rows: 2 } },
-                  { label: '3×3', mode: { cols: 3, rows: 3 } },
-                  { label: '4×4', mode: { cols: 4, rows: 4 } },
-                  { label: '5×5', mode: { cols: 5, rows: 5 } },
-                  { label: '6×6', mode: { cols: 6, rows: 6 } },
-                  { label: '1×1', mode: { cols: 1, rows: 1 } },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() =>
-                    applyContactSheet(
-                      lastSheet.targetType,
-                      lastSheet.dataUrl,
-                      opt.mode,
-                      undefined,
-                      lastSheet.startSlotIndex || 0,
-                    )
-                  }
-                  className="px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 font-mono text-[11px] cursor-pointer"
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+            {/* Extra Scenes Bar when Exact 2×2 Batch Mode is active for 5–8 scenes */}
+            {is2x2BatchActive && setList.length > 4 && (
+              <div className="px-3.5 py-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-700 dark:text-slate-300">
+                  Remaining scene{setList.length - 4 === 1 ? '' : 's'} ({setList.slice(4).map((s) => s.name).join(', ')}):
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={buildGeminiLaunchUrl(bulkScenesBatch2Prompt)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      copyPrompt(
+                        'bulk-scenes-b2',
+                        bulkScenesBatch2Prompt,
+                        `Copied prompt for Scene${setList.length - 4 === 1 ? ` "${setList[4]?.name}"` : `s 5–${setList.length}`} & opened Gemini!`,
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 font-semibold cursor-pointer"
+                  >
+                    {copiedKey === 'bulk-scenes-b2' ? <Check className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
+                    Copy {setList.length === 5 ? `Scene 5` : `Scenes 5–${setList.length}`} Prompt
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiClick('soft');
+                      bulkStartSlotRef.current = 4;
+                      bulkFileInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    Upload Scene{setList.length > 5 ? `s 5–${setList.length}` : ' 5'}
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {statusMsg && (
-          <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 text-xs text-emerald-800 dark:text-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <span className="font-medium">{statusMsg}</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {uploadedReady && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiClick('step');
-                    onNextStep();
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusMsg(null);
-                  setUploadedReady(false);
-                }}
-                aria-label="Dismiss notice"
-                className="p-1 text-emerald-600 dark:text-emerald-400 hover:opacity-75 cursor-pointer"
+            {/* Compact Re-Split Adjuster Strip */}
+            {lastSheet && lastSheet.targetType === activeTab && (
+              <div
+                data-testid="sheet-split-bar"
+                className="px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-xs"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+                <span className="text-slate-600 dark:text-slate-300">
+                  Sheet split:{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {lastSheet.activeSplit}
+                  </strong>{' '}
+                  ({lastSheet.panelCount} panel{lastSheet.panelCount === 1 ? '' : 's'})
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { label: 'Auto', mode: 'auto' as const },
+                      { label: '2×2', mode: { cols: 2, rows: 2 } },
+                      { label: '3×2', mode: { cols: 3, rows: 2 } },
+                      { label: '3×3', mode: { cols: 3, rows: 3 } },
+                      { label: '4×4', mode: { cols: 4, rows: 4 } },
+                      { label: '5×5', mode: { cols: 5, rows: 5 } },
+                      { label: '6×6', mode: { cols: 6, rows: 6 } },
+                      { label: '1×1', mode: { cols: 1, rows: 1 } },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() =>
+                        applyContactSheet(
+                          lastSheet.targetType,
+                          lastSheet.dataUrl,
+                          opt.mode,
+                          undefined,
+                          lastSheet.startSlotIndex || 0,
+                        )
+                      }
+                      className="px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 font-mono text-[11px] cursor-pointer"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-      {/* 16:9 BACKGROUND SCENES GALLERY */}
-      {activeTab === 'scenes' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {visibleScenes.map(({ setAsset, idx }) => {
-            const loc = project.storyBible.locations.find((l) => l.id === setAsset.id);
-            const isSelected = selectedId === setAsset.id;
-            const isDrag = dragOverId === setAsset.id;
+            {statusMsg && (
+              <div className="p-3.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 text-xs text-emerald-800 dark:text-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <span className="font-medium">{statusMsg}</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {uploadedReady && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiClick('step');
+                        onNextStep();
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusMsg(null);
+                      setUploadedReady(false);
+                    }}
+                    aria-label="Dismiss notice"
+                    className="p-1 text-emerald-600 dark:text-emerald-400 hover:opacity-75 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* STEP 5 (SCENES) LEFT INSPECTOR: Selected Scene Preview & Single Replace */}
+          {activeTab === 'scenes' && (() => {
+            const selectedSet = project.sets[selectedId] || setList[0];
+            if (!selectedSet) return null;
+            const selectedIdx = Math.max(0, setList.findIndex((s) => s.id === selectedSet.id));
+            const loc = project.storyBible.locations.find((l) => l.id === selectedSet.id);
             const singlePrompt = loc
               ? buildSetArtBridgePrompt(loc)
-              : `Generate a wide 16:9 animated storybook background scene of ${setAsset.name} with zero characters.`;
+              : `Generate a wide 16:9 animated storybook background scene of ${selectedSet.name} with zero characters.`;
 
             return (
-              <div
-                key={setAsset.id}
-                onClick={() => setSelectedId(setAsset.id)}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverId(setAsset.id);
-                }}
-                onDragLeave={() => setDragOverId(null)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverId(null);
-                  setSelectedId(setAsset.id);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) ingestSingleImage('scenes', setAsset.id, file);
-                }}
-                className={`studio-card p-3.5 rounded-2xl transition-all space-y-2.5 ${
-                  isDrag
-                    ? 'ring-2 ring-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
-                    : isSelected
-                      ? 'ring-2 ring-amber-500/80 dark:ring-amber-400/70'
-                      : 'hover:border-slate-300 dark:hover:border-slate-700'
-                }`}
-              >
-                <div className="aspect-video rounded-lg overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div className="studio-card p-5 rounded-2xl space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Selected Scene #{selectedIdx + 1} · {selectedSet.lighting === 'night' ? 'Twilight' : 'Daylight'}
+                    </div>
+                    <h2 className="font-display text-sm font-bold text-slate-950 dark:text-slate-50 truncate mt-0.5">
+                      {selectedSet.name}
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400 inline-flex items-center gap-1 shrink-0">
+                    <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
+                    Ctrl+V Ready
+                  </span>
+                </div>
+
+                <div className="aspect-video rounded-xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800">
                   <img
-                    src={setAsset.dataUrl}
-                    alt={setAsset.name}
+                    src={selectedSet.dataUrl}
+                    alt={selectedSet.name}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                 </div>
 
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
-                      <span className="font-mono text-xs text-slate-400 mr-1.5">#{idx + 1}</span>
-                      {setAsset.name}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
-                      <span>{setAsset.lighting === 'night' ? 'Twilight' : 'Daylight'}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {isSelected ? 'Press Ctrl+V or drop image' : 'Click to paste (Ctrl+V)'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <a
-                      href={buildGeminiLaunchUrl(singlePrompt)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Copy single scene prompt & open Gemini"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedId(setAsset.id);
-                        copyPrompt(
-                          setAsset.id,
-                          singlePrompt,
-                          `Copied single scene "${setAsset.name}" prompt & opened Gemini!`,
-                        );
-                      }}
-                      className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-500 cursor-pointer"
-                    >
-                      {copiedKey === setAsset.id ? 'Copied' : '1-Scene'}
-                    </a>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        uploadTargetRef.current = { type: 'scenes', id: setAsset.id };
-                        setSelectedId(setAsset.id);
-                        singleFileInputRef.current?.click();
-                      }}
-                      className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-500 cursor-pointer"
-                    >
-                      Replace
-                    </button>
-                  </div>
+                {loc?.architecture_and_landmarks && (
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
+                    {loc.architecture_and_landmarks}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <a
+                    href={buildGeminiLaunchUrl(singlePrompt)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      copyPrompt(
+                        selectedSet.id,
+                        singlePrompt,
+                        `Copied single scene "${selectedSet.name}" prompt & opened Gemini!`,
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-amber-500 transition-colors cursor-pointer"
+                  >
+                    {copiedKey === selectedSet.id ? 'Copied Single Prompt' : 'Copy Single Scene Prompt'}
+                    <ExternalLink className="w-3 h-3 opacity-70" aria-hidden="true" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      uploadTargetRef.current = { type: 'scenes', id: selectedSet.id };
+                      singleFileInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:border-amber-500 transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" aria-hidden="true" />
+                    Replace This Scene
+                  </button>
                 </div>
               </div>
             );
-          })}
-        </div>
-      )}
+          })()}
 
-      {/* CAST CHARACTERS GALLERY */}
-      {activeTab === 'cast' && (() => {
-        const groupMap = new Map<string, number>();
-        for (const sp of spriteList) {
-          const ch = project.storyBible.characters.find((c) => c.id === sp.id);
-          const group =
-            ch?.base_character ||
-            (ch?.name || sp.label).replace(/\s*\([^)]*\)\s*$/, '').trim();
-          groupMap.set(group, (groupMap.get(group) || 0) + 1);
-        }
-        const groups = Array.from(groupMap.entries());
-        const filteredSprites =
-          castGroupFilter === 'all'
-            ? spriteList
-            : spriteList.filter((sp) => {
-                const ch = project.storyBible.characters.find((c) => c.id === sp.id);
-                const group =
-                  ch?.base_character ||
-                  (ch?.name || sp.label).replace(/\s*\([^)]*\)\s*$/, '').trim();
-                return group === castGroupFilter;
-              });
-        const selectedSprite = project.sprites[selectedId] || spriteList[0];
+          {/* STEP 6 (CAST) LEFT QUICK CONTROL: FINE-TUNE ALL CAST SPRITES AT ONCE */}
+          {activeTab === 'cast' && (
+            <div
+              data-testid="bulk-sprite-finetune"
+              className="studio-card p-5 sm:p-6 rounded-2xl space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50 inline-flex items-center gap-2">
+                    <Wand2 className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    Quick Fine-Tune All Sprites
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Dial in chroma tolerance, rim despill, and edge cleanup once and apply across your cast.
+                  </p>
+                </div>
 
-        return (
-          <div className="space-y-4">
-            {/* Base Character Filter Strip + Quick Expression Cloner */}
-            <div className="studio-card p-4 rounded-2xl space-y-3">
-              {spriteList.length > 4 && groups.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCastGroupFilter('all')}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
-                      castGroupFilter === 'all'
-                        ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
+                {castGroupFilter !== 'all' && (
+                  <div
+                    role="group"
+                    aria-label="Bulk fine-tune target scope"
+                    className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5 text-[11px]"
                   >
-                    All Cast ({spriteList.length})
-                  </button>
-                  {groups.map(([gName, count]) => (
                     <button
-                      key={gName}
                       type="button"
-                      onClick={() => setCastGroupFilter(gName)}
-                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
-                        castGroupFilter === gName
-                          ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      onClick={() => setBulkScope('all')}
+                      className={`px-2 py-1 rounded-[6px] font-semibold cursor-pointer ${
+                        bulkScope === 'all'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
-                      {gName} ({count})
+                      All ({spriteList.length})
                     </button>
-                  ))}
-                </div>
-              )}
-
-              {selectedSprite && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mr-1">
-                    Add Pose/Emotion for {selectedSprite.label}:
-                  </span>
-                  {EXPRESSION_PRESETS.map((preset) => (
                     <button
-                      key={preset.id}
                       type="button"
-                      onClick={() => {
-                        playUiClick('confirm');
-                        onCloneExpression(selectedSprite.id, preset.id);
-                      }}
-                      className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                      onClick={() => setBulkScope('filtered')}
+                      className={`px-2 py-1 rounded-[6px] font-semibold cursor-pointer ${
+                        bulkScope === 'filtered'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
                     >
-                      + {preset.label}
+                      {castGroupFilter} ({castGroupsAndFiltered.filteredSprites.length})
                     </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {filteredSprites.map((sprite) => {
-                const bibleChar =
-                  project.storyBible.characters.find((c) => c.id === sprite.id) ||
-                  project.storyBible.characters[0];
-                const chroma = bibleChar ? analyzeSmartChroma(bibleChar) : null;
-                const isSelected = selectedId === sprite.id;
-                const isDrag = dragOverId === sprite.id;
-                const busy = isProcessing === sprite.id;
-                const singlePrompt = bibleChar
-                  ? buildSpriteArtBridgePrompt({ ...bibleChar, name: sprite.label })
-                  : `Generate a 1:1 2D cute chibi character of ${sprite.label} on #00FF00 green backdrop.`;
-
-                return (
-                  <div
-                    key={sprite.id}
-                    onClick={() => setSelectedId(sprite.id)}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragOverId(sprite.id);
-                    }}
-                    onDragLeave={() => setDragOverId(null)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragOverId(null);
-                      setSelectedId(sprite.id);
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) ingestSingleImage('cast', sprite.id, file);
-                    }}
-                    className={`studio-card p-4 rounded-2xl transition-all flex items-center gap-3.5 ${
-                      isDrag
-                        ? '!border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
-                        : isSelected
-                          ? '!border-amber-500/80 dark:!border-amber-400/70 ring-1 ring-amber-500/20'
-                          : 'hover:border-slate-300 dark:hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="relative w-20 h-20 rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800 shrink-0">
-                      <img
-                        src={sprite.cleanDataUrl || sprite.rawDataUrl}
-                        alt={sprite.label}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain p-1"
-                      />
-                      {busy && (
-                        <div className="absolute inset-0 bg-slate-950/70 text-[10px] font-semibold text-amber-300 flex items-center justify-center">
-                          Cleaning…
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
-                          {sprite.label}
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            playUiClick('soft');
-                            setFineTuneId(fineTuneId === sprite.id ? null : sprite.id);
-                            setSelectedId(sprite.id);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 shrink-0 cursor-pointer"
-                        >
-                          <Sliders className="w-3 h-3" aria-hidden="true" />
-                          Fine-Tune
-                        </button>
-                      </div>
-
-                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                        <span
-                          className={
-                            chroma?.effective === 'magenta'
-                              ? 'text-fuchsia-600 dark:text-fuchsia-400 font-medium'
-                              : 'text-emerald-600 dark:text-emerald-400 font-medium'
-                          }
-                        >
-                          {chroma?.effective === 'magenta' ? 'Magenta' : 'Green'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                          {sprite.source === 'uploaded' ? 'Custom' : 'Ready'}
-                        </span>
-                      </div>
-
-                      {(bibleChar?.emotion || bibleChar?.expression || bibleChar?.action_pose) && (
-                        <div className="flex flex-wrap gap-1 text-[10px]">
-                          {(bibleChar.emotion || bibleChar.expression) && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 truncate max-w-[160px]">
-                              {bibleChar.emotion || bibleChar.expression}
-                            </span>
-                          )}
-                          {bibleChar.action_pose && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 truncate max-w-[160px]">
-                              {bibleChar.action_pose}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <a
-                          href={buildGeminiLaunchUrl(singlePrompt)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedId(sprite.id);
-                            copyPrompt(
-                              sprite.id,
-                              singlePrompt,
-                              `Copied "${sprite.label}" prompt & opened Gemini! Press Ctrl+V here after generating.`,
-                            );
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
-                        >
-                          {copiedKey === sprite.id ? 'Copied' : '1-Sprite Prompt'}
-                          <ExternalLink className="w-2.5 h-2.5 opacity-70" aria-hidden="true" />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            uploadTargetRef.current = { type: 'cast', id: sprite.id };
-                            setSelectedId(sprite.id);
-                            singleFileInputRef.current?.click();
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-500 cursor-pointer"
-                        >
-                          Replace
-                        </button>
-                        {isSelected && (
-                          <span className="text-[10px] text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5 ml-auto">
-                            <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
-                            Ctrl+V
-                          </span>
-                        )}
-                      </div>
-                    </div>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* PROGRESSIVE DISCLOSURE: Fine-Tune Chroma Keyer & Expression Cloner */}
-      {activeTab === 'cast' && activeFineTuneSprite && (
-        <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50">
-                Fine-Tune Alpha Keyer & Expressions — {activeFineTuneSprite.label}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
-                Rim spill: {activeFineTuneSprite.audit.rimSpillPixels}px · Halo:{' '}
-                {activeFineTuneSprite.audit.whiteHaloPct}% · Key:{' '}
-                {activeFineTuneSprite.audit.keyDetected.toUpperCase()}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFineTuneId(null)}
-              aria-label="Close fine-tune panel"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-5">
-            <div className="space-y-2.5">
-              <div className="relative aspect-square rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800">
-                <img
-                  src={activeFineTuneSprite.cleanDataUrl || activeFineTuneSprite.rawDataUrl}
-                  alt={activeFineTuneSprite.label}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain p-2"
-                />
-                {showEyeZone && (
-                  <div
-                    className="pointer-events-none absolute border border-dashed border-sky-400/90 bg-sky-400/10"
-                    style={{ left: '18%', top: '20%', width: '64%', height: '36%' }}
-                  />
                 )}
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showEyeZone}
-                    onChange={(e) => setShowEyeZone(e.target.checked)}
-                  />
-                  Eye-Zone
-                </label>
-                <a
-                  href={activeFineTuneSprite.cleanDataUrl || activeFineTuneSprite.rawDataUrl}
-                  download={`${activeFineTuneSprite.id}.png`}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline"
+
+              {/* 1-Click Bulk Presets */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  Quick Edge Presets
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {BULK_ALPHA_PRESETS.map((preset) => {
+                    const isActive =
+                      bulkConfig.tolerance === preset.patch.tolerance &&
+                      bulkConfig.erosion === preset.patch.erosion &&
+                      bulkConfig.feather === preset.patch.feather &&
+                      Math.round(bulkConfig.despill * 100) === Math.round((preset.patch.despill ?? 0) * 100);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          playUiClick('soft');
+                          setBulkConfig((prev) => mergeAlphaCleanConfig(prev, preset.patch));
+                        }}
+                        className={`px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                          isActive
+                            ? 'border-amber-500 bg-amber-50/80 dark:bg-amber-500/15 text-slate-950 dark:text-slate-50'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300 hover:border-amber-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold leading-tight">{preset.label}</div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate" title={preset.summary}>
+                          {preset.summary}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Key Mode Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Key Screen Mode
+                </span>
+                <div
+                  role="group"
+                  aria-label="Bulk chroma key mode"
+                  className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800"
                 >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  PNG
-                </a>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-950 w-fit">
-                {(['auto', 'green', 'magenta', 'white_smart'] as AlphaKeyMode[]).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => handleUpdateKeyerConfig(activeFineTuneSprite, { mode })}
-                    className={`px-2.5 py-1 text-xs font-mono rounded-md cursor-pointer ${
-                      activeFineTuneSprite.config.mode === mode
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-sm'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {mode}
-                  </button>
-                ))}
+                  {(['auto', 'green', 'magenta', 'white_smart'] as AlphaKeyMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => {
+                        playUiClick('soft');
+                        setBulkConfig((prev) => mergeAlphaCleanConfig(prev, { mode }));
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-mono rounded-md transition-colors cursor-pointer ${
+                        bulkConfig.mode === mode
+                          ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
               </div>
 
+              {/* 4 Shared Fine-Tune Sliders */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 dark:text-slate-300">Chroma Tolerance</span>
+                    <label htmlFor="bulk-tolerance" className="text-slate-600 dark:text-slate-300">
+                      Chroma Tolerance
+                    </label>
                     <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      {activeFineTuneSprite.config.tolerance}
+                      {bulkConfig.tolerance}
                     </span>
                   </div>
                   <input
+                    id="bulk-tolerance"
                     type="range"
                     min={10}
                     max={50}
-                    value={activeFineTuneSprite.config.tolerance}
+                    value={bulkConfig.tolerance}
                     onChange={(e) =>
-                      handleUpdateKeyerConfig(activeFineTuneSprite, {
-                        tolerance: Number(e.target.value),
-                      })
+                      setBulkConfig((prev) =>
+                        mergeAlphaCleanConfig(prev, { tolerance: Number(e.target.value) }),
+                      )
                     }
                     className="w-full"
                   />
@@ -1419,20 +1312,23 @@ export function Step2ArtStudio({
 
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 dark:text-slate-300">Rim Despill</span>
+                    <label htmlFor="bulk-despill" className="text-slate-600 dark:text-slate-300">
+                      Rim Despill
+                    </label>
                     <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      {Math.round(activeFineTuneSprite.config.despill * 100)}%
+                      {Math.round(bulkConfig.despill * 100)}%
                     </span>
                   </div>
                   <input
+                    id="bulk-despill"
                     type="range"
                     min={0}
                     max={100}
-                    value={Math.round(activeFineTuneSprite.config.despill * 100)}
+                    value={Math.round(bulkConfig.despill * 100)}
                     onChange={(e) =>
-                      handleUpdateKeyerConfig(activeFineTuneSprite, {
-                        despill: Number(e.target.value) / 100,
-                      })
+                      setBulkConfig((prev) =>
+                        mergeAlphaCleanConfig(prev, { despill: Number(e.target.value) / 100 }),
+                      )
                     }
                     className="w-full"
                   />
@@ -1440,20 +1336,23 @@ export function Step2ArtStudio({
 
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 dark:text-slate-300">Edge Erosion</span>
+                    <label htmlFor="bulk-erosion" className="text-slate-600 dark:text-slate-300">
+                      Edge Erosion
+                    </label>
                     <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      {activeFineTuneSprite.config.erosion} px
+                      {bulkConfig.erosion} px
                     </span>
                   </div>
                   <input
+                    id="bulk-erosion"
                     type="range"
                     min={0}
                     max={3}
-                    value={activeFineTuneSprite.config.erosion}
+                    value={bulkConfig.erosion}
                     onChange={(e) =>
-                      handleUpdateKeyerConfig(activeFineTuneSprite, {
-                        erosion: Number(e.target.value),
-                      })
+                      setBulkConfig((prev) =>
+                        mergeAlphaCleanConfig(prev, { erosion: Number(e.target.value) }),
+                      )
                     }
                     className="w-full"
                   />
@@ -1461,48 +1360,627 @@ export function Step2ArtStudio({
 
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 dark:text-slate-300">Edge Feather</span>
+                    <label htmlFor="bulk-feather" className="text-slate-600 dark:text-slate-300">
+                      Edge Feather
+                    </label>
                     <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      {activeFineTuneSprite.config.feather} px
+                      {bulkConfig.feather} px
                     </span>
                   </div>
                   <input
+                    id="bulk-feather"
                     type="range"
                     min={0}
                     max={3}
-                    value={activeFineTuneSprite.config.feather}
+                    value={bulkConfig.feather}
                     onChange={(e) =>
-                      handleUpdateKeyerConfig(activeFineTuneSprite, {
-                        feather: Number(e.target.value),
-                      })
+                      setBulkConfig((prev) =>
+                        mergeAlphaCleanConfig(prev, { feather: Number(e.target.value) }),
+                      )
                     }
                     className="w-full"
                   />
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 mr-1">
-                  Clone Expression:
-                </span>
-                {EXPRESSION_PRESETS.map((variant) => (
+              {/* Live Batch Progress Bar */}
+              {bulkProgress && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-amber-700 dark:text-amber-400">
+                    <span>Re-keying cast sprites…</span>
+                    <span>
+                      {bulkProgress.done}/{bulkProgress.total}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-500 transition-all duration-150"
+                      style={{
+                        width: `${Math.round((bulkProgress.done / Math.max(1, bulkProgress.total)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Apply All + Reset Defaults */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  data-testid="bulk-apply-sprites-btn"
+                  disabled={Boolean(bulkProgress) || bulkTargetSprites.length === 0}
+                  onClick={() => handleApplyBulkFineTune()}
+                  className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Sliders className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {bulkProgress
+                      ? `Cleaning ${bulkProgress.done}/${bulkProgress.total}…`
+                      : bulkScope === 'filtered' && castGroupFilter !== 'all'
+                        ? `Apply to ${bulkTargetSprites.length} ${castGroupFilter} Sprites`
+                        : `Apply to All ${bulkTargetSprites.length} Sprites`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="bulk-reset-sprites-btn"
+                  disabled={Boolean(bulkProgress) || bulkTargetSprites.length === 0}
+                  onClick={() => {
+                    const resetCfg = { ...DEFAULT_ALPHA_CONFIG };
+                    setBulkConfig(resetCfg);
+                    handleApplyBulkFineTune(resetCfg);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Reset Defaults
+                </button>
+              </div>
+
+              {bulkSummary && (
+                <div
+                  data-testid="bulk-finetune-summary"
+                  className="p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/85 dark:bg-emerald-950/35 text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <span className="font-medium">{bulkSummary}</span>
+                  </div>
                   <button
-                    key={variant.id}
                     type="button"
-                    onClick={() => {
-                      playUiClick('confirm');
-                      onCloneExpression(activeFineTuneSprite.id, variant.id);
-                    }}
-                    className="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                    onClick={() => setBulkSummary(null)}
+                    aria-label="Dismiss bulk fine-tune summary"
+                    className="p-1 text-emerald-600 dark:text-emerald-400 hover:opacity-75 cursor-pointer shrink-0"
                   >
-                    + {variant.label}
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PROGRESSIVE DISCLOSURE: Single-Sprite Fine-Tune Panel (when toggled on any card) */}
+          {activeTab === 'cast' && activeFineTuneSprite && (
+            <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                    Single-Sprite Fine-Tune — {activeFineTuneSprite.label}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
+                    Rim spill: {activeFineTuneSprite.audit.rimSpillPixels}px · Halo:{' '}
+                    {activeFineTuneSprite.audit.whiteHaloPct}% · Key:{' '}
+                    {activeFineTuneSprite.audit.keyDetected.toUpperCase()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFineTuneId(null)}
+                  aria-label="Close fine-tune panel"
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-4">
+                <div className="space-y-2">
+                  <div className="relative aspect-square rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800">
+                    <img
+                      src={activeFineTuneSprite.cleanDataUrl || activeFineTuneSprite.rawDataUrl}
+                      alt={activeFineTuneSprite.label}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain p-2"
+                    />
+                    {showEyeZone && (
+                      <div
+                        className="pointer-events-none absolute border border-dashed border-sky-400/90 bg-sky-400/10"
+                        style={{ left: '18%', top: '20%', width: '64%', height: '36%' }}
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showEyeZone}
+                        onChange={(e) => setShowEyeZone(e.target.checked)}
+                      />
+                      Eye-Zone
+                    </label>
+                    <a
+                      href={activeFineTuneSprite.cleanDataUrl || activeFineTuneSprite.rawDataUrl}
+                      download={`${activeFineTuneSprite.id}.png`}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      PNG
+                    </a>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-950 w-fit">
+                    {(['auto', 'green', 'magenta', 'white_smart'] as AlphaKeyMode[]).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => handleUpdateKeyerConfig(activeFineTuneSprite, { mode })}
+                        className={`px-2 py-1 text-[11px] font-mono rounded-md cursor-pointer ${
+                          activeFineTuneSprite.config.mode === mode
+                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-sm'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span className="text-slate-600 dark:text-slate-300">Tolerance</span>
+                        <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                          {activeFineTuneSprite.config.tolerance}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Single sprite chroma tolerance"
+                        min={10}
+                        max={50}
+                        value={activeFineTuneSprite.config.tolerance}
+                        onChange={(e) =>
+                          handleUpdateKeyerConfig(activeFineTuneSprite, {
+                            tolerance: Number(e.target.value),
+                          })
+                        }
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span className="text-slate-600 dark:text-slate-300">Rim Despill</span>
+                        <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                          {Math.round(activeFineTuneSprite.config.despill * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Single sprite rim despill"
+                        min={0}
+                        max={100}
+                        value={Math.round(activeFineTuneSprite.config.despill * 100)}
+                        onChange={(e) =>
+                          handleUpdateKeyerConfig(activeFineTuneSprite, {
+                            despill: Number(e.target.value) / 100,
+                          })
+                        }
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span className="text-slate-600 dark:text-slate-300">Edge Erosion</span>
+                        <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                          {activeFineTuneSprite.config.erosion} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Single sprite edge erosion"
+                        min={0}
+                        max={3}
+                        value={activeFineTuneSprite.config.erosion}
+                        onChange={(e) =>
+                          handleUpdateKeyerConfig(activeFineTuneSprite, {
+                            erosion: Number(e.target.value),
+                          })
+                        }
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span className="text-slate-600 dark:text-slate-300">Edge Feather</span>
+                        <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                          {activeFineTuneSprite.config.feather} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Single sprite edge feather"
+                        min={0}
+                        max={3}
+                        value={activeFineTuneSprite.config.feather}
+                        onChange={(e) =>
+                          handleUpdateKeyerConfig(activeFineTuneSprite, {
+                            feather: Number(e.target.value),
+                          })
+                        }
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT HALF (50%): 16:9 BACKGROUND SCENES GALLERY */}
+        {activeTab === 'scenes' && (
+          <div
+            data-testid="scenes-gallery-right-panel"
+            className="studio-card rounded-2xl overflow-hidden flex flex-col min-w-0 lg:sticky lg:top-[116px]"
+          >
+            <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
+                  16:9 Background Scenes Gallery ({visibleScenes.length}/{setList.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Click any scene card to inspect on the left or press Ctrl+V to paste directly.
+                </p>
+              </div>
+              {is3x3BatchActive && sceneBatchCount > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSceneBatchesInGallery((v) => !v)}
+                  className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  {showAllSceneBatchesInGallery
+                    ? `Batch ${safeSceneBatch + 1} only`
+                    : `Show all ${setList.length}`}
+                </button>
+              )}
+            </div>
+
+            <div className="p-4 sm:p-5 flex-1 lg:max-h-[calc(100vh-245px)] overflow-y-auto studio-scroll">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {visibleScenes.map(({ setAsset, idx }) => {
+                  const loc = project.storyBible.locations.find((l) => l.id === setAsset.id);
+                  const isSelected = selectedId === setAsset.id;
+                  const isDrag = dragOverId === setAsset.id;
+                  const singlePrompt = loc
+                    ? buildSetArtBridgePrompt(loc)
+                    : `Generate a wide 16:9 animated storybook background scene of ${setAsset.name} with zero characters.`;
+
+                  return (
+                    <div
+                      key={setAsset.id}
+                      onClick={() => setSelectedId(setAsset.id)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverId(setAsset.id);
+                      }}
+                      onDragLeave={() => setDragOverId(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverId(null);
+                        setSelectedId(setAsset.id);
+                        const file = e.dataTransfer.files?.[0];
+                        if (file) ingestSingleImage('scenes', setAsset.id, file);
+                      }}
+                      className={`p-3 rounded-xl border transition-all space-y-2.5 cursor-pointer ${
+                        isDrag
+                          ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-50/50 dark:bg-amber-500/10'
+                          : isSelected
+                            ? 'border-amber-500/90 bg-amber-50/40 dark:bg-amber-500/10'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="aspect-video rounded-lg overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <img
+                          src={setAsset.dataUrl}
+                          alt={setAsset.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-slate-900 dark:text-slate-50 truncate">
+                            <span className="font-mono text-[11px] text-slate-400 mr-1">#{idx + 1}</span>
+                            {setAsset.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1 truncate">
+                            <span className="shrink-0">
+                              {setAsset.lighting === 'night' ? 'Twilight' : 'Daylight'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">
+                              {isSelected ? 'Ctrl+V ready' : setAsset.source === 'uploaded' ? 'Custom' : 'Ready'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <a
+                            href={buildGeminiLaunchUrl(singlePrompt)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Copy prompt for this single scene & open Gemini"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedId(setAsset.id);
+                              copyPrompt(
+                                setAsset.id,
+                                singlePrompt,
+                                `Copied single scene "${setAsset.name}" prompt & opened Gemini!`,
+                              );
+                            }}
+                            className="px-2 py-1 text-[11px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 whitespace-nowrap transition-colors cursor-pointer"
+                          >
+                            {copiedKey === setAsset.id ? 'Copied' : 'Prompt'}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              uploadTargetRef.current = { type: 'scenes', id: setAsset.id };
+                              setSelectedId(setAsset.id);
+                              singleFileInputRef.current?.click();
+                            }}
+                            className="px-2 py-1 text-[11px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-400 whitespace-nowrap transition-colors cursor-pointer"
+                          >
+                            Replace
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* RIGHT HALF (50%): CHIBI CAST CHARACTERS GALLERY */}
+        {activeTab === 'cast' && (() => {
+          const { groups, filteredSprites } = castGroupsAndFiltered;
+          const selectedSprite = project.sprites[selectedId] || spriteList[0];
+
+          return (
+            <div
+              data-testid="cast-gallery-right-panel"
+              className="studio-card rounded-2xl overflow-hidden flex flex-col min-w-0 lg:sticky lg:top-[116px]"
+            >
+              <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
+                      Transparent Cast Sprites ({filteredSprites.length}/{spriteList.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Click any sprite to select for Ctrl+V paste or open its single-sprite keyer.
+                    </p>
+                  </div>
+                </div>
+
+                {spriteList.length > 4 && groups.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCastGroupFilter('all')}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer ${
+                        castGroupFilter === 'all'
+                          ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
+                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      All Cast ({spriteList.length})
+                    </button>
+                    {groups.map(([gName, count]) => (
+                      <button
+                        key={gName}
+                        type="button"
+                        onClick={() => setCastGroupFilter(gName)}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer ${
+                          castGroupFilter === gName
+                            ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {gName} ({count})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {selectedSprite && (
+                  <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-slate-200/70 dark:border-slate-800/70">
+                    <span
+                      className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 mr-1 max-w-[165px] truncate"
+                      title={`Add pose/emotion for ${selectedSprite.label}`}
+                    >
+                      + Pose ({selectedSprite.label}):
+                    </span>
+                    {EXPRESSION_PRESETS.slice(0, 5).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          playUiClick('confirm');
+                          onCloneExpression(selectedSprite.id, preset.id);
+                        }}
+                        className="px-2 py-0.5 text-[10.5px] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 whitespace-nowrap cursor-pointer"
+                      >
+                        + {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 sm:p-5 flex-1 lg:max-h-[calc(100vh-310px)] overflow-y-auto studio-scroll">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {filteredSprites.map((sprite) => {
+                    const bibleChar =
+                      project.storyBible.characters.find((c) => c.id === sprite.id) ||
+                      project.storyBible.characters[0];
+                    const chroma = bibleChar ? analyzeSmartChroma(bibleChar) : null;
+                    const isSelected = selectedId === sprite.id;
+                    const isDrag = dragOverId === sprite.id;
+                    const busy = isProcessing === sprite.id;
+                    const singlePrompt = bibleChar
+                      ? buildSpriteArtBridgePrompt({ ...bibleChar, name: sprite.label })
+                      : `Generate a 1:1 2D cute chibi character of ${sprite.label} on #00FF00 green backdrop.`;
+
+                    return (
+                      <div
+                        key={sprite.id}
+                        onClick={() => setSelectedId(sprite.id)}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragOverId(sprite.id);
+                        }}
+                        onDragLeave={() => setDragOverId(null)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragOverId(null);
+                          setSelectedId(sprite.id);
+                          const file = e.dataTransfer.files?.[0];
+                          if (file) ingestSingleImage('cast', sprite.id, file);
+                        }}
+                        className={`p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
+                          isDrag
+                            ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
+                            : isSelected
+                              ? 'border-amber-500/90 bg-amber-50/35 dark:bg-amber-500/10'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="relative w-16 h-16 rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800 shrink-0">
+                          <img
+                            src={sprite.cleanDataUrl || sprite.rawDataUrl}
+                            alt={sprite.label}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain p-1"
+                          />
+                          {busy && (
+                            <div className="absolute inset-0 bg-slate-950/70 text-[10px] font-semibold text-amber-300 flex items-center justify-center">
+                              Keying…
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-50 truncate">
+                              {sprite.label}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playUiClick('soft');
+                                setFineTuneId(fineTuneId === sprite.id ? null : sprite.id);
+                                setSelectedId(sprite.id);
+                              }}
+                              className={`inline-flex items-center gap-1 text-[10.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
+                                fineTuneId === sprite.id
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-slate-500 hover:text-amber-600 dark:hover:text-amber-400'
+                              }`}
+                            >
+                              <Sliders className="w-3 h-3" aria-hidden="true" />
+                              Tune
+                            </button>
+                          </div>
+
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-mono tabular-nums">
+                            <span
+                              className={
+                                chroma?.effective === 'magenta'
+                                  ? 'text-fuchsia-600 dark:text-fuchsia-400 font-medium'
+                                  : 'text-emerald-600 dark:text-emerald-400 font-medium'
+                              }
+                            >
+                              {chroma?.effective === 'magenta' ? 'Magenta' : 'Green'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>T{sprite.config.tolerance}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400 font-sans">
+                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                              {sprite.source === 'uploaded' ? 'Custom' : 'Ready'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 pt-0.5">
+                            <a
+                              href={buildGeminiLaunchUrl(singlePrompt)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedId(sprite.id);
+                                copyPrompt(
+                                  sprite.id,
+                                  singlePrompt,
+                                  `Copied "${sprite.label}" prompt & opened Gemini! Press Ctrl+V here after generating.`,
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 whitespace-nowrap cursor-pointer"
+                            >
+                              {copiedKey === sprite.id ? 'Copied' : 'Prompt'}
+                              <ExternalLink className="w-2.5 h-2.5 opacity-70" aria-hidden="true" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                uploadTargetRef.current = { type: 'cast', id: sprite.id };
+                                setSelectedId(sprite.id);
+                                singleFileInputRef.current?.click();
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-amber-500 whitespace-nowrap cursor-pointer"
+                            >
+                              Replace
+                            </button>
+                            {isSelected && (
+                              <span className="text-[10px] text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5 ml-auto shrink-0">
+                                <ClipboardPaste className="w-3 h-3" aria-hidden="true" />
+                                Ctrl+V
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
     </section>
   );
 }

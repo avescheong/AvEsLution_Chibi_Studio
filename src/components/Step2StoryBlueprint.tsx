@@ -386,8 +386,8 @@ export function Step2StoryBlueprint({
               )}
               <span className="truncate">
                 {copiedPack
-                  ? `Copied "${heroDisplayName}" Pack · Opening Gemini`
-                  : `1. Copy "${heroDisplayName}" Episode Pack & Open Gemini`}
+                  ? `Copied "${heroDisplayName}" Pack`
+                  : `1. Copy "${heroDisplayName}" Episode Pack`}
               </span>
               <ExternalLink className="w-4 h-4 opacity-85 shrink-0" aria-hidden="true" />
             </a>
@@ -556,6 +556,19 @@ export function Step2StoryBlueprint({
                 <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
               )}
             </button>
+            {storyBible.characters.length > 0 && storyBible.locations.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('step');
+                  onNextStep();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                Continue to Voice
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
