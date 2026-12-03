@@ -28,6 +28,7 @@ import {
   auditIpSafeCharacters,
   compileScoutPrompts,
 } from '../utils/chromaGuard';
+import { buildHeroBridgePrompt, parseHeroBridgeResponse } from '../utils/geminiBridge';
 import { playUiClick } from '../utils/sfx';
 
 interface Step2HeroScoutProps {
@@ -60,7 +61,9 @@ export function Step2HeroScout({
   const [generatedIdeas, setGeneratedIdeas] = useState<
     Array<{ title: string; premise: string; storyBible: StoryBible }>
   >([]);
+  const [customHeroQuery, setCustomHeroQuery] = useState('');
   const [offlinePaste, setOfflinePaste] = useState('');
+  const [bridgeImportedMsg, setBridgeImportedMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showPrompts, setShowPrompts] = useState(false);
 
@@ -77,8 +80,13 @@ export function Step2HeroScout({
 
   const offlinePromptTemplate = useMemo(
     () =>
-      `Generate a valid AvEsLuTion v4.3 story_bible.json for track "${activeTrackInfo.label}" (${project.format.runtimeSec}s @ ${project.format.wpm} WPM). Return ONLY JSON with keys: story_title, characters[{id,name,anatomy_or_species,canonical_traits[],headgear,attire,signature_prop,sources[]}], locations[{id,name,lighting:"day"|"night",sources[],architecture_and_landmarks}]. Rules: 100% AvEsLuTion branding, zero third-party studio trademarked names (use neutral historical visual DNA).`,
-    [activeTrackInfo.label, project.format.runtimeSec, project.format.wpm],
+      buildHeroBridgePrompt(
+        activeTrackInfo.label,
+        project.format.runtimeSec,
+        project.format.wpm,
+        customHeroQuery,
+      ),
+    [activeTrackInfo.label, project.format.runtimeSec, project.format.wpm, customHeroQuery],
   );
 
   const copyText = (id: string, text: string) => {
@@ -120,17 +128,17 @@ export function Step2HeroScout({
 
   const handleImportOfflineJson = () => {
     setScoutError(null);
+    setBridgeImportedMsg(null);
     try {
-      const parsed = JSON.parse(offlinePaste.trim());
-      const bible: StoryBible = parsed.storyBible || parsed;
-      if (!bible.story_title || !Array.isArray(bible.characters)) {
-        throw new Error('JSON must include story_title and characters[] array.');
-      }
+      const bible = parseHeroBridgeResponse(offlinePaste);
       onUpdateStoryBible(bible);
       setOfflinePaste('');
+      setBridgeImportedMsg(
+        `Imported "${bible.story_title}" (${bible.characters.length} cast · ${bible.locations.length} sets) from Gemini App.`,
+      );
       playUiClick('confirm');
     } catch (err) {
-      setScoutError(err instanceof Error ? err.message : 'Invalid Story Bible JSON.');
+      setScoutError(err instanceof Error ? err.message : 'Invalid Gemini App JSON reply.');
     }
   };
 
@@ -382,12 +390,46 @@ export function Step2HeroScout({
           )}
 
           {workMode === 'offline' && (
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  Gemini App Bridge Relay (No API Key · Skill Pack Sealed)
+                </span>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  1. Copy Brief → 2. Run in Gemini App → 3. Paste Reply
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <input
+                  aria-label="Custom hero or historical figure"
+                  type="text"
+                  value={customHeroQuery}
+                  onChange={(e) => setCustomHeroQuery(e.target.value)}
+                  placeholder="Optional custom hero (e.g. Sun Wukong, Cleopatra, Nikola Tesla)..."
+                  className="flex-1 min-w-[220px] text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={() => copyText('offline-scout-prompt', offlinePromptTemplate)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {copiedId === 'offline-scout-prompt' ? (
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {copiedId === 'offline-scout-prompt'
+                    ? 'Copied Bridge Prompt'
+                    : 'Copy Gemini Bridge Prompt'}
+                </button>
+              </div>
+
               <label
                 htmlFor="offline-bible-json"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
               >
-                Offline Zero-Key JSON Import (paste `story_bible.json` response)
+                Paste Gemini App JSON reply (markdown code fences are stripped automatically)
               </label>
               <div className="flex gap-2">
                 <textarea
@@ -395,7 +437,7 @@ export function Step2HeroScout({
                   rows={2}
                   value={offlinePaste}
                   onChange={(e) => setOfflinePaste(e.target.value)}
-                  placeholder='{"story_title": "What If You Were Born as...", "characters": [...], "locations": [...]}'
+                  placeholder='Paste Gemini App response here (```json { "story_title": "...", "characters": [...], "locations": [...] } ```)'
                   className="flex-1 font-mono text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-2"
                 />
                 <button
@@ -404,9 +446,15 @@ export function Step2HeroScout({
                   disabled={!offlinePaste.trim()}
                   className="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 disabled:opacity-40 whitespace-nowrap shrink-0 self-start cursor-pointer"
                 >
-                  Import JSON
+                  Import Reply
                 </button>
               </div>
+
+              {bridgeImportedMsg && (
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  {bridgeImportedMsg}
+                </p>
+              )}
             </div>
           )}
         </div>

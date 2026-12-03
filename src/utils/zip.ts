@@ -1,6 +1,7 @@
 import type { ChibiProject } from '../types/studio';
 import { serializeVoManifestForEngine } from './captionAligner';
-import { compileScoutPrompts, serializeStoryBibleForEngine } from './chromaGuard';
+import { serializeStoryBibleForEngine } from './chromaGuard';
+import { auditBridgeExportSafety, buildProtectedBridgeDirective } from './geminiBridge';
 
 export interface ZipFileEntry {
   name: string;
@@ -144,55 +145,14 @@ export function dataUrlToBytes(dataUrl: string): Uint8Array | null {
 }
 
 export function buildGeminiWebchatPrompt(project: ChibiProject): string {
-  const scout = compileScoutPrompts(project.storyBible);
-  const lines: string[] = [
-    `AvEsLuTion What-If-Born Chibi Studio v4.3 — Zero-Install Render Bundle`,
-    `=======================================================================`,
-    `Title: ${project.storyboard.meta.title}`,
-    `Slug: ${project.storyboard.meta.slug}`,
-    `Format: ${project.format.aspectRatio} | Engine: ${project.format.engine} | Target: ${project.format.runtimeSec}s @ ${project.format.fps}fps`,
-    ``,
-    `1. UPLOAD THIS ZIP TO YOUR PYTHON RUNTIME WITH engine_v43/scripts/:`,
-    `   - story_bible.json`,
-    `   - vo_manifest.json`,
-    `   - storyboard.json`,
-    `   - sprites/*.png (cleaned RGBA sprites)`,
-    `   - sets/*.png (16:9 documentary sets)`,
-    `   - vo/*.wav (segmented narration clips)`,
-    ``,
-    `2. RUN THE v4.3 RENDER COMMANDS:`,
-    `   PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/vo_stitcher.py --manifest vo_manifest.json --out work/master_vo.wav`,
-    `   PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/audio_engine.py --storyboard storyboard.json --vo work/master_vo.wav --work work --out work/final_mix.wav`,
-    `   PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/engine.py --storyboard storyboard.json --audio work/final_mix.wav --envelope work/vo_envelope.npy --work work --out output`,
-  ];
-
-  if (project.format.aspectRatio === '9:16' || project.format.aspectRatio === 'dual') {
-    lines.push(
-      `   PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/shorts_export.py --input output/${project.storyboard.meta.slug}.mp4 --output output/${project.storyboard.meta.slug}_9x16.mp4 --max-dur ${project.format.maxShortDur} --crf ${project.format.shortCrf}`,
-    );
-  }
-
-  lines.push(
-    ``,
-    `3. SMART CHROMA SCOUT PROMPTS (IP-SAFE, 100% AvEsLuTion):`,
-    ...Object.entries(scout.character_prompts).map(
-      ([id, prompt]) =>
-        `   [${id}] (${scout.character_chroma[id].effective.toUpperCase()} ${scout.character_chroma[id].hex}): ${prompt}`,
-    ),
-    ``,
-    `4. SET PROMPTS (16:9):`,
-    ...Object.entries(scout.set_prompts).map(([id, prompt]) => `   [${id}]: ${prompt}`),
-    ``,
-    `Branding & QA Rules: 100% AvEsLuTion branding, 0 missing caption words, 3px outer-rim alpha QA verified, Drive preview <= 6.4 MB faststart.`,
-  );
-
-  return lines.join('\n');
+  return buildProtectedBridgeDirective(project);
 }
 
 export function buildProjectZipBundle(project: ChibiProject): {
   bytes: Uint8Array;
   fileCount: number;
   fileNames: string[];
+  sealed: boolean;
 } {
   const encoder = new TextEncoder();
   const entries: ZipFileEntry[] = [];
@@ -208,12 +168,12 @@ export function buildProjectZipBundle(project: ChibiProject): {
     2,
   );
   const storyboardJson = JSON.stringify(project.storyboard, null, 2);
-  const webchatPrompt = buildGeminiWebchatPrompt(project);
+  const bridgeHandoff = buildProtectedBridgeDirective(project);
 
   entries.push({ name: 'story_bible.json', data: encoder.encode(storyBibleJson) });
   entries.push({ name: 'vo_manifest.json', data: encoder.encode(voManifestJson) });
   entries.push({ name: 'storyboard.json', data: encoder.encode(storyboardJson) });
-  entries.push({ name: 'gemini_webchat_prompt.txt', data: encoder.encode(webchatPrompt) });
+  entries.push({ name: 'bridge_handoff.txt', data: encoder.encode(bridgeHandoff) });
 
   for (const [id, sprite] of Object.entries(project.sprites)) {
     const src = sprite.cleanDataUrl || sprite.rawDataUrl;
@@ -245,10 +205,13 @@ export function buildProjectZipBundle(project: ChibiProject): {
     }
   }
 
+  const fileNames = entries.map((e) => e.name);
+  const safety = auditBridgeExportSafety(fileNames, bridgeHandoff);
   const bytes = buildZipArchive(entries);
   return {
     bytes,
     fileCount: entries.length,
-    fileNames: entries.map((e) => e.name),
+    fileNames,
+    sealed: safety.sealed,
   };
 }

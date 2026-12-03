@@ -270,7 +270,7 @@ export function Step1Format({
               Advanced Engineering Overrides
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Fine-tune narration WPM, render FPS, vignette depth, and `shorts_export.py` CRF parameters.
+              Fine-tune narration WPM, render FPS, vignette depth, and vertical Shorts CRF parameters.
             </p>
           </div>
 

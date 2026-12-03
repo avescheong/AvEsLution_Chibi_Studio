@@ -32,16 +32,15 @@ import {
 import { DEFAULT_ALPHA_CONFIG } from './utils/alphaProcessor';
 import { renderProceduralChibiDataUrl, renderProceduralSetDataUrl } from './utils/proceduralArt';
 import { setUiSfxEnabled } from './utils/sfx';
-import { TopBar } from './components/TopBar';
-import { UtilityBar } from './components/UtilityBar';
+import { Moon, Sliders, Sun, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import { TopBar, WIZARD_STEPS } from './components/TopBar';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { LiveChibiPreview } from './components/LiveChibiPreview';
-import { Step1Format } from './components/Step1Format';
-import { Step2HeroScout } from './components/Step2HeroScout';
-import { Step3CastQA } from './components/Step3CastQA';
-import { Step4VoiceSync } from './components/Step4VoiceSync';
-import { Step5StageMix } from './components/Step5StageMix';
+import { Step1HeroLaunchpad } from './components/Step1HeroLaunchpad';
+import { Step2ArtStudio } from './components/Step2ArtStudio';
+import { Step3ProductionHub } from './components/Step3ProductionHub';
 import { Step6Export } from './components/Step6Export';
+import type { ParsedEpisodePack } from './utils/geminiBridge';
 
 const STORAGE_KEY = 'aveslution_chibi_studio_projects_v43';
 const THEME_KEY = 'aveslution_chibi_studio_theme';
@@ -149,10 +148,10 @@ export default function App() {
   const [activeStep, setActiveStep] = useState<number>(() => {
     const params = new URLSearchParams(window.location.search);
     const s = Number(params.get('step'));
-    return s >= 1 && s <= 6 ? s : 1;
+    return s >= 1 && s <= 5 ? s : 1;
   });
   const [studioMode, setStudioMode] = useState<StudioMode>('simple');
-  const [workMode, setWorkMode] = useState<WorkMode>('online');
+  const [workMode, setWorkMode] = useState<WorkMode>('offline');
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(THEME_KEY);
     return saved === 'light' || saved === 'dark' ? saved : 'dark';
@@ -340,13 +339,56 @@ export default function App() {
     title: string;
     premise: string;
     storyBible: StoryBible;
+    segments?: ParsedEpisodePack['segments'];
+    musicMood?: ParsedEpisodePack['musicMood'];
+    audioActs?: ParsedEpisodePack['audioActs'];
+    shots?: ParsedEpisodePack['shots'];
   }) => {
-    const created = createBlankProjectFromPreset(activeProject.track, hero);
+    const created = createBlankProjectFromPreset(activeProject.track, {
+      title: hero.title,
+      premise: hero.premise,
+      storyBible: hero.storyBible,
+    });
     created.id = activeProject.id;
+
+    // Apply full All-in-One Episode Pack fields (VO Script, Music Mood/Acts, Storyboard Shots)
+    if (hero.segments && hero.segments.length > 0) {
+      created.vo = {
+        ...created.vo,
+        segments: hero.segments,
+      };
+      const aligned = alignCaptionsFromSegments(hero.segments, {
+        wpm: created.format.wpm,
+        maxWords: created.vo.maxWords,
+        maxChars: created.vo.maxChars,
+        leadInMs: created.vo.leadInMs,
+        silenceRemove: created.vo.silenceRemove,
+      });
+      created.storyboard.captions = aligned.captions;
+      created.storyboard.meta.duration = Math.max(
+        aligned.totalDuration,
+        hero.shots?.at(-1)?.end ?? aligned.totalDuration,
+      );
+    }
+
+    if (hero.musicMood) {
+      created.storyboard.meta.music_mood = hero.musicMood;
+    }
+    if (hero.audioActs && hero.audioActs.length > 0) {
+      created.storyboard.audio_acts = hero.audioActs;
+    }
+    if (hero.shots && hero.shots.length > 0) {
+      created.storyboard.shots = hero.shots;
+      created.storyboard.meta.duration = Math.max(
+        created.storyboard.meta.duration,
+        hero.shots.at(-1)?.end ?? created.storyboard.meta.duration,
+      );
+    }
+
     updateActiveProject(() => created);
     setCurrentTime(0.2);
     setSelectedShotIndex(0);
-    showToast(`Applied Gemini Story Bible: ${hero.title}`);
+    showToast(`Loaded episode pack: ${hero.title}`);
   };
 
   const handleUpdateSprite = useCallback(
@@ -537,57 +579,60 @@ export default function App() {
         onOpenProjects={() => setDrawerOpen(true)}
       />
 
-      <UtilityBar
-        projectName={activeProject.name}
-        activeStep={activeStep}
-        onSelectStep={setActiveStep}
-        studioMode={studioMode}
-        onToggleStudioMode={setStudioMode}
-        workMode={workMode}
-        onToggleWorkMode={setWorkMode}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        sfxEnabled={sfxEnabled}
-        onToggleSfx={() => {
-          setSfxEnabled((prev) => {
-            setUiSfxEnabled(!prev);
-            return !prev;
-          });
-        }}
-        onSaveJson={handleSaveProjectJson}
-        onLoadJsonFile={handleLoadProjectJson}
-      />
+      {/* Mobile-only compact step switcher */}
+      <div className="md:hidden border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2 overflow-x-auto flex items-center gap-2">
+        {WIZARD_STEPS.map((s) => (
+          <button
+            key={s.step}
+            type="button"
+            onClick={() => setActiveStep(s.step)}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 ${
+              activeStep === s.step
+                ? 'bg-amber-500 text-slate-950'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {s.step}. {s.shortLabel}
+          </button>
+        ))}
+      </div>
 
       {/* 2-Pane Live Workspace Layout */}
-      <main className="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left/Center: 6-Step Guided Studio Wizard */}
+      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-7">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left/Center: 5-Step Guided Studio Workflow */}
           <div className="lg:col-span-7 xl:col-span-7 min-w-0">
             {activeStep === 1 && (
-              <Step1Format
+              <Step1HeroLaunchpad
                 project={activeProject}
                 studioMode={studioMode}
+                workMode={workMode}
                 onChangeFormat={handleChangeFormat}
                 onChangeMeta={handleChangeMeta}
+                onLoadTrackPreset={handleLoadTrackPreset}
+                onUpdateStoryBible={handleUpdateStoryBible}
+                onApplyGeneratedHero={handleApplyGeneratedHero}
                 onNextStep={() => setActiveStep(2)}
               />
             )}
 
             {activeStep === 2 && (
-              <Step2HeroScout
+              <Step2ArtStudio
+                key="scenes"
+                section="scenes"
                 project={activeProject}
                 studioMode={studioMode}
-                workMode={workMode}
-                onChangeTrack={(track) => updateActiveProject((p) => ({ ...p, track }))}
-                onLoadTrackPreset={handleLoadTrackPreset}
-                onUpdateStoryBible={handleUpdateStoryBible}
-                onApplyGeneratedHero={handleApplyGeneratedHero}
+                onUpdateSprite={handleUpdateSprite}
+                onCloneExpression={handleCloneExpression}
+                onUploadSetImage={handleUploadSetImage}
                 onNextStep={() => setActiveStep(3)}
               />
             )}
 
             {activeStep === 3 && (
-              <Step3CastQA
+              <Step2ArtStudio
+                key="cast"
+                section="cast"
                 project={activeProject}
                 studioMode={studioMode}
                 onUpdateSprite={handleUpdateSprite}
@@ -598,26 +643,17 @@ export default function App() {
             )}
 
             {activeStep === 4 && (
-              <Step4VoiceSync
+              <Step3ProductionHub
                 project={activeProject}
                 studioMode={studioMode}
                 workMode={workMode}
-                onUpdateVo={handleUpdateVo}
-                onRealignCaptions={handleRealignCaptions}
-                onSeekToTime={(t) => setCurrentTime(t)}
-                onNextStep={() => setActiveStep(5)}
-              />
-            )}
-
-            {activeStep === 5 && (
-              <Step5StageMix
-                project={activeProject}
-                studioMode={studioMode}
                 currentTime={currentTime}
                 selectedShotIndex={selectedShotIndex}
                 onSelectShotIndex={setSelectedShotIndex}
                 selectedActorIndex={selectedActorIndex}
                 onSelectActorIndex={setSelectedActorIndex}
+                onUpdateVo={handleUpdateVo}
+                onRealignCaptions={handleRealignCaptions}
                 onSeekToTime={setCurrentTime}
                 onUpdateStoryboard={(updater) =>
                   updateActiveProject((p) => ({
@@ -625,17 +661,17 @@ export default function App() {
                     storyboard: updater(p.storyboard),
                   }))
                 }
-                onNextStep={() => setActiveStep(6)}
+                onNextStep={() => setActiveStep(5)}
               />
             )}
 
-            {activeStep === 6 && (
+            {activeStep === 5 && (
               <Step6Export project={activeProject} onJumpToStep={setActiveStep} />
             )}
           </div>
 
-          {/* Right: Persistent Live Chibi Stage Preview */}
-          <div className="lg:col-span-5 xl:col-span-5 lg:sticky lg:top-20">
+          {/* Right: Persistent Live Chibi Stage Preview + Quiet Workspace Preferences */}
+          <div className="lg:col-span-5 xl:col-span-5 lg:sticky lg:top-20 space-y-3">
             <LiveChibiPreview
               project={activeProject}
               currentTime={currentTime}
@@ -645,8 +681,106 @@ export default function App() {
               selectedActorIndex={selectedActorIndex}
               onSelectActorIndex={setSelectedActorIndex}
               onUpdateActor={handleUpdateActorOnStage}
-              showStageGuides={activeStep === 5}
+              showStageGuides={activeStep === 4}
             />
+
+            {/* Quiet Workspace Control Strip (keeps TopBar uncluttered while giving 1-click Pro/Bridge/Theme access) */}
+            <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Studio complexity mode"
+                  className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={studioMode === 'simple'}
+                    onClick={() => setStudioMode('simple')}
+                    className={`px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                      studioMode === 'simple'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    Guided
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={studioMode === 'advanced'}
+                    onClick={() => setStudioMode('advanced')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                      studioMode === 'advanced'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <Sliders className="w-3 h-3" aria-hidden="true" />
+                    Pro
+                  </button>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Connection mode"
+                  className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={workMode === 'offline'}
+                    onClick={() => setWorkMode('offline')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                      workMode === 'offline'
+                        ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <WifiOff className="w-3 h-3" aria-hidden="true" />
+                    Gemini Bridge
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={workMode === 'online'}
+                    onClick={() => setWorkMode('online')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                      workMode === 'online'
+                        ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <Wifi className="w-3 h-3" aria-hidden="true" />
+                    API
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSfxEnabled((prev) => {
+                      setUiSfxEnabled(!prev);
+                      return !prev;
+                    });
+                  }}
+                  aria-label={sfxEnabled ? 'Mute UI sound effects' : 'Enable UI sound effects'}
+                  className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {sfxEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                  aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                  className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </main>
@@ -656,6 +790,8 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         projects={projects}
         activeProjectId={activeProject.id}
+        onSaveJson={handleSaveProjectJson}
+        onLoadJsonFile={handleLoadProjectJson}
         onSelectProject={(id) => {
           setActiveProjectId(id);
           setCurrentTime(0.2);

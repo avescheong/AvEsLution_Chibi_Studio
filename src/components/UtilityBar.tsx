@@ -121,12 +121,27 @@ export function UtilityBar({
             </button>
           </div>
 
-          {/* Online Gemini vs Offline Prompt Mode */}
+          {/* Offline Gemini App Bridge vs Direct API Mode */}
           <div
             role="group"
             aria-label="Generation Connection Mode"
             className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/80 dark:bg-slate-800"
           >
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick('soft');
+                onToggleWorkMode('offline');
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                workMode === 'offline'
+                  ? 'bg-white dark:bg-slate-950 text-amber-700 dark:text-amber-400 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <WifiOff className="w-3 h-3" aria-hidden="true" />
+              Gemini Bridge
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -140,22 +155,7 @@ export function UtilityBar({
               }`}
             >
               <Wifi className="w-3 h-3" aria-hidden="true" />
-              Online
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playUiClick('soft');
-                onToggleWorkMode('offline');
-              }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                workMode === 'offline'
-                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-50 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <WifiOff className="w-3 h-3" aria-hidden="true" />
-              Offline
+              Direct API
             </button>
           </div>
 

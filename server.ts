@@ -317,6 +317,19 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '30mb' }));
 
+  // Vault protection: never expose proprietary engine_v43 scripts or skill packs over HTTP
+  app.use((req: Request, res: Response, next) => {
+    const p = decodeURIComponent(req.path || '');
+    if (
+      /(^|\/)(engine_v43|INTEGRITY_SHA256|SKILL\.md)/i.test(p) ||
+      /\.py$/i.test(p)
+    ) {
+      res.status(403).json({ error: 'Protected AvEsLuTion studio engine asset.' });
+      return;
+    }
+    next();
+  });
+
   // 1. GET /api/health
   app.get('/api/health', (_req: Request, res: Response) => {
     const geminiConfigured = Boolean(getGeminiClient());
@@ -643,7 +656,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
     if (!cleanScript || !auditScript) {
       res.status(503).json({
         error:
-          'engine_v43/scripts/alpha_clean.py is not installed on disk yet. Use the built-in browser HTML5 Canvas Chroma Keyer.',
+          'Sealed local alpha engine is unavailable on this host. Use the built-in browser HTML5 Canvas Chroma Keyer.',
       });
       return;
     }
@@ -654,7 +667,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
     ]);
     if (!pyDeps.ready) {
       res.status(503).json({
-        error: `Python engine_v43/scripts/alpha_clean.py is installed, but this server is missing: ${pyDeps.missing.join(', ')}. Install locally with "pip install ${pyDeps.missing.join(' ')}" or continue using the real-time browser Canvas Chroma Keyer.`,
+        error: `Sealed local alpha engine requires native runtime packages (${pyDeps.missing.join(', ')}) on this host. Continue using the real-time browser Canvas Chroma Keyer.`,
       });
       return;
     }
@@ -687,7 +700,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
 
     const cleanRes = await runPythonScript(cleanScript, cleanArgs, undefined, dir);
     if (cleanRes.code !== 0 || !fs.existsSync(cleanPath)) {
-      res.status(500).json({ error: cleanRes.stderr || 'alpha_clean.py failed.' });
+      res.status(500).json({ error: 'Sealed alpha cleanup failed for this sprite.' });
       return;
     }
 
@@ -715,7 +728,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
       whiteHaloPct: 0,
       eyeZonePreserved: true,
       trappedPocketsRemoved: 0,
-      notes: [cleanRes.stdout.trim() || 'Verified by engine_v43/scripts/alpha_auditor.py'],
+      notes: ['Verified by Sealed Studio Alpha QA Engine'],
     };
 
     const jsonStart = auditRes.stdout.indexOf('{');
@@ -868,13 +881,12 @@ Each segment must have spoken narration text only (zero stage directions or brac
           emitJobUpdate({
             ...initialJob,
             stage: 'error',
-            message:
-              'Python engine pack (engine_v43/scripts/engine.py) is not yet installed on the server.',
+            message: 'Sealed local studio render engine is not installed on this host.',
             error:
-              'Place the 14 Python scripts in engine_v43/scripts/ and re-run Mode B Local Render, or use Mode A Zero-Install .zip Bundle Export.',
+              'Use Mode A Protected Offline Bridge (.zip) or launch AvEsLuTion Studio locally on a configured workstation.',
             logs: [
               ...initialJob.logs,
-              `Checked ${ENGINE_SCRIPTS_DIR} — engine_v43/scripts/engine.py not found.`,
+              'Sealed render runtime check: local engine vault not mounted on this host.',
             ],
           });
           return;
@@ -890,13 +902,12 @@ Each segment must have spoken narration text only (zero stage directions or brac
           emitJobUpdate({
             ...initialJob,
             stage: 'error',
-            message: 'All 14 engine_v43 scripts are installed, but Python render packages are missing on this host.',
-            error: `Missing Python packages: ${pyDeps.missing.join(', ')}. On your local workstation run "pip install pycairo opencv-python numpy scipy pyphen" (or use Mode A Zero-Install .zip Bundle Export here).`,
+            message: 'Sealed studio engine vault is active, but native render packages are missing on this host.',
+            error: `Missing runtime packages: ${pyDeps.missing.join(', ')}. Use Mode A Protected Offline Bridge (.zip) here or install the workstation render runtime locally.`,
             logs: [
               ...initialJob.logs,
-              `Verified engine_v43/scripts/ (${countInstalledEngineScripts()}/14 scripts present).`,
-              `Missing Python modules: ${pyDeps.missing.join(', ')}`,
-              'Install once locally: pip install pycairo opencv-python numpy scipy pyphen',
+              `Sealed studio engine vault verified (${countInstalledEngineScripts()}/14 modules active).`,
+              `Missing host runtime modules: ${pyDeps.missing.join(', ')}`,
             ],
           });
           return;
@@ -964,7 +975,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
           stage: 'audio_engine',
           message: 'Mixing 7-act score, SFX cues, and VO envelope...',
           percent: 12,
-          logs: [...logs, '[Stage 1/3] Running engine_v43/scripts/audio_engine.py...'],
+          logs: [...logs, '[Stage 1/3] Running Sealed Studio Audio Mixer...'],
         });
 
         const audioRes = await runPythonScript(
@@ -987,8 +998,8 @@ Each segment must have spoken narration text only (zero stage directions or brac
           emitJobUpdate({
             ...initialJob,
             stage: 'error',
-            message: 'audio_engine.py exited with an error.',
-            error: audioRes.stderr || 'Audio mix failed',
+            message: 'Sealed audio mixer exited with an error.',
+            error: 'Audio mix failed — check episode VO/storyboard inputs.',
             logs,
           });
           return;
@@ -997,9 +1008,9 @@ Each segment must have spoken narration text only (zero stage directions or brac
         emitJobUpdate({
           ...initialJob,
           stage: 'engine_render',
-          message: 'Rendering 16:9 1080p frames with engine.py...',
+          message: 'Rendering 16:9 1080p frames with Sealed Studio Render Engine...',
           percent: 25,
-          logs: [...logs, '[Stage 2/3] Running engine_v43/scripts/engine.py...'],
+          logs: [...logs, '[Stage 2/3] Running Sealed Studio 1080p Renderer...'],
         });
 
         const renderRes = await runPythonScript(
@@ -1069,8 +1080,8 @@ Each segment must have spoken narration text only (zero stage directions or brac
           emitJobUpdate({
             ...initialJob,
             stage: 'error',
-            message: 'engine.py render failed.',
-            error: renderRes.stderr || 'Frame render error',
+            message: 'Sealed 1080p render engine exited with an error.',
+            error: 'Frame render error — check storyboard timing and assets.',
             logs: logs.slice(-80),
           });
           return;
@@ -1100,7 +1111,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
             frame: totalFrames,
             totalFrames,
             percent: 90,
-            logs: [...logs.slice(-80), '[Stage 3/3] Running engine_v43/scripts/shorts_export.py...'],
+            logs: [...logs.slice(-80), '[Stage 3/3] Running Sealed Vertical Shorts Encoder...'],
           });
 
           const shortName = mp4File.replace(/\.mp4$/, '_9x16.mp4');

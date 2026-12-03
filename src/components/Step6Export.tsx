@@ -18,6 +18,7 @@ import type {
 } from '../types/studio';
 import { auditVerbatimCaptions } from '../utils/captionAligner';
 import { auditIpSafeCharacters, serializeStoryBibleForEngine } from '../utils/chromaGuard';
+import { auditBridgeExportSafety, buildProtectedBridgeDirective } from '../utils/geminiBridge';
 import { buildGeminiWebchatPrompt, buildProjectZipBundle } from '../utils/zip';
 import { playUiClick } from '../utils/sfx';
 
@@ -68,7 +69,29 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
     return project.storyboard.shots.length > 0;
   }, [project.storyboard.shots, project.sets, project.sprites]);
 
+  const vaultAudit = useMemo(() => {
+    const directive = buildProtectedBridgeDirective(project);
+    const exportFiles = [
+      'story_bible.json',
+      'vo_manifest.json',
+      'storyboard.json',
+      'bridge_handoff.txt',
+      ...Object.keys(project.sprites).map((id) => `sprites/${id}.png`),
+      ...Object.keys(project.sets).map((id) => `sets/${id}.png`),
+    ];
+    return auditBridgeExportSafety(exportFiles, directive);
+  }, [project]);
+
   const gates = [
+    {
+      id: 'vault',
+      label: 'Sealed Skill Pack Vault (Zero Proprietary Exposure)',
+      passed: vaultAudit.sealed,
+      detail: vaultAudit.sealed
+        ? '0 raw engine scripts · 0 skill files exported · Episode payload only'
+        : `Blocked leaks: ${[...vaultAudit.leakedFiles, ...vaultAudit.leakedPatterns].join(', ')}`,
+      fixStep: 5,
+    },
     {
       id: 'alpha',
       label: '100% Cast Rim-Calibrated Alpha QA',
@@ -93,14 +116,14 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
         ipIssues.length === 0
           ? 'All cast visual DNA neutral & public-domain'
           : `${ipIssues.length} studio-trademarked phrase(s) flagged`,
-      fixStep: 2,
+      fixStep: 1,
     },
     {
       id: 'assets',
       label: 'All Shot Sprites & 16:9 Sets Resolved',
       passed: assetsResolved,
       detail: `${project.storyboard.shots.length} shots verified`,
-      fixStep: 5,
+      fixStep: 4,
     },
   ];
 
@@ -232,12 +255,12 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       <div>
         <h1
           id="step6-heading"
-          className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
+          className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
         >
-          6. Pre-Flight QA & Dual Export
+          5. Pre-Flight QA & Export
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Verify every AvEsLuTion v4.3 quality gate, then export a Zero-Install `.zip` bundle or run a local 1080p + 9:16 render.
+          Verify every quality gate, then export your sealed episode `.zip` or render locally.
         </p>
       </div>
 
@@ -296,21 +319,21 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
 
       {/* Dual Export Modes */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        {/* Mode A: Zero-Install Gemini Chat .zip Bundle */}
+        {/* Mode A: Protected Offline Bridge Episode Bundle */}
         <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
               <Archive className="w-4 h-4" aria-hidden="true" />
-              <span className="text-xs font-semibold">Mode A · Zero-Install Export</span>
+              <span className="text-xs font-semibold">Mode A · Protected Offline Bridge</span>
             </div>
             <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
-              1-Click Gemini Chat & v4.3 `.zip` Bundle
+              1-Click Episode Handoff `.zip` (Skill Pack Sealed)
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Packs <span className="font-mono">story_bible.json</span>,{' '}
+              Packs ONLY episode data (<span className="font-mono">story_bible.json</span>,{' '}
               <span className="font-mono">vo_manifest.json</span>,{' '}
-              <span className="font-mono">storyboard.json</span>, cleaned RGBA sprites, 16:9 sets, WAVs, and{' '}
-              <span className="font-mono">gemini_webchat_prompt.txt</span> cleanly in your browser.
+              <span className="font-mono">storyboard.json</span>, RGBA sprites, sets, WAVs, and sanitized{' '}
+              <span className="font-mono">bridge_handoff.txt</span>). Zero proprietary engine or skill files are ever exposed.
             </p>
           </div>
 
@@ -321,7 +344,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
-              Download Complete v4.3 `.zip` Bundle
+              Download Protected Episode `.zip`
             </button>
 
             <div className="flex flex-wrap gap-2">
@@ -335,7 +358,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
                 ) : (
                   <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-                {copiedPrompt ? 'Copied Prompt' : 'Copy Run Prompt'}
+                {copiedPrompt ? 'Copied Handoff Brief' : 'Copy Bridge Handoff'}
               </button>
               <button
                 type="button"
@@ -360,37 +383,35 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
                 data-testid="zip-export-confirmation"
                 className="text-xs font-medium text-emerald-700 dark:text-emerald-400 font-mono tabular-nums"
               >
-                Exported {zipSummary.fileCount} files ({zipSummary.kb} KB) into{' '}
+                Exported {zipSummary.fileCount} episode files ({zipSummary.kb} KB · 0 engine files) into{' '}
                 {project.storyboard.meta.slug}_bundle.zip
               </p>
             )}
           </div>
         </div>
 
-        {/* Mode B: 1-Click Local Render via Express SSE */}
+        {/* Mode B: Sealed Local Studio Engine Runner */}
         <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
               <Server className="w-4 h-4" aria-hidden="true" />
-              <span className="text-xs font-semibold">Mode B · Local Python v4.3 Runner</span>
+              <span className="text-xs font-semibold">Mode B · Sealed Local Studio Engine</span>
             </div>
             <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
               1-Click Local 1080p MP4 + 9:16 Short Render
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Executes <span className="font-mono">audio_engine.py</span> →{' '}
-              <span className="font-mono">engine.py</span> →{' '}
-              <span className="font-mono">shorts_export.py</span> via Express SSE streaming.
+              Executes your sealed AvEsLuTion v4.3 rendering pipeline strictly server-side with live SSE progress — end users operate the GUI without ever accessing raw engine or skill files.
             </p>
 
             {health && (
               <div className="space-y-1 pt-1">
                 <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
                   Python: {health.pythonReady ? 'Ready' : 'Missing'} · FFmpeg:{' '}
-                  {health.ffmpegReady ? 'Ready' : 'Missing'} · engine_v43:{' '}
+                  {health.ffmpegReady ? 'Ready' : 'Missing'} · Sealed Vault:{' '}
                   {health.engineScriptsReady
-                    ? `${health.engineScriptCount ?? 14}/14 scripts verified`
-                    : `${health.engineScriptCount ?? 0}/14 scripts`}
+                    ? `${health.engineScriptCount ?? 14}/14 modules locked`
+                    : `${health.engineScriptCount ?? 0}/14 modules`}
                 </div>
                 {health.engineScriptsReady && health.pythonDepsReady === false && (
                   <div className="text-[11px] text-amber-700 dark:text-amber-400">
@@ -399,7 +420,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
                     <span className="font-mono">
                       pip install pycairo opencv-python numpy scipy pyphen
                     </span>{' '}
-                    locally or use Mode A `.zip` export.
+                    on your local machine or use Mode A Protected `.zip` export.
                   </div>
                 )}
               </div>

@@ -1,4 +1,5 @@
-import { Copy, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { useRef } from 'react';
+import { Copy, Download, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import type { ChibiProject, HeroTrack } from '../types/studio';
 import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
 import { playUiClick } from '../utils/sfx';
@@ -16,6 +17,8 @@ interface ProjectsDrawerProps {
     presetIndex: number,
   ) => void;
   onResetHerculesDemo: () => void;
+  onSaveJson: () => void;
+  onLoadJsonFile: (file: File) => void;
 }
 
 export function ProjectsDrawer({
@@ -28,7 +31,10 @@ export function ProjectsDrawer({
   onDeleteProject,
   onCreateFromTrackPreset,
   onResetHerculesDemo,
+  onSaveJson,
+  onLoadJsonFile,
 }: ProjectsDrawerProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   if (!open) return null;
 
   return (
@@ -38,6 +44,20 @@ export function ProjectsDrawer({
       aria-modal="true"
       aria-label="Studio Projects Drawer"
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            onLoadJsonFile(f);
+            onClose();
+          }
+          e.target.value = '';
+        }}
+      />
       <div className="w-full max-w-md h-full bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 flex flex-col">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
@@ -58,6 +78,31 @@ export function ProjectsDrawer({
             className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('confirm');
+              onSaveJson();
+            }}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            Save Project (.json)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('soft');
+              fileInputRef.current?.click();
+            }}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            Load Project (.json)
           </button>
         </div>
 

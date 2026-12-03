@@ -39,6 +39,7 @@ interface Step5StageMixProps {
     updater: (sb: ChibiProject['storyboard']) => ChibiProject['storyboard'],
   ) => void;
   onNextStep: () => void;
+  embedded?: boolean;
 }
 
 const MOTIONS: MotionStyle[] = ['hop', 'bounce', 'float', 'breathe', 'shiver'];
@@ -88,6 +89,7 @@ export function Step5StageMix({
   onSeekToTime,
   onUpdateStoryboard,
   onNextStep,
+  embedded = false,
 }: Step5StageMixProps) {
   const [snapTarget, setSnapTarget] = useState<'start' | 'end'>('start');
   const [newBurstText, setNewBurstText] = useState('POW!');
@@ -307,32 +309,38 @@ export function Step5StageMix({
   const totalDur = Math.max(1, storyboard.meta.duration || 60);
 
   return (
-    <section aria-labelledby="step5-heading" className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h1
-            id="step5-heading"
-            className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
-          >
-            5. Interactive Stage & Audio Mix
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Direct chibi blocking, camera zooms, parallax, cue-word cuts, 7-act music moods, and SFX bursts.
-          </p>
-        </div>
+    <section
+      aria-labelledby={embedded ? undefined : 'step5-heading'}
+      aria-label={embedded ? 'Storyboard Director' : undefined}
+      className="space-y-6"
+    >
+      {!embedded && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <h1
+              id="step5-heading"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
+            >
+              4. Stage & Audio Mix
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+              Direct chibi blocking, camera zooms, parallax, cue-word cuts, music moods, and SFX bursts.
+            </p>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            playUiClick('step');
-            onNextStep();
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          Continue to Export
-          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('step');
+              onNextStep();
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Next: Export
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Shot Timeline Strip */}
       <div className="space-y-2">

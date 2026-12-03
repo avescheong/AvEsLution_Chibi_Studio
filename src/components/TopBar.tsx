@@ -8,12 +8,11 @@ export interface WizardStepMeta {
 }
 
 export const WIZARD_STEPS: WizardStepMeta[] = [
-  { step: 1, shortLabel: 'Format', fullLabel: '1. Format & Pace' },
-  { step: 2, shortLabel: 'Hero Scout', fullLabel: '2. Hero Scout & Bible' },
-  { step: 3, shortLabel: 'Cast QA', fullLabel: '3. Cast Chroma QA' },
-  { step: 4, shortLabel: 'Voice Sync', fullLabel: '4. Voice & Captions' },
-  { step: 5, shortLabel: 'Stage Mix', fullLabel: '5. Stage & Audio Mix' },
-  { step: 6, shortLabel: 'Export', fullLabel: '6. QA & Export' },
+  { step: 1, shortLabel: 'Hero', fullLabel: '1. Hero' },
+  { step: 2, shortLabel: 'Scenes', fullLabel: '2. Background Scenes' },
+  { step: 3, shortLabel: 'Cast', fullLabel: '3. Cast Characters' },
+  { step: 4, shortLabel: 'Voice & Story', fullLabel: '4. Voice, Story & Music' },
+  { step: 5, shortLabel: 'Export', fullLabel: '5. Export' },
 ];
 
 interface TopBarProps {
@@ -25,7 +24,7 @@ interface TopBarProps {
 export function TopBar({ activeStep, onSelectStep, onOpenProjects }: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-sm">
-      <div className="h-full max-w-[1680px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-8">
+      <div className="h-full max-w-[1600px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <a
           href="#top"
@@ -39,13 +38,13 @@ export function TopBar({ activeStep, onSelectStep, onOpenProjects }: TopBarProps
           AvEsLuTion Chibi Studio
         </a>
 
-        {/* Zone 2: Clean single-line Step Navigation */}
+        {/* Zone 2: Clean 5-step single-line text navigation */}
         <nav
           aria-label="Studio Workflow Steps"
-          className="hidden lg:flex items-center gap-6 text-sm font-medium"
+          className="hidden md:flex items-center gap-7 text-sm font-medium"
         >
           {WIZARD_STEPS.map((item) => {
-            const isActive = activeStep === item.step;
+            const isActive = item.step === activeStep;
             return (
               <button
                 key={item.step}
@@ -55,26 +54,25 @@ export function TopBar({ activeStep, onSelectStep, onOpenProjects }: TopBarProps
                   onSelectStep(item.step);
                 }}
                 aria-current={isActive ? 'step' : undefined}
-                className={`relative py-4 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`relative py-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
-                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                    ? 'text-amber-600 dark:text-amber-400 font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                <span className="tabular-nums mr-1.5 opacity-60">{item.step}.</span>
+                <span className="font-mono tabular-nums text-xs opacity-60 mr-1.5">
+                  {item.step}.
+                </span>
                 {item.shortLabel}
                 {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-0.5 bg-amber-600 dark:bg-amber-400"
-                  />
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-amber-500 dark:bg-amber-400" />
                 )}
               </button>
             );
           })}
         </nav>
 
-        {/* Zone 3: Single Primary Action */}
+        {/* Zone 3: Single primary action */}
         <div className="flex items-center shrink-0">
           <button
             type="button"

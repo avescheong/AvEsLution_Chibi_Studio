@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
+  Copy,
   CopyPlus,
   Download,
   Eye,
@@ -23,6 +25,10 @@ import {
   processChromaAndAudit,
 } from '../utils/alphaProcessor';
 import type { ExpressionVariant } from '../utils/chromaGuard';
+import {
+  buildSetArtBridgePrompt,
+  buildSpriteArtBridgePrompt,
+} from '../utils/geminiBridge';
 import { playUiClick } from '../utils/sfx';
 
 interface Step3CastQAProps {
@@ -45,12 +51,23 @@ export function Step3CastQA({
   const spriteIds = Object.keys(project.sprites);
   const [selectedId, setSelectedId] = useState<string>(spriteIds[0] || 'hercules');
   const [serverStatus, setServerStatus] = useState<string | null>(null);
+  const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [processingMs, setProcessingMs] = useState<number>(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spriteFileRef = useRef<HTMLInputElement | null>(null);
 
   const activeSprite = project.sprites[selectedId] || project.sprites[spriteIds[0]];
+  const activeCharacter = project.storyBible.characters.find(
+    (c) => c.id === activeSprite?.id,
+  );
+
+  const copyBridgeArtPrompt = (id: string, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    playUiClick('confirm');
+    setCopiedPromptId(id);
+    setTimeout(() => setCopiedPromptId((curr) => (curr === id ? null : curr)), 1600);
+  };
 
   useEffect(() => {
     if (!project.sprites[selectedId] && spriteIds.length > 0) {
@@ -165,13 +182,13 @@ export function Step3CastQA({
       });
       const data = await res.json();
       if (!res.ok) {
-        setServerStatus(data.error || 'Python alpha_clean.py unavailable; browser keyer active.');
+        setServerStatus(data.error || 'Sealed server QA unavailable; browser keyer active.');
       } else {
         onUpdateSprite(activeSprite.id, {
           cleanDataUrl: data.cleanPngBase64,
           audit: data.audit,
         });
-        setServerStatus('Cleaned & audited via Python engine_v43/scripts/alpha_clean.py');
+        setServerStatus('Cleaned & audited via Sealed Studio Alpha QA Engine.');
         playUiClick('confirm');
       }
     } catch (err) {
@@ -331,8 +348,30 @@ export function Step3CastQA({
               </div>
             </div>
 
-            {/* Upload / Download / Server Alpha Actions */}
+            {/* Upload / Gemini Art Prompt / Download / Server Alpha Actions */}
             <div className="flex flex-wrap items-center gap-2">
+              {activeCharacter && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyBridgeArtPrompt(
+                      `sprite-${activeCharacter.id}`,
+                      buildSpriteArtBridgePrompt(activeCharacter),
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 cursor-pointer"
+                >
+                  {copiedPromptId === `sprite-${activeCharacter.id}` ? (
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {copiedPromptId === `sprite-${activeCharacter.id}`
+                    ? 'Copied Art Prompt'
+                    : 'Copy Gemini Art Prompt'}
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => spriteFileRef.current?.click()}
@@ -369,7 +408,7 @@ export function Step3CastQA({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <Server className="w-3.5 h-3.5" aria-hidden="true" />
-                  Run Python QA
+                  Run Sealed QA
                 </button>
               )}
             </div>
@@ -608,28 +647,53 @@ export function Step3CastQA({
                     {setItem.id} · {setItem.lighting}
                   </div>
                 </div>
-                <label className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shrink-0">
-                  <ImagePlus className="w-3 h-3" aria-hidden="true" />
-                  Replace
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        if (reader.result) {
-                          playUiClick('confirm');
-                          onUploadSetImage(setItem.id, String(reader.result));
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {project.storyBible.locations.find((l) => l.id === setItem.id) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const loc = project.storyBible.locations.find(
+                          (l) => l.id === setItem.id,
+                        );
+                        if (loc) {
+                          copyBridgeArtPrompt(`set-${loc.id}`, buildSetArtBridgePrompt(loc));
                         }
-                      };
-                      reader.readAsDataURL(f);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                      }}
+                      title="Copy Gemini App 16:9 Art Prompt"
+                      aria-label={`Copy Gemini Art Prompt for ${setItem.name}`}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      {copiedPromptId === `set-${setItem.id}` ? (
+                        <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-3 h-3" aria-hidden="true" />
+                      )}
+                      Prompt
+                    </button>
+                  )}
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                    <ImagePlus className="w-3 h-3" aria-hidden="true" />
+                    Replace
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (reader.result) {
+                            playUiClick('confirm');
+                            onUploadSetImage(setItem.id, String(reader.result));
+                          }
+                        };
+                        reader.readAsDataURL(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           ))}
