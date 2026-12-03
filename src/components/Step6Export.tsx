@@ -252,30 +252,33 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
 
   return (
     <section aria-labelledby="step6-heading" className="space-y-6">
-      <div>
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-400">
+          Step 9 of 9 · Quality Gates &amp; Delivery
+        </div>
         <h1
           id="step6-heading"
-          className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
+          className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.025em] leading-tight text-slate-950 dark:text-slate-50"
         >
-          9. Pre-Flight QA &amp; Export
+          Pre-Flight QA &amp; Export
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Verify every quality gate, then export your sealed episode `.zip` or render locally.
+        <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+          Verify every quality gate, then export your sealed episode bundle or render locally.
         </p>
       </div>
 
       {/* Pre-flight Readiness Checklist */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50">
+      <div className="studio-card rounded-2xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex items-center justify-between">
+          <h2 className="font-display text-sm font-bold text-slate-950 dark:text-slate-50">
             Pre-Flight Readiness Gates
           </h2>
-          <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+          <span className="font-mono text-xs tabular-nums font-semibold text-slate-500 dark:text-slate-400">
             {gates.filter((g) => g.passed).length}/{gates.length} Passing
           </span>
         </div>
 
-        <div className="divide-y divide-slate-200 dark:divide-slate-800">
+        <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
           {gates.map((gate) => (
             <div
               key={gate.id}
@@ -320,14 +323,14 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       {/* Dual Export Modes */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         {/* Mode A: Protected Offline Bridge Episode Bundle */}
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-col justify-between gap-4">
+        <div className="studio-card p-5 sm:p-6 rounded-2xl flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
               <Archive className="w-4 h-4" aria-hidden="true" />
               <span className="text-xs font-semibold">Mode A · Protected Offline Bridge</span>
             </div>
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
-              1-Click Episode Handoff `.zip` (Skill Pack Sealed)
+            <h3 className="font-display text-[17px] font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
+              1-Click Episode Handoff ZIP (Skill Pack Sealed)
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               Packs ONLY episode data (<span className="font-mono">story_bible.json</span>,{' '}
@@ -341,10 +344,10 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
             <button
               type="button"
               onClick={handleDownloadZipBundle}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 shadow-sm shadow-amber-600/20 active:scale-[0.99] transition-all cursor-pointer"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
-              Download Protected Episode `.zip`
+              Download Protected Episode (.zip)
             </button>
 
             <div className="flex flex-wrap gap-2">
@@ -391,13 +394,13 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
         </div>
 
         {/* Mode B: Sealed Local Studio Engine Runner */}
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
+        <div className="studio-card p-5 sm:p-6 rounded-2xl flex flex-col justify-between gap-4">
+          <div className="space-y-2.5">
             <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
               <Server className="w-4 h-4" aria-hidden="true" />
               <span className="text-xs font-semibold">Mode B · Sealed Local Studio Engine</span>
             </div>
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
+            <h3 className="font-display text-[17px] font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
               1-Click Local 1080p MP4 + 9:16 Short Render
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -405,8 +408,8 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
             </p>
 
             {health && (
-              <div className="space-y-1 pt-1">
-                <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+              <div className="space-y-2 pt-1">
+                <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                   Python: {health.pythonReady ? 'Ready' : 'Missing'} · FFmpeg:{' '}
                   {health.ffmpegReady ? 'Ready' : 'Missing'} · Sealed Vault:{' '}
                   {health.engineScriptsReady
@@ -414,13 +417,13 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
                     : `${health.engineScriptCount ?? 0}/14 modules`}
                 </div>
                 {health.engineScriptsReady && health.pythonDepsReady === false && (
-                  <div className="text-[11px] text-amber-700 dark:text-amber-400">
+                  <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
                     Local render libraries not installed on this host (
                     {(health.missingPythonDeps || []).join(', ')}). Run{' '}
-                    <span className="font-mono">
+                    <code className="font-mono font-semibold">
                       pip install pycairo opencv-python numpy scipy pyphen
-                    </span>{' '}
-                    on your local machine or use Mode A Protected `.zip` export.
+                    </code>{' '}
+                    locally or use Mode A Protected ZIP export.
                   </div>
                 )}
               </div>
@@ -432,7 +435,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
               type="button"
               disabled={isStartingRender}
               onClick={handleStartLocalRender}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white disabled:opacity-50 transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white disabled:opacity-50 active:scale-[0.99] transition-all cursor-pointer"
             >
               <PlayCircle className="w-4 h-4" aria-hidden="true" />
               {isStartingRender ? 'Starting Local Pipeline...' : 'Run Local v4.3 Render'}

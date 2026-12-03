@@ -541,20 +541,25 @@ export function Step2ArtStudio({
         }}
       />
 
-      {/* Calm Header */}
+      {/* Editorial Studio Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-400">
+            {activeTab === 'scenes'
+              ? 'Step 5 of 9 · Background Art'
+              : 'Step 6 of 9 · Character Sprites'}
+          </div>
           <h1
             id="step2-heading"
-            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
+            className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.025em] leading-tight text-slate-950 dark:text-slate-50 text-balance"
           >
-            {activeTab === 'scenes' ? '5. Background Scenes' : '6. Cast Characters'}
+            {activeTab === 'scenes' ? 'Background Scenes' : 'Cast Characters'}
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
             {activeTab === 'scenes' ? (
               <>
                 Render all 16:9 background scenes in bulk with Gemini—then bulk upload or press{' '}
-                <kbd className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
+                <kbd className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-200/75 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300/60 dark:border-slate-700">
                   Ctrl+V
                 </kbd>{' '}
                 on any card.
@@ -563,7 +568,7 @@ export function Step2ArtStudio({
               <>
                 Render all chibi characters on a uniform chroma sheet in Gemini—then bulk upload to
                 auto-slice and remove backgrounds, or press{' '}
-                <kbd className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
+                <kbd className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-200/75 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300/60 dark:border-slate-700">
                   Ctrl+V
                 </kbd>{' '}
                 on any card.
@@ -578,9 +583,9 @@ export function Step2ArtStudio({
             playUiClick('step');
             onNextStep();
           }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-end cursor-pointer"
         >
-          {activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}
+          <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -599,10 +604,10 @@ export function Step2ArtStudio({
             ingestBulkFiles(activeTab, e.dataTransfer.files, currentBulkStartIndex);
           }
         }}
-        className={`p-5 sm:p-6 rounded-xl border transition-colors bg-white dark:bg-slate-900/70 space-y-4 ${
+        className={`studio-card p-5 sm:p-6 rounded-2xl transition-all space-y-4 ${
           dragOverId === 'bulk-zone'
-            ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-500/10'
-            : 'border-slate-200 dark:border-slate-800'
+            ? 'ring-2 ring-amber-500 bg-amber-50/40 dark:bg-amber-500/10'
+            : ''
         }`}
       >
         {/* Dedicated Section Counter Header */}
@@ -630,7 +635,7 @@ export function Step2ArtStudio({
               <div
                 role="group"
                 aria-label="Scene sheet layout mode"
-                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px]"
+                className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5 text-[11px]"
               >
                 <button
                   type="button"
@@ -638,10 +643,10 @@ export function Step2ArtStudio({
                     playUiClick('soft');
                     setSceneBatchMode('all');
                   }}
-                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
                     !is2x2BatchActive
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   All-in-One ({activeGridSpec.label})
@@ -652,10 +657,10 @@ export function Step2ArtStudio({
                     playUiClick('soft');
                     setSceneBatchMode('batch2x2');
                   }}
-                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
                     is2x2BatchActive
-                      ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Exact 2×2 Batch
@@ -667,7 +672,7 @@ export function Step2ArtStudio({
               <div
                 role="group"
                 aria-label="Cast sheet grid mode"
-                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px]"
+                className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-100/90 dark:bg-slate-900/90 p-0.5 text-[11px]"
               >
                 <button
                   type="button"
@@ -675,10 +680,10 @@ export function Step2ArtStudio({
                     playUiClick('soft');
                     setCastBatchMode('single6x6');
                   }}
-                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
                     !isCastBatchActive
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   1 Sheet ({computeBulkGridSpec(spriteList.length).label})
@@ -689,10 +694,10 @@ export function Step2ArtStudio({
                     playUiClick('soft');
                     setCastBatchMode('batch3x3');
                   }}
-                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-[6px] font-semibold transition-all cursor-pointer ${
                     isCastBatchActive
-                      ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs ring-1 ring-slate-900/5 dark:ring-white/10'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Crisp 3×3 Batches
@@ -985,12 +990,12 @@ export function Step2ArtStudio({
                   const file = e.dataTransfer.files?.[0];
                   if (file) ingestSingleImage('scenes', setAsset.id, file);
                 }}
-                className={`p-3.5 rounded-xl border transition-colors bg-white dark:bg-slate-900/60 space-y-2.5 ${
+                className={`studio-card p-3.5 rounded-2xl transition-all space-y-2.5 ${
                   isDrag
-                    ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
+                    ? 'ring-2 ring-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
                     : isSelected
-                      ? 'border-amber-500/80 dark:border-amber-400/70'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      ? 'ring-2 ring-amber-500/80 dark:ring-amber-400/70'
+                      : 'hover:border-slate-300 dark:hover:border-slate-700'
                 }`}
               >
                 <div className="aspect-video rounded-lg overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800">
@@ -1081,7 +1086,7 @@ export function Step2ArtStudio({
         return (
           <div className="space-y-4">
             {/* Base Character Filter Strip + Quick Expression Cloner */}
-            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-3">
+            <div className="studio-card p-4 rounded-2xl space-y-3">
               {spriteList.length > 4 && groups.length > 1 && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
@@ -1163,12 +1168,12 @@ export function Step2ArtStudio({
                       const file = e.dataTransfer.files?.[0];
                       if (file) ingestSingleImage('cast', sprite.id, file);
                     }}
-                    className={`p-3.5 rounded-xl border transition-colors bg-white dark:bg-slate-900/60 flex items-center gap-3.5 ${
+                    className={`studio-card p-4 rounded-2xl transition-all flex items-center gap-3.5 ${
                       isDrag
-                        ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
+                        ? '!border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
                         : isSelected
-                          ? 'border-amber-500/80 dark:border-amber-400/70'
-                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                          ? '!border-amber-500/80 dark:!border-amber-400/70 ring-1 ring-amber-500/20'
+                          : 'hover:border-slate-300 dark:hover:border-slate-700'
                     }`}
                   >
                     <div className="relative w-20 h-20 rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800 shrink-0">
@@ -1286,7 +1291,7 @@ export function Step2ArtStudio({
 
       {/* PROGRESSIVE DISCLOSURE: Fine-Tune Chroma Keyer & Expression Cloner */}
       {activeTab === 'cast' && activeFineTuneSprite && (
-        <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-5">
+        <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50">

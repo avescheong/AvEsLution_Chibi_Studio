@@ -39,7 +39,13 @@ export function ProjectsDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          playUiClick('soft');
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Studio Projects Drawer"
@@ -58,8 +64,8 @@ export function ProjectsDrawer({
           e.target.value = '';
         }}
       />
-      <div className="w-full max-w-md h-full bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 flex flex-col">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+      <div className="w-full max-w-md h-full bg-white dark:bg-[#0B1120] border-l border-slate-200/90 dark:border-slate-800/90 shadow-2xl flex flex-col">
+        <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/aveslution-logo-cobalt.svg"
@@ -67,14 +73,14 @@ export function ProjectsDrawer({
               aria-hidden="true"
               width={28}
               height={28}
-              className="w-7 h-7 rounded-[7px] shrink-0 ring-1 ring-slate-900/10 dark:ring-slate-700/80"
+              className="w-7 h-7 rounded-[7px] shrink-0 ring-1 ring-slate-900/10 dark:ring-white/15"
             />
             <div className="min-w-0">
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
+              <h2 className="font-display text-base font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
                 Studio Projects
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Saved automatically in browser storage · {projects.length} total
+              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                Auto-saved locally · {projects.length} project{projects.length === 1 ? '' : 's'}
               </p>
             </div>
           </div>
@@ -85,20 +91,20 @@ export function ProjectsDrawer({
               onClose();
             }}
             aria-label="Close projects drawer"
-            className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-slate-500 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
+        <div className="px-5 py-3 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/40 flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               playUiClick('confirm');
               onSaveJson();
             }}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             Save Project (.json)
@@ -109,20 +115,20 @@ export function ProjectsDrawer({
               playUiClick('soft');
               fileInputRef.current?.click();
             }}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" aria-hidden="true" />
             Load Project (.json)
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        <div className="flex-1 overflow-y-auto studio-scroll p-5 space-y-6">
           {/* Saved Projects List */}
           <section className="space-y-2.5">
-            <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               Your Local Workspace
             </h3>
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+            <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200/85 dark:border-slate-800/85 rounded-xl overflow-hidden">
               {projects.map((proj) => {
                 const isActive = proj.id === activeProjectId;
                 return (

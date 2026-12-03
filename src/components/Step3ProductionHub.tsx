@@ -128,6 +128,7 @@ const SFX_PADS: Array<{
   { type: 'boing', label: 'Boing', hint: 'Comic bounce jump' },
   { type: 'chime', label: 'Chime', hint: 'Sparkle & legend' },
   { type: 'record_scratch', label: 'Scratch', hint: 'Ironic plot twist' },
+  { type: 'dramatic_dun', label: 'Dramatic Dun', hint: 'Plot reveal sting' },
 ];
 
 export function Step3ProductionHub({
@@ -643,17 +644,20 @@ export function Step3ProductionHub({
         }}
       />
 
-      {/* Calm Header */}
+      {/* Editorial Studio Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-400">
+            Step 3 of 9 · Audio &amp; Narration
+          </div>
           <h1
             id="step3-hub-heading"
-            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
+            className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.025em] leading-tight text-slate-950 dark:text-slate-50 text-balance"
           >
-            3. Voice &amp; Music
+            Voice &amp; Music
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Generate or upload your spoken voiceover audio first to lock exact episode duration &amp; synced captions, and pick your soundtrack before Step 4: Scene Planner.
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+            Generate or upload your spoken voiceover audio to lock exact episode duration &amp; synced captions, and pick your soundtrack before Scene Planning.
           </p>
         </div>
 
@@ -665,15 +669,15 @@ export function Step3ProductionHub({
             playUiClick('step');
             onNextStep();
           }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-end cursor-pointer"
         >
-          Next: Scene Planner
+          <span>Next: Scene Planner</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
       {/* 3-TAB HUB SWITCHER: Voiceover Script | Music & SFX | Storyboard */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+      <div className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800">
         <button
           type="button"
           onClick={() => {
@@ -682,9 +686,9 @@ export function Step3ProductionHub({
             playUiClick('soft');
             setActiveTab('voice');
           }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'voice'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-sm'
+              ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
           }`}
         >
@@ -697,9 +701,9 @@ export function Step3ProductionHub({
             playUiClick('soft');
             setActiveTab('music');
           }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'music'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-sm'
+              ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
           }`}
         >
@@ -714,9 +718,9 @@ export function Step3ProductionHub({
             playUiClick('soft');
             setActiveTab('storyboard');
           }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'storyboard'
-              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-sm'
+              ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
           }`}
         >
@@ -730,7 +734,7 @@ export function Step3ProductionHub({
       {/* =================================================================== */}
       {activeTab === 'voice' && (
         <div className="space-y-5">
-          <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-5">
+          <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
             {/* Crisp 2-Button Pair (single-line, zero truncation) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
@@ -878,7 +882,7 @@ export function Step3ProductionHub({
 
               <div
                 data-testid="full-voice-script-preview"
-                className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 p-3.5 text-xs leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-sans"
+                className="max-h-60 overflow-y-auto studio-scroll rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0A0F1C] p-4 text-[13px] leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap font-sans"
               >
                 {cleanVoScript}
               </div>
@@ -1084,7 +1088,7 @@ export function Step3ProductionHub({
           </div>
 
           {/* Collapsible Per-Scene Script Editor */}
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-4">
+          <div className="studio-card p-5 rounded-2xl space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                 Edit Individual Beats ({vo.segments.length} scenes)
@@ -1275,7 +1279,7 @@ export function Step3ProductionHub({
       {/* =================================================================== */}
       {activeTab === 'storyboard' && (
         <div className="space-y-5">
-          <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-4">
+          <div className="studio-card p-5 rounded-2xl space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
                 href={buildGeminiLaunchUrl(storyboardPrompt)}
@@ -1379,7 +1383,7 @@ export function Step3ProductionHub({
       {activeTab === 'music' && (
         <div className="space-y-5">
           {/* 2-Button Music Bridge + Playable Background Score Deck */}
-          <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-5">
+          <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
                 href={buildGeminiLaunchUrl(musicPrompt)}
@@ -1560,7 +1564,7 @@ export function Step3ProductionHub({
           </div>
 
           {/* Interactive Comic SFX Soundboard */}
-          <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-4">
+          <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50 flex items-center gap-1.5">
@@ -1632,7 +1636,7 @@ export function Step3ProductionHub({
                 <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Timeline SFX Cues ({storyboard.sfx.length})
                 </div>
-                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto studio-scroll pb-1">
                   {storyboard.sfx.map((cue, idx) => (
                     <div
                       key={`${cue.type}-${cue.t}-${idx}`}
@@ -1668,7 +1672,7 @@ export function Step3ProductionHub({
 
           {/* Click-to-Cycle Episode Music Acts */}
           {storyboard.audio_acts.length > 0 && (
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-2.5">
+            <div className="studio-card p-5 rounded-2xl space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
                   Episode Music Acts (click any act to switch & audition mood)

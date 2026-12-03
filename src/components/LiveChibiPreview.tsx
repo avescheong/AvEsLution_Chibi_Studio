@@ -442,7 +442,7 @@ export function LiveChibiPreview({
   return (
     <aside
       aria-label="Live Chibi Stage Preview"
-      className="flex flex-col border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900/70 overflow-hidden"
+      className="studio-card rounded-2xl flex flex-col overflow-hidden"
     >
       {/* Hidden synced Voiceover <audio> element */}
       {activeVoUrl && (
@@ -474,12 +474,22 @@ export function LiveChibiPreview({
       )}
 
       {/* Preview Header */}
-      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#0F1626]">
         <div className="min-w-0">
-          <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
-            {editorMode ? 'Live Stage Canvas' : 'Live Stage Monitor'}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isPlaying
+                  ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]'
+                  : 'bg-amber-500/80'
+              }`}
+            />
+            <h2 className="font-display text-sm font-bold tracking-[-0.01em] text-slate-950 dark:text-slate-50 truncate">
+              {editorMode ? 'Live Stage Canvas' : 'Live Stage Monitor'}
+            </h2>
+          </div>
+          <p className="text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5 pl-4">
             Shot {activeShotIndex + 1}/{Math.max(1, project.storyboard.shots.length)} ·{' '}
             {activeShot?.location_tag || activeShot?.bg || 'Stage'} ·{' '}
             {activeAudioAct?.mood.replace('_', ' ') || project.storyboard.meta.music_mood.replace('_', ' ')}
@@ -575,12 +585,12 @@ export function LiveChibiPreview({
       </div>
 
       {/* Stage Viewport */}
-      <div className="p-3 bg-slate-950 flex items-center justify-center">
+      <div className="p-3 sm:p-3.5 bg-[#090D16] flex items-center justify-center">
         <div
           ref={stageRef}
           data-testid="live-chibi-stage"
           onPointerDown={() => onSelectOverlayIndex?.(null)}
-          className={`relative overflow-hidden rounded-lg select-none bg-slate-900 ring-1 ring-white/10 ${
+          className={`relative overflow-hidden rounded-xl select-none bg-slate-950 ring-1 ring-white/15 shadow-[0_8px_28px_rgba(0,0,0,0.45)] ${
             previewAspect === '16:9'
               ? 'w-full aspect-video'
               : editorMode
@@ -1214,13 +1224,13 @@ export function LiveChibiPreview({
       </div>
 
       {/* Transport & Scrubber Controls */}
-      <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+      <div className="px-4 py-3.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1626] space-y-3">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => jumpShot(-1)}
             aria-label="Previous shot"
-            className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
           >
             <SkipBack className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -1229,7 +1239,7 @@ export function LiveChibiPreview({
             type="button"
             onClick={togglePlay}
             aria-label={isPlaying ? 'Pause stage preview' : 'Play stage preview'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isPlaying ? (
               <>
@@ -1248,12 +1258,12 @@ export function LiveChibiPreview({
             type="button"
             onClick={() => jumpShot(1)}
             aria-label="Next shot"
-            className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
           >
             <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
 
-          <div className="flex-1 px-1">
+          <div className="flex-1 px-1.5">
             <label htmlFor="stage-playhead-scrubber" className="sr-only">
               Stage timeline playhead
             </label>
@@ -1280,25 +1290,30 @@ export function LiveChibiPreview({
             type="button"
             onClick={() => setLiveSfxEnabled((v) => !v)}
             title={liveSfxEnabled ? 'Live Timeline SFX On' : 'Live Timeline SFX Muted'}
-            className={`px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
               liveSfxEnabled
-                ? 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-300 dark:border-slate-700 text-slate-400'
+                ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
             }`}
           >
+            {liveSfxEnabled ? (
+              <Volume2 className="w-3 h-3" aria-hidden="true" />
+            ) : (
+              <VolumeX className="w-3 h-3" aria-hidden="true" />
+            )}
             SFX
           </button>
 
-          <span className="font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+          <span className="font-mono text-[11.5px] tabular-nums text-slate-600 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-900 px-2 py-1 rounded-md border border-slate-200/70 dark:border-slate-800 whitespace-nowrap shrink-0">
             {currentTime.toFixed(2)}s / {duration.toFixed(1)}s
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {editorMode
-              ? 'Drag actors, callouts, or bubbles directly on stage; drag top-left handle to resize (250–800 px).'
-              : 'Drag any chibi actor to reposition, or drag top-left handle to resize (250–800 px).'}
+              ? 'Drag actors, callouts, or bubbles directly on stage · top-left handle resizes.'
+              : 'Drag any chibi actor to reposition · top-left handle resizes.'}
           </p>
 
           {!editorMode && (selectedActor || onOpenStageEditor) && (
@@ -1312,7 +1327,7 @@ export function LiveChibiPreview({
                       flip_x: !selectedActor.flip_x,
                     });
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-200/90 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   <FlipHorizontal className="w-3 h-3" aria-hidden="true" />
                   Flip Actor
@@ -1325,7 +1340,7 @@ export function LiveChibiPreview({
                     playUiClick('step');
                     onOpenStageEditor();
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 hover:opacity-90 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors cursor-pointer"
                 >
                   <Sliders className="w-3 h-3" aria-hidden="true" />
                   Full Stage Editor

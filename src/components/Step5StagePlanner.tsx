@@ -218,17 +218,20 @@ export function Step5StagePlanner({
         }}
       />
 
-      {/* Calm Header */}
+      {/* Editorial Studio Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-400">
+            Step 7 of 9 · Stage Choreography
+          </div>
           <h1
             id="step5-planner-heading"
-            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
+            className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.025em] leading-tight text-slate-950 dark:text-slate-50 text-balance"
           >
-            7. AI Stage Placement Plan
+            AI Stage Placement Plan
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Choreograph character positions, sizes, speech bubbles, Comic FX, callouts, props, camera moves, and SFX directly inside your locked Step 4 Scene Plan &amp; Step 3 Voiceover — then polish in 8. Stage Editor.
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+            Choreograph character positions, sizes, speech bubbles, Comic FX, callouts, props, camera moves, and SFX inside your locked Scene Plan — then polish in Stage Editor.
           </p>
         </div>
 
@@ -238,15 +241,15 @@ export function Step5StagePlanner({
             playUiClick('step');
             onNextStep();
           }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-end cursor-pointer"
         >
-          Next: Stage Editor
+          <span>Next: Stage Editor</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
       {/* Locked Assets & Studio Toolkit Readiness Strip */}
-      <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-3">
+      <div className="studio-card p-5 rounded-2xl space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             <Layers className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
@@ -414,12 +417,13 @@ export function Step5StagePlanner({
       </div>
 
       {/* 2-STEP GEMINI AI STAGE DIRECTOR CARD */}
-      <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-5">
-        <div className="space-y-2.5">
+      <div className="studio-card p-5 sm:p-6 rounded-2xl space-y-5">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Wand2 className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
-              Step A · Send Locked Scene Plan, Voiceover &amp; Asset Manifest to Gemini
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+              <span className="font-mono font-bold text-amber-700 dark:text-amber-400">01</span>
+              <Wand2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              Send Locked Scene Plan, Voiceover &amp; Asset Manifest to Gemini
             </span>
 
             <button
@@ -525,40 +529,29 @@ export function Step5StagePlanner({
       </div>
 
       {/* Applied AI Director Notes + Live Click-to-Inspect Shot Plan */}
-      <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-4">
+      <div className="studio-card p-5 rounded-2xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50">
+            <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
               Current Stage Choreography Preview ({currentStageTotals.shots} shots)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Click any planned shot below to preview its characters, sizes, speech bubbles, and Comic FX on the Live Stage Monitor →
+              Click any planned shot below to preview its characters, sizes, speech bubbles, and Comic FX on the Live Stage Monitor.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-              {currentStageTotals.actors} actors
-            </span>
-            <span className="px-2 py-0.5 rounded bg-amber-100/70 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300">
-              {currentStageTotals.bubbles} bubbles
-            </span>
-            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-              {currentStageTotals.graphics + currentStageTotals.props} FX/props
-            </span>
-            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-              {currentStageTotals.sfx} SFX
-            </span>
+          <div className="text-[11.5px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            {currentStageTotals.actors} actors · {currentStageTotals.bubbles} bubbles · {currentStageTotals.graphics + currentStageTotals.props} FX/props · {currentStageTotals.sfx} SFX
           </div>
         </div>
 
         {appliedPlan?.directorNotes && (
-          <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 text-xs text-slate-800 dark:text-slate-200">
+          <div className="p-3.5 rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 text-xs text-slate-800 dark:text-slate-200">
             <strong className="text-amber-700 dark:text-amber-400">Gemini Director Note:</strong>{' '}
             {appliedPlan.directorNotes}
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto studio-scroll pr-1">
           {project.storyboard.shots.map((shot, idx) => {
             const isSelected = idx === selectedShotIndex;
             const inActiveBatch =
@@ -647,10 +640,10 @@ export function Step5StagePlanner({
               onOpenStageEditor();
               onNextStep();
             }}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors cursor-pointer"
           >
             <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-            Next: 8. Stage Editor
+            Next: Stage Editor
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>

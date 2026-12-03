@@ -87,11 +87,11 @@ const MOTIONS: Array<{ id: MotionStyle; label: string }> = [
 const EMOTES: Array<{ id: EmoteType; label: string; icon: string }> = [
   { id: 'none', label: 'None', icon: '○' },
   { id: 'sparkle', label: 'Sparkle', icon: '✦' },
-  { id: 'anger', label: 'Anger', icon: '💢' },
-  { id: 'sweat', label: 'Sweat', icon: '💧' },
-  { id: 'shock', label: 'Shock', icon: '⚡' },
-  { id: 'question', label: 'Question', icon: '❓' },
-  { id: 'heart', label: 'Heart', icon: '❤️' },
+  { id: 'anger', label: 'Anger', icon: '✕' },
+  { id: 'sweat', label: 'Sweat', icon: '◌' },
+  { id: 'shock', label: 'Shock', icon: '!' },
+  { id: 'question', label: 'Question', icon: '?' },
+  { id: 'heart', label: 'Heart', icon: '♥' },
 ];
 
 const ACTOR_TRANSITIONS: Array<{ id: ActorTransitionType; label: string }> = [
@@ -644,17 +644,20 @@ export function Step6StageEditor({
         }}
       />
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0 flex-1">
+      {/* Editorial Studio Header */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-400">
+            Step 8 of 9 · Stage Direction &amp; Timeline
+          </div>
           <h1
             id="step6-editor-heading"
-            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
+            className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.025em] leading-tight text-slate-950 dark:text-slate-50"
           >
-            8. Live Stage &amp; Final Editor
+            Live Stage &amp; Final Editor
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Load your voiceover onto the stage, place comic callouts & FX assets, add speech bubbles, direct cast poses, and polish your video timeline.
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+            Load your voiceover onto the stage, place comic callouts &amp; FX assets, add speech bubbles, direct cast poses, and polish your video timeline.
           </p>
         </div>
 
@@ -662,14 +665,16 @@ export function Step6StageEditor({
           <button
             type="button"
             onClick={() => voInputRef.current?.click()}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
               hasVoAudio
-                ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
-                : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500'
+                ? 'border-emerald-500/80 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
+                : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
             }`}
           >
             <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-            {hasVoAudio ? `VO: ${activeVoFile || 'Loaded'}` : 'Load Voiceover'}
+            <span className="max-w-[140px] truncate">
+              {hasVoAudio ? `VO: ${activeVoFile || 'Loaded'}` : 'Load Voiceover'}
+            </span>
           </button>
 
           <button
@@ -678,10 +683,10 @@ export function Step6StageEditor({
               playUiClick('soft');
               setShowSafeGuide((v) => !v);
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
               showSafeGuide
                 ? 'border-cyan-500 bg-cyan-50 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300'
-                : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
             }`}
           >
             <RectangleVertical className="w-3.5 h-3.5" aria-hidden="true" />
@@ -691,7 +696,7 @@ export function Step6StageEditor({
           <button
             type="button"
             onClick={handleAutoSpaceCast}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 transition-colors whitespace-nowrap cursor-pointer"
           >
             <AlignHorizontalSpaceAround className="w-3.5 h-3.5" aria-hidden="true" />
             Auto-Space Cast
@@ -704,7 +709,7 @@ export function Step6StageEditor({
               playUiClick('step');
               onNextStep();
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 shadow-sm shadow-amber-600/20 active:scale-[0.99] transition-all whitespace-nowrap cursor-pointer"
           >
             Next: Export
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -747,11 +752,11 @@ export function Step6StageEditor({
         </div>
 
         {/* Right Inspector Panel */}
-        <div className="xl:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/75 overflow-hidden">
+        <div className="xl:col-span-4 studio-card rounded-2xl overflow-hidden">
           <div
             role="tablist"
             aria-label="Stage editor inspector tabs"
-            className="grid grid-cols-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-semibold"
+            className="grid grid-cols-4 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/80 dark:bg-[#0B1120]/80 text-[11.5px] font-semibold"
           >
             {(
               [
@@ -773,9 +778,9 @@ export function Step6StageEditor({
                     playUiClick('soft');
                     setInspectorTab(tab.id);
                   }}
-                  className={`py-2.5 px-2 flex items-center justify-center gap-1 border-b-2 transition-colors cursor-pointer ${
+                  className={`py-3 px-2 flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                     active
-                      ? 'border-amber-500 text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-900'
+                      ? 'border-amber-600 dark:border-amber-400 text-slate-950 dark:text-white bg-white dark:bg-[#0F1626]'
                       : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
@@ -786,7 +791,7 @@ export function Step6StageEditor({
             })}
           </div>
 
-          <div className="p-4 space-y-4 max-h-[620px] overflow-y-auto">
+          <div className="p-4 pb-6 space-y-4 max-h-[640px] overflow-y-auto studio-scroll">
             {/* TAB 1: ACTORS */}
             {inspectorTab === 'actors' && activeShot && (
               <div className="space-y-4">
