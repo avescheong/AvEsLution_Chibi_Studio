@@ -1135,7 +1135,7 @@ export default function App() {
       setSelectedOverlayIndex(null);
       setCurrentTime(0.2);
       showToast(
-        `Applied ~${plan.scenePacingSec}s Scene Plan (${plan.locations.length} scenes in ${plan.batchCount}× 3×3 batches, ${plan.characters.length} cast poses, ${plan.shots.length} pre-timed shots)!`,
+        `Applied ~${plan.scenePacingSec}s Scenes Planning (${plan.locations.length} scenes in ${plan.batchCount}× 3×3 batches, ${plan.characters.length} cast poses, ${plan.shots.length} pre-timed shots)!`,
       );
     },
     [updateActiveProject, showToast],
@@ -1188,12 +1188,12 @@ export default function App() {
       }
       const batchNote =
         plan.alignment?.isBatchMerge && plan.alignment.batchRange
-          ? ` (Shots ${plan.alignment.batchRange[0]}–${plan.alignment.batchRange[1]} merged · ${plan.alignment.matchedBgCount}/${plan.alignment.plannedShotCount} Scene Plan aligned)`
+          ? ` (Shots ${plan.alignment.batchRange[0]}–${plan.alignment.batchRange[1]} merged · ${plan.alignment.matchedBgCount}/${plan.alignment.plannedShotCount} Scenes Planning aligned)`
           : plan.alignment
-            ? ` (${plan.alignment.matchedBgCount}/${plan.alignment.plannedShotCount} Scene Plan aligned)`
+            ? ` (${plan.alignment.matchedBgCount}/${plan.alignment.plannedShotCount} Scenes Planning aligned)`
             : '';
       showToast(
-        `Applied Stage Plan${batchNote}: ${plan.summary.shotCount} shots, ${plan.summary.speechBubbles} bubbles, ${plan.summary.graphicAssets} FX/callouts.`,
+        `Applied Stage Planning${batchNote}: ${plan.summary.shotCount} shots, ${plan.summary.speechBubbles} bubbles, ${plan.summary.graphicAssets} FX/callouts.`,
       );
     },
     [updateActiveProject, showToast],

@@ -315,6 +315,10 @@ export interface CorkboardPinOverlay {
   note: string;
 }
 
+export type SpeechBubbleColor = 'white' | 'gold' | 'dark' | 'crimson' | 'cream' | 'sky';
+export type SpeechBubbleAnimation = 'none' | 'pop' | 'float' | 'pulse' | 'shake';
+export type PropStickerBadge = 'diecut' | 'comic' | 'glow' | 'clean';
+
 export interface SpeechBubbleOverlay {
   type: 'speech_bubble';
   text: string;
@@ -322,14 +326,20 @@ export interface SpeechBubbleOverlay {
   y: number;
   style: 'speech' | 'thought' | 'shout' | 'whisper' | 'scroll' | 'narration';
   tail: 'bottom-left' | 'bottom-right' | 'left' | 'right' | 'none';
-  color: 'white' | 'gold' | 'dark' | 'crimson';
+  color: SpeechBubbleColor;
   scale?: number;
+  rotation?: number;
+  animation?: SpeechBubbleAnimation;
+  speakerId?: string;
   at?: number;
 }
 
 export interface PropStickerOverlay {
   type: 'prop_sticker';
   icon: string;
+  propId?: string;
+  customSrc?: string;
+  badge?: PropStickerBadge;
   label?: string;
   x: number;
   y: number;

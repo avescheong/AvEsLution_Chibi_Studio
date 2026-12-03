@@ -10,7 +10,6 @@ import {
   MessageCircle,
   Mic,
   Music,
-  Pin,
   Plus,
   RectangleVertical,
   Sparkles,
@@ -19,7 +18,6 @@ import {
   User,
   Volume2,
   X,
-  Zap,
 } from 'lucide-react';
 import type {
   ActorTransitionType,
@@ -30,7 +28,7 @@ import type {
   GraphicAssetOverlay,
   MotionStyle,
   ParallaxType,
-  PropStickerOverlay,
+  SfxType,
   ShotOverlay,
   SpeechBubbleOverlay,
   StageActor,
@@ -38,14 +36,13 @@ import type {
   TransitionType,
 } from '../types/studio';
 import {
-  CALLOUT_GRAPHIC_ASSETS,
-  COMIC_FX_ASSETS,
   SFX_LIBRARY,
-  SPEECH_BUBBLE_TEMPLATES,
   type GraphicAssetItem,
 } from '../data/studioAssets';
+import { computeSpeakerBubblePlacement } from '../utils/stageOverlays';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
 import { LiveChibiPreview } from './LiveChibiPreview';
+import { StageOverlayStudio } from './StageOverlayStudio';
 import { VisualTimeline } from './VisualTimeline';
 
 interface Step6StageEditorProps {
@@ -102,14 +99,6 @@ const ACTOR_TRANSITIONS: Array<{ id: ActorTransitionType; label: string }> = [
   { id: 'slide_up', label: 'Rise ↑' },
   { id: 'none', label: 'Instant' },
 ];
-
-const CURATED_STICKERS = [
-  '⚔️', '🛡️', '👑', '🔥', '💥', '⚡',
-  '📜', '💰', '🐴', '❤️', '⭐', '💡',
-  '😱', '💀', '🏆', '🎭', '🏹', '💎',
-];
-
-const QUICK_BURSTS = ['POW!', 'BOOM!', 'GASPS!', 'PLOT TWIST!', 'BETRAYAL!'];
 
 const CAMERA_PRESETS: Array<{
   id: CameraPreset;
@@ -180,18 +169,6 @@ export function Step6StageEditor({
   const [addSpriteId, setAddSpriteId] = useState<string>(() => Object.keys(project.sprites)[0] || '');
   const voInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [bubbleText, setBubbleText] = useState('Wait—what just happened?!');
-  const [bubbleStyle, setBubbleStyle] = useState<SpeechBubbleOverlay['style']>('speech');
-  const [bubbleTail, setBubbleTail] = useState<SpeechBubbleOverlay['tail']>('bottom-left');
-  const [bubbleColor, setBubbleColor] = useState<SpeechBubbleOverlay['color']>('white');
-
-  const [customSticker, setCustomSticker] = useState('🔥');
-  const [stickerLabel, setStickerLabel] = useState('');
-  const [stickerAnim, setStickerAnim] = useState<PropStickerOverlay['animation']>('float');
-
-  const [burstText, setBurstText] = useState('POW!');
-  const [calloutText, setCalloutText] = useState('PLOT TWIST');
-
   const { storyboard } = project;
   const safeShotIdx = Math.min(selectedShotIndex, Math.max(0, storyboard.shots.length - 1));
   const activeShot: StoryboardShot | undefined = storyboard.shots[safeShotIdx];
@@ -200,10 +177,6 @@ export function Step6StageEditor({
     Math.max(0, (activeShot?.actors.length ?? 1) - 1),
   );
   const activeActor: StageActor | undefined = activeShot?.actors[safeActorIdx];
-  const activeOverlay =
-    selectedOverlayIndex !== null && activeShot?.overlays
-      ? activeShot.overlays[selectedOverlayIndex]
-      : undefined;
 
   const spriteIds = Object.keys(project.sprites);
   const setIds = Object.keys(project.sets);
@@ -340,28 +313,57 @@ export function Step6StageEditor({
     updateActiveShot({ actors: spaced });
   };
 
+  const handleAddOverlaysBatch = (newOverlays: ShotOverlay[], pairSfx?: SfxType) => {
+    if (!activeShot || newOverlays.length === 0) return;
+    const nextIdx = (activeShot.overlays || []).length + newOverlays.length - 1;
+    onUpdateStoryboard((sb) => {
+      const nextShots = sb.shots.map((s, si) =>
+        si === safeShotIdx
+          ? { ...s, overlays: [...(s.overlays || []), ...newOverlays] }
+          : s,
+      );
+      const nextSfx =
+        pairSfx
+          ? [...sb.sfx, { t: Number(currentTime.toFixed(2)), type: pairSfx, gain: 0.68 }].sort(
+              (a, b) => a.t - b.t,
+            )
+          : sb.sfx;
+      return { ...sb, shots: nextShots, sfx: nextSfx };
+    });
+    if (pairSfx) {
+      auditionStudioSfx(pairSfx, 0.7);
+    } else {
+      playUiClick('confirm');
+    }
+    onSelectOverlayIndex(nextIdx);
+    setInspectorTab('overlays');
+  };
+
   const handleAddSpeechBubble = (shotIndex = safeShotIdx, anchorActor?: StageActor) => {
     const shot = storyboard.shots[shotIndex];
     if (!shot) return;
-    const text = bubbleText.trim() || 'Watch out!';
     const actorRef = anchorActor || activeActor;
-    const bx = actorRef ? Math.max(260, Math.min(1660, actorRef.x + 120)) : 960;
-    const by = actorRef ? Math.max(150, actorRef.y - actorRef.height - 60) : 280;
+    const existingCount = (shot.overlays || []).filter((o) => o.type === 'speech_bubble').length;
+    const placement = computeSpeakerBubblePlacement(actorRef, existingCount);
     const newOverlay: SpeechBubbleOverlay = {
       type: 'speech_bubble',
-      text,
-      x: bx,
-      y: by,
-      style: bubbleStyle,
-      tail: bubbleTail,
-      color: bubbleColor,
+      text: 'Wait—what just happened?!',
+      x: placement.x,
+      y: placement.y,
+      style: 'speech',
+      tail: placement.tail,
+      color: 'white',
       scale: 1,
+      rotation: 0,
+      animation: 'pop',
+      speakerId: actorRef?.id,
     };
     const nextIdx = (shot.overlays || []).length;
     updateShot(shotIndex, { overlays: [...(shot.overlays || []), newOverlay] });
     onSelectOverlayIndex(nextIdx);
     setInspectorTab('overlays');
-    playUiClick('confirm');
+    if (autoPairSfx) auditionStudioSfx('pop', 0.68);
+    else playUiClick('confirm');
   };
 
   const handleAddGraphicAsset = (asset: GraphicAssetItem) => {
@@ -409,25 +411,6 @@ export function Step6StageEditor({
     onSelectOverlayIndex(nextIdx);
   };
 
-  const handleAddSticker = (icon: string) => {
-    if (!activeShot || !icon.trim()) return;
-    const newSticker: PropStickerOverlay = {
-      type: 'prop_sticker',
-      icon: icon.trim(),
-      label: stickerLabel.trim() || undefined,
-      x: 960,
-      y: 360,
-      size: 110,
-      rotation: 0,
-      flip_x: false,
-      animation: stickerAnim,
-    };
-    const nextIdx = (activeShot.overlays || []).length;
-    updateActiveShot({ overlays: [...(activeShot.overlays || []), newSticker] });
-    onSelectOverlayIndex(nextIdx);
-    playUiClick('confirm');
-  };
-
   const handleAddBurst = (text: string) => {
     if (!activeShot || !text.trim()) return;
     const nextIdx = (activeShot.overlays || []).length;
@@ -447,8 +430,8 @@ export function Step6StageEditor({
     playUiClick('confirm');
   };
 
-  const handleAddCallout = () => {
-    if (!activeShot || !calloutText.trim()) return;
+  const handleAddCallout = (text: string) => {
+    if (!activeShot || !text.trim()) return;
     const nextIdx = (activeShot.overlays || []).length;
     updateActiveShot({
       overlays: [
@@ -458,7 +441,7 @@ export function Step6StageEditor({
           x: 960,
           y: 220,
           color: 'gold',
-          main: calloutText.trim().toUpperCase(),
+          main: text.trim().toUpperCase(),
         },
       ],
     });
@@ -776,7 +759,7 @@ export function Step6StageEditor({
             })}
           </div>
 
-          <div className="p-4 pb-6 space-y-4 max-h-[640px] overflow-y-auto studio-scroll">
+          <div className="p-4 pb-5 space-y-4 max-h-[690px] overflow-y-auto studio-scroll">
             {/* TAB 1: ACTORS */}
             {inspectorTab === 'actors' && activeShot && (
               <div className="space-y-4">
@@ -1215,552 +1198,25 @@ export function Step6StageEditor({
               </div>
             )}
 
-            {/* TAB 2: STUDIO ASSETS, BUBBLES & PROPS */}
+            {/* TAB 2: SPEECH BUBBLE STUDIO, ILLUSTRATED STICKERS & FX */}
             {inspectorTab === 'overlays' && activeShot && (
-              <div className="space-y-4">
-                {/* 1. Cleaned Comic Callout Artworks */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                      Comic Callout Artworks
-                    </span>
-                    <label className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-slate-400 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={autoPairSfx}
-                        onChange={(e) => setAutoPairSfx(e.target.checked)}
-                        className="rounded accent-amber-600"
-                      />
-                      Auto-pair SFX
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {CALLOUT_GRAPHIC_ASSETS.map((asset) => (
-                      <button
-                        key={asset.id}
-                        type="button"
-                        onClick={() => handleAddGraphicAsset(asset)}
-                        title={`Add ${asset.label} artwork`}
-                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-950/80 hover:border-amber-500 transition-colors flex flex-col items-center gap-1 cursor-pointer"
-                      >
-                        <img
-                          src={asset.src}
-                          alt={asset.label}
-                          className="h-10 w-full object-contain"
-                        />
-                        <span className="text-[9px] font-bold text-amber-300 truncate w-full text-center">
-                          + {asset.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 2. Comic FX Studio Pack */}
-                <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Comic FX Studio Pack
-                  </span>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {COMIC_FX_ASSETS.map((fx) => (
-                      <button
-                        key={fx.id}
-                        type="button"
-                        onClick={() => handleAddGraphicAsset(fx)}
-                        title={`Add ${fx.label}`}
-                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-amber-500 flex flex-col items-center gap-0.5 cursor-pointer"
-                      >
-                        <img src={fx.src} alt={fx.label} className="w-7 h-7 object-contain" />
-                        <span className="text-[9px] text-slate-600 dark:text-slate-400 truncate w-full text-center">
-                          {fx.label.split(' ')[0]}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 3. Speech Bubble Studio (6 Styles) */}
-                <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Speech Bubble Studio
-                  </span>
-                  <div className="grid grid-cols-3 gap-1">
-                    {SPEECH_BUBBLE_TEMPLATES.map((tpl) => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => {
-                          setBubbleStyle(tpl.id);
-                          setBubbleColor(tpl.defaultColor);
-                        }}
-                        className={`px-1.5 py-1 rounded border text-[10px] font-semibold cursor-pointer ${
-                          bubbleStyle === tpl.id
-                            ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                            : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {tpl.label}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="text"
-                    aria-label="Speech bubble text"
-                    value={bubbleText}
-                    onChange={(e) => setBubbleText(e.target.value)}
-                    placeholder="Type dialogue or thought..."
-                    className="w-full text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-2.5 py-2"
-                  />
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                    <select
-                      aria-label="Bubble tail"
-                      value={bubbleTail}
-                      onChange={(e) => setBubbleTail(e.target.value as SpeechBubbleOverlay['tail'])}
-                      className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
-                    >
-                      <option value="bottom-left">Tail ↙</option>
-                      <option value="bottom-right">Tail ↘</option>
-                      <option value="left">Tail ←</option>
-                      <option value="right">Tail →</option>
-                      <option value="none">No Tail</option>
-                    </select>
-                    <select
-                      aria-label="Bubble color"
-                      value={bubbleColor}
-                      onChange={(e) => setBubbleColor(e.target.value as SpeechBubbleOverlay['color'])}
-                      className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
-                    >
-                      <option value="white">White</option>
-                      <option value="gold">Gold</option>
-                      <option value="dark">Dark</option>
-                      <option value="crimson">Crimson</option>
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleAddSpeechBubble(safeShotIdx, activeActor)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 cursor-pointer"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                    Add Speech Bubble
-                  </button>
-                </div>
-
-                {/* 4. Emoji Stickers & Props */}
-                <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Emoji Props & Stickers
-                  </span>
-                  <div className="grid grid-cols-6 gap-1">
-                    {CURATED_STICKERS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => handleAddSticker(emoji)}
-                        title={`Add ${emoji} sticker`}
-                        className="py-1 text-base rounded border border-slate-200 dark:border-slate-800 hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-amber-500/10 cursor-pointer"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-1.5 text-xs">
-                    <input
-                      type="text"
-                      aria-label="Custom emoji or prop"
-                      value={customSticker}
-                      onChange={(e) => setCustomSticker(e.target.value)}
-                      className="w-12 text-center rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-1 py-1"
-                    />
-                    <input
-                      type="text"
-                      aria-label="Optional sticker label"
-                      value={stickerLabel}
-                      onChange={(e) => setStickerLabel(e.target.value)}
-                      placeholder="Optional label..."
-                      className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1"
-                    />
-                    <select
-                      aria-label="Sticker animation"
-                      value={stickerAnim}
-                      onChange={(e) => setStickerAnim(e.target.value as PropStickerOverlay['animation'])}
-                      className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1"
-                    >
-                      <option value="none">Still</option>
-                      <option value="float">Float</option>
-                      <option value="pulse">Pulse</option>
-                      <option value="spin">Spin</option>
-                      <option value="shake">Shake</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => handleAddSticker(customSticker)}
-                      className="px-2.5 py-1 font-semibold rounded bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 cursor-pointer"
-                    >
-                      Add
-                    </button>
-                  </div>
-                </div>
-
-                {/* 5. Text Bursts & Callout Banners */}
-                <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Text Bursts & Callout Banners
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {QUICK_BURSTS.map((txt) => (
-                      <button
-                        key={txt}
-                        type="button"
-                        onClick={() => handleAddBurst(txt)}
-                        className="px-2 py-0.5 text-[10px] font-extrabold rounded border border-amber-400/60 bg-amber-400/15 text-amber-800 dark:text-amber-300 hover:bg-amber-400/30 cursor-pointer"
-                      >
-                        + {txt}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-1.5 text-xs">
-                    <input
-                      type="text"
-                      aria-label="Burst text"
-                      value={burstText}
-                      onChange={(e) => setBurstText(e.target.value)}
-                      className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleAddBurst(burstText)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 font-semibold cursor-pointer"
-                    >
-                      <Zap className="w-3 h-3 text-amber-500" aria-hidden="true" />
-                      Burst
-                    </button>
-                  </div>
-                  <div className="flex gap-1.5 text-xs">
-                    <input
-                      type="text"
-                      aria-label="Callout banner text"
-                      value={calloutText}
-                      onChange={(e) => setCalloutText(e.target.value)}
-                      className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddCallout}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 font-semibold cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3 text-amber-500" aria-hidden="true" />
-                      Callout
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleAddCorkboardPin}
-                      title="Add corkboard pin card"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-semibold cursor-pointer"
-                    >
-                      <Pin className="w-3 h-3 text-rose-500" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Active Overlays List + Selected Editor */}
-                {(activeShot.overlays || []).length > 0 && (
-                  <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                      Shot Overlays ({(activeShot.overlays || []).length})
-                    </span>
-                    <div className="space-y-1.5">
-                      {(activeShot.overlays || []).map((ov, i) => {
-                        const label =
-                          ov.type === 'speech_bubble'
-                            ? `💬 ${ov.text}`
-                            : ov.type === 'prop_sticker'
-                              ? `${ov.icon} ${ov.label || 'Sticker'}`
-                              : ov.type === 'graphic_asset'
-                                ? `🎨 ${ov.label}`
-                                : ov.type === 'callout'
-                                  ? `🏷️ ${ov.main}`
-                                  : ov.type === 'sfx_burst'
-                                    ? `⚡ ${ov.text}`
-                                    : `📌 ${ov.note}`;
-                        return (
-                          <div
-                            key={i}
-                            onClick={() => onSelectOverlayIndex(i)}
-                            className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-xs cursor-pointer ${
-                              selectedOverlayIndex === i
-                                ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-500/15'
-                                : 'border-slate-200 dark:border-slate-800'
-                            }`}
-                          >
-                            <span className="truncate font-medium">{label}</span>
-                            <button
-                              type="button"
-                              aria-label={`Delete overlay ${i + 1}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRemoveOverlay(safeShotIdx, i);
-                              }}
-                              className="text-slate-400 hover:text-rose-500 shrink-0 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {activeOverlay && selectedOverlayIndex !== null && activeOverlay.type === 'graphic_asset' && (
-                      <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                        <div className="font-semibold text-amber-700 dark:text-amber-400">
-                          Edit Artwork: {activeOverlay.label}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div>
-                            <div className="flex justify-between text-slate-500">
-                              <span>Size</span>
-                              <span className="font-mono">{activeOverlay.size}px</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={60}
-                              max={760}
-                              step={10}
-                              value={activeOverlay.size}
-                              onChange={(e) =>
-                                handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                  size: Number(e.target.value),
-                                })
-                              }
-                              className="w-full"
-                            />
-                          </div>
-                          <div>
-                            <div className="flex justify-between text-slate-500">
-                              <span>Rotate</span>
-                              <span className="font-mono">{activeOverlay.rotation ?? 0}°</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={-45}
-                              max={45}
-                              step={1}
-                              value={activeOverlay.rotation ?? 0}
-                              onChange={(e) =>
-                                handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                  rotation: Number(e.target.value),
-                                })
-                              }
-                              className="w-full"
-                            />
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <select
-                            value={activeOverlay.animation || 'none'}
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                animation: e.target.value as GraphicAssetOverlay['animation'],
-                              })
-                            }
-                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1"
-                          >
-                            <option value="none">Still</option>
-                            <option value="pop">Pop In</option>
-                            <option value="float">Float</option>
-                            <option value="pulse">Pulse</option>
-                            <option value="shake">Shake</option>
-                            <option value="spin">Spin</option>
-                          </select>
-                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(activeOverlay.flip_x)}
-                              onChange={(e) =>
-                                handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                  flip_x: e.target.checked,
-                                })
-                              }
-                              className="rounded accent-amber-600"
-                            />
-                            Flip L/R
-                          </label>
-                        </div>
-                      </div>
-                    )}
-
-                    {activeOverlay && selectedOverlayIndex !== null && activeOverlay.type === 'speech_bubble' && (
-                      <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                        <div className="font-semibold text-amber-700 dark:text-amber-400">
-                          Edit Selected Bubble
-                        </div>
-                        <input
-                          type="text"
-                          value={activeOverlay.text}
-                          onChange={(e) =>
-                            handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, { text: e.target.value })
-                          }
-                          className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1"
-                        />
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <select
-                            value={activeOverlay.style}
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                style: e.target.value as SpeechBubbleOverlay['style'],
-                              })
-                            }
-                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1"
-                          >
-                            {SPEECH_BUBBLE_TEMPLATES.map((tpl) => (
-                              <option key={tpl.id} value={tpl.id}>
-                                {tpl.label}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={activeOverlay.tail}
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                tail: e.target.value as SpeechBubbleOverlay['tail'],
-                              })
-                            }
-                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1"
-                          >
-                            <option value="bottom-left">Tail ↙</option>
-                            <option value="bottom-right">Tail ↘</option>
-                            <option value="left">Tail ←</option>
-                            <option value="right">Tail →</option>
-                            <option value="none">None</option>
-                          </select>
-                          <select
-                            value={activeOverlay.color}
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                color: e.target.value as SpeechBubbleOverlay['color'],
-                              })
-                            }
-                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1"
-                          >
-                            <option value="white">White</option>
-                            <option value="gold">Gold</option>
-                            <option value="dark">Dark</option>
-                            <option value="crimson">Crimson</option>
-                          </select>
-                        </div>
-                        <div>
-                          <div className="flex justify-between text-[11px] text-slate-500">
-                            <span>Scale</span>
-                            <span className="font-mono">{(activeOverlay.scale ?? 1).toFixed(2)}×</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0.65}
-                            max={1.6}
-                            step={0.05}
-                            value={activeOverlay.scale ?? 1}
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                scale: Number(e.target.value),
-                              })
-                            }
-                            className="w-full"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {activeOverlay && selectedOverlayIndex !== null && activeOverlay.type === 'prop_sticker' && (
-                      <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                        <div className="font-semibold text-amber-700 dark:text-amber-400">
-                          Edit Selected Sticker
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            value={activeOverlay.label || ''}
-                            placeholder="Label..."
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                label: e.target.value || undefined,
-                              })
-                            }
-                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1"
-                          />
-                          <select
-                            value={activeOverlay.animation || 'none'}
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                animation: e.target.value as PropStickerOverlay['animation'],
-                              })
-                            }
-                            className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-1"
-                          >
-                            <option value="none">Still</option>
-                            <option value="float">Float</option>
-                            <option value="pulse">Pulse</option>
-                            <option value="spin">Spin</option>
-                            <option value="shake">Shake</option>
-                          </select>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div>
-                            <div className="flex justify-between text-slate-500">
-                              <span>Size</span>
-                              <span className="font-mono">{activeOverlay.size}px</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={40}
-                              max={260}
-                              step={5}
-                              value={activeOverlay.size}
-                              onChange={(e) =>
-                                handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                  size: Number(e.target.value),
-                                })
-                              }
-                              className="w-full"
-                            />
-                          </div>
-                          <div>
-                            <div className="flex justify-between text-slate-500">
-                              <span>Rotate</span>
-                              <span className="font-mono">{activeOverlay.rotation ?? 0}°</span>
-                            </div>
-                            <input
-                              type="range"
-                              min={-180}
-                              max={180}
-                              step={5}
-                              value={activeOverlay.rotation ?? 0}
-                              onChange={(e) =>
-                                handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                  rotation: Number(e.target.value),
-                                })
-                              }
-                              className="w-full"
-                            />
-                          </div>
-                        </div>
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(activeOverlay.flip_x)}
-                            onChange={(e) =>
-                              handleUpdateOverlay(safeShotIdx, selectedOverlayIndex, {
-                                flip_x: e.target.checked,
-                              })
-                            }
-                            className="rounded accent-amber-600"
-                          />
-                          Flip Sticker Left/Right
-                        </label>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <StageOverlayStudio
+                project={project}
+                activeShot={activeShot}
+                safeShotIdx={safeShotIdx}
+                activeActor={activeActor}
+                selectedOverlayIndex={selectedOverlayIndex}
+                onSelectOverlayIndex={onSelectOverlayIndex}
+                autoPairSfx={autoPairSfx}
+                onToggleAutoPairSfx={setAutoPairSfx}
+                onAddOverlays={handleAddOverlaysBatch}
+                onUpdateOverlay={handleUpdateOverlay}
+                onRemoveOverlay={handleRemoveOverlay}
+                onAddGraphicAsset={handleAddGraphicAsset}
+                onAddBurst={handleAddBurst}
+                onAddCallout={handleAddCallout}
+                onAddCorkboardPin={handleAddCorkboardPin}
+              />
             )}
 
             {/* TAB 3: CAMERA & FX */}

@@ -706,7 +706,7 @@ export function Step2ArtStudio({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-end cursor-pointer"
         >
-          <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}</span>
+          <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: Stage Planning'}</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -1074,7 +1074,7 @@ export function Step2ArtStudio({
                       }}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 shadow-xs whitespace-nowrap transition-colors cursor-pointer"
                     >
-                      <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: AI Stage Plan'}</span>
+                      <span>{activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: Stage Planning'}</span>
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   )}

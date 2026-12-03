@@ -20,10 +20,10 @@ export const WIZARD_STEPS: WizardStepMeta[] = [
   { step: 1, shortLabel: 'Hero', fullLabel: '1. Hero' },
   { step: 2, shortLabel: 'Story', fullLabel: '2. Story & Script' },
   { step: 3, shortLabel: 'Voice', fullLabel: '3. Voice & Music' },
-  { step: 4, shortLabel: 'Scene Plan', fullLabel: '4. Scene Planner' },
+  { step: 4, shortLabel: 'Scenes Planning', fullLabel: '4. Scenes Planning' },
   { step: 5, shortLabel: 'Scenes', fullLabel: '5. Background Scenes' },
   { step: 6, shortLabel: 'Cast', fullLabel: '6. Cast Characters' },
-  { step: 7, shortLabel: 'Stage Plan', fullLabel: '7. AI Stage Plan' },
+  { step: 7, shortLabel: 'Stage Planning', fullLabel: '7. Stage Planning' },
   { step: 8, shortLabel: 'Editor', fullLabel: '8. Stage Editor' },
   { step: 9, shortLabel: 'Export', fullLabel: '9. Export' },
 ];
@@ -199,7 +199,7 @@ export function TopBar({
                   }`}
                 >
                   <span
-                    className={`inline-flex items-center justify-center w-4 h-4 rounded text-[10px] font-mono tabular-nums font-bold transition-colors ${
+                    className={`inline-flex items-center justify-center w-4 h-4 rounded text-[10px] font-mono tabular-nums font-bold ${
                       isActive
                         ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
                         : isDone

@@ -28,7 +28,10 @@ import type {
   StoryboardShot,
 } from '../types/studio';
 import { computeActorTransitionState } from '../utils/actorTransitions';
+import { computeOverlayResizePatch } from '../utils/stageOverlays';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
+import { ComicSpeechBubble } from './ComicSpeechBubble';
+import { ComicStickerGraphic } from '../data/comicProps';
 
 interface LiveChibiPreviewProps {
   project: ChibiProject;
@@ -113,6 +116,8 @@ export function LiveChibiPreview({
   const [voMuted, setVoMuted] = useState(false);
   const [liveSfxEnabled, setLiveSfxEnabled] = useState(true);
 
+  const [editingBubbleIdx, setEditingBubbleIdx] = useState<number | null>(null);
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const voAudioRef = useRef<HTMLAudioElement | null>(null);
   const voFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -141,6 +146,15 @@ export function LiveChibiPreview({
         startClientY: number;
         origX: number;
         origY: number;
+      }
+    | {
+        type: 'resize-overlay';
+        shotIndex: number;
+        overlayIndex: number;
+        overlay: ShotOverlay;
+        startClientX: number;
+        startClientY: number;
+        origSizeOrScale: number;
       }
     | null
   >(null);
@@ -368,6 +382,16 @@ export function LiveChibiPreview({
         const nextX = Math.round(Math.max(80, Math.min(1840, drag.origX + dxStage)));
         const nextY = Math.round(Math.max(60, Math.min(1000, drag.origY + dyStage)));
         onUpdateOverlay(drag.shotIndex, drag.overlayIndex, { x: nextX, y: nextY });
+      } else if (drag.type === 'resize-overlay' && onUpdateOverlay) {
+        const patch = computeOverlayResizePatch(
+          drag.overlay,
+          drag.origSizeOrScale,
+          dxStage,
+          dyStage,
+        );
+        if (patch) {
+          onUpdateOverlay(drag.shotIndex, drag.overlayIndex, patch);
+        }
       }
     };
 
@@ -501,24 +525,14 @@ export function LiveChibiPreview({
       {/* Preview Header */}
       <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#0F1626]">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                isPlaying
-                  ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]'
-                  : 'bg-amber-500/80'
-              }`}
-            />
-            <h2 className="font-display text-sm font-bold tracking-[-0.01em] text-slate-950 dark:text-slate-50 truncate">
-              {editorMode
-                ? 'Live Stage Canvas'
-                : readOnly
-                  ? 'Final Video Monitor'
-                  : 'Live Stage Monitor'}
-            </h2>
-          </div>
-          <p className="text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5 pl-4">
+          <h2 className="font-display text-sm font-bold tracking-[-0.01em] text-slate-950 dark:text-slate-50 truncate">
+            {editorMode
+              ? 'Live Stage Canvas'
+              : readOnly
+                ? 'Final Video Monitor'
+                : 'Live Stage Monitor'}
+          </h2>
+          <p className="text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5">
             Shot {activeShotIndex + 1}/{Math.max(1, project.storyboard.shots.length)} ·{' '}
             {activeShot?.location_tag || activeShot?.bg || 'Stage'} ·{' '}
             {activeAudioAct?.mood.replace(/_/g, ' ') || project.storyboard.meta.music_mood.replace(/_/g, ' ')}
@@ -528,14 +542,15 @@ export function LiveChibiPreview({
         <div className="flex items-center gap-2 shrink-0">
           {/* VO Status / Quick Load Pill */}
           {activeVoUrl ? (
-            <div className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/90 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
               <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span className="max-w-[100px] truncate">{activeVoName}</span>
+              <span className="max-w-[115px] truncate">{activeVoName}</span>
+              <span aria-hidden="true" className="w-px h-3 bg-emerald-300/70 dark:bg-emerald-700/60" />
               <button
                 type="button"
                 onClick={() => setVoMuted((m) => !m)}
                 title={voMuted ? 'Unmute Voiceover' : 'Mute Voiceover'}
-                className="p-0.5 hover:text-amber-600 cursor-pointer"
+                className="p-0.5 rounded hover:bg-emerald-200/60 dark:hover:bg-emerald-800/60 cursor-pointer"
               >
                 {voMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
               </button>
@@ -544,7 +559,7 @@ export function LiveChibiPreview({
                   type="button"
                   onClick={() => voFileInputRef.current?.click()}
                   title="Replace Voiceover"
-                  className="p-0.5 hover:text-amber-600 cursor-pointer"
+                  className="p-0.5 rounded hover:bg-emerald-200/60 dark:hover:bg-emerald-800/60 cursor-pointer"
                 >
                   <Upload className="w-3 h-3" />
                 </button>
@@ -554,7 +569,7 @@ export function LiveChibiPreview({
                   type="button"
                   onClick={onClearVoiceover}
                   title="Clear Voiceover"
-                  className="p-0.5 hover:text-rose-600 cursor-pointer"
+                  className="p-0.5 rounded hover:bg-rose-100 dark:hover:bg-rose-900/50 hover:text-rose-600 cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -888,6 +903,28 @@ export function LiveChibiPreview({
                       }`,
                     }}
                   />
+                  {editorMode && isOverlaySelected && onUpdateOverlay && (
+                    <button
+                      type="button"
+                      aria-label={`Resize ${ov.label}`}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        dragRef.current = {
+                          type: 'resize-overlay',
+                          shotIndex: activeShotIndex,
+                          overlayIndex: idx,
+                          overlay: ov,
+                          startClientX: e.clientX,
+                          startClientY: e.clientY,
+                          origSizeOrScale: ov.size,
+                        };
+                      }}
+                      className="absolute -bottom-2 -right-2 w-4 h-4 rounded-full bg-amber-500 text-slate-950 border border-slate-950 flex items-center justify-center shadow cursor-nwse-resize"
+                      title="Drag to resize artwork"
+                    >
+                      <Maximize2 className="w-2.5 h-2.5" />
+                    </button>
+                  )}
                   {editorMode && isOverlaySelected && onRemoveOverlay && (
                     <button
                       type="button"
@@ -907,87 +944,82 @@ export function LiveChibiPreview({
             }
 
             if (ov.type === 'speech_bubble') {
-              const bubbleColors: Record<SpeechBubbleOverlay['color'], string> = {
-                white: 'bg-white text-slate-950 border-slate-900',
-                gold: 'bg-amber-300 text-slate-950 border-slate-900',
-                dark: 'bg-slate-900/95 text-white border-amber-400/90',
-                crimson: 'bg-rose-600 text-white border-white',
-              };
-              const tailBg: Record<SpeechBubbleOverlay['color'], string> = {
-                white: 'bg-white border-slate-900',
-                gold: 'bg-amber-300 border-slate-900',
-                dark: 'bg-slate-900 border-amber-400/90',
-                crimson: 'bg-rose-600 border-white',
-              };
-              const styleShape =
-                ov.style === 'thought'
-                  ? 'rounded-full border-2 border-dashed italic px-4 py-2'
-                  : ov.style === 'shout'
-                    ? 'rounded-md border-[3px] font-extrabold uppercase tracking-wide shadow-[3px_3px_0_#0f172a] px-3.5 py-2'
-                    : ov.style === 'whisper'
-                      ? 'rounded-xl border border-dashed opacity-90 text-[11px] px-3 py-1.5'
-                      : ov.style === 'scroll'
-                        ? 'rounded-sm border-2 border-amber-800 bg-amber-100 text-amber-950 font-serif font-bold shadow-[0_4px_0_#78350f] px-4 py-2'
-                        : ov.style === 'narration'
-                          ? 'rounded border-2 border-amber-400 bg-slate-950/95 text-amber-100 font-display font-bold tracking-wide px-3.5 py-2'
-                          : 'rounded-2xl border-2 font-semibold px-3 py-1.5';
-
-              const useCustomColors = ov.style !== 'scroll' && ov.style !== 'narration';
-
+              const bubbleAnim = getAnimTransform(ov.animation || 'pop');
+              const isEditingThis = editorMode && editingBubbleIdx === idx;
               return (
                 <div
                   key={idx}
-                  onPointerDown={startOverlayDrag}
-                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 max-w-[44%] text-xs leading-snug shadow-lg text-center ${
-                    onUpdateOverlay ? 'cursor-grab active:cursor-grabbing' : ''
-                  } ${useCustomColors ? bubbleColors[ov.color] : ''} ${styleShape} ${
-                    isOverlaySelected ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-slate-950' : ''
+                  data-testid={`stage-bubble-${idx}`}
+                  onPointerDown={(e) => {
+                    if (isEditingThis) return;
+                    startOverlayDrag(e);
+                  }}
+                  onDoubleClick={(e) => {
+                    if (!editorMode || !onUpdateOverlay) return;
+                    e.stopPropagation();
+                    onSelectOverlayIndex?.(idx);
+                    setEditingBubbleIdx(idx);
+                  }}
+                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 max-w-[46%] ${
+                    onUpdateOverlay && !isEditingThis ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${
+                    isOverlaySelected
+                      ? 'outline-[1.5px] outline-dashed outline-amber-400/95 outline-offset-[6px] rounded-xl'
+                      : ''
                   }`}
                   style={{
                     left: `${(ov.x / 1920) * 100}%`,
                     top: `${(ov.y / 1080) * 100}%`,
-                    transform: `translate(-50%, -50%) scale(${ov.scale ?? 1})`,
+                    transform: `translate(-50%, -50%) scale(${ov.scale ?? 1}) rotate(${ov.rotation ?? 0}deg) ${bubbleAnim}`,
                   }}
                 >
-                  <span className="break-words">{ov.text}</span>
-                  {ov.tail !== 'none' &&
-                    ov.style !== 'thought' &&
-                    ov.style !== 'scroll' &&
-                    ov.style !== 'narration' && (
-                      <span
-                        aria-hidden="true"
-                        className={`absolute w-2.5 h-2.5 rotate-45 border-r-2 border-b-2 ${tailBg[ov.color]} ${
-                          ov.tail === 'bottom-left'
-                            ? '-bottom-1.5 left-4'
-                            : ov.tail === 'bottom-right'
-                              ? '-bottom-1.5 right-4'
-                              : ov.tail === 'left'
-                                ? 'top-1/2 -translate-y-1/2 -left-1.5 rotate-[135deg]'
-                                : 'top-1/2 -translate-y-1/2 -right-1.5 -rotate-45'
-                        }`}
-                      />
-                    )}
-                  {ov.tail !== 'none' && ov.style === 'thought' && (
-                    <span
-                      aria-hidden="true"
-                      className={`absolute -bottom-2.5 ${
-                        ov.tail === 'bottom-right' || ov.tail === 'right' ? 'right-5' : 'left-5'
-                      } flex gap-0.5`}
+                  <ComicSpeechBubble
+                    text={ov.text}
+                    style={ov.style}
+                    tail={ov.tail}
+                    color={ov.color}
+                    editing={isEditingThis}
+                    onCommitEdit={(nextText) => {
+                      setEditingBubbleIdx(null);
+                      if (onUpdateOverlay && nextText !== ov.text) {
+                        onUpdateOverlay(activeShotIndex, idx, { text: nextText });
+                      }
+                    }}
+                    onCancelEdit={() => setEditingBubbleIdx(null)}
+                  />
+                  {editorMode && isOverlaySelected && onUpdateOverlay && !isEditingThis && (
+                    <button
+                      type="button"
+                      aria-label="Resize speech bubble"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        dragRef.current = {
+                          type: 'resize-overlay',
+                          shotIndex: activeShotIndex,
+                          overlayIndex: idx,
+                          overlay: ov,
+                          startClientX: e.clientX,
+                          startClientY: e.clientY,
+                          origSizeOrScale: ov.scale ?? 1,
+                        };
+                      }}
+                      className="absolute -bottom-3.5 -right-3.5 w-4 h-4 rounded-full bg-amber-400 text-slate-950 border border-slate-950 flex items-center justify-center shadow cursor-nwse-resize"
+                      title="Drag to resize speech bubble"
                     >
-                      <span className="w-2 h-2 rounded-full bg-white border border-slate-900" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-white border border-slate-900 translate-y-1" />
-                    </span>
+                      <Maximize2 className="w-2.5 h-2.5" />
+                    </button>
                   )}
-                  {editorMode && isOverlaySelected && onRemoveOverlay && (
+                  {editorMode && isOverlaySelected && onRemoveOverlay && !isEditingThis && (
                     <button
                       type="button"
                       aria-label="Remove speech bubble"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
+                        setEditingBubbleIdx(null);
                         onRemoveOverlay(activeShotIndex, idx);
                       }}
-                      className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow cursor-pointer"
+                      className="absolute -top-3.5 -right-3.5 w-4 h-4 rounded-full bg-rose-600 text-white border border-white/80 flex items-center justify-center shadow cursor-pointer"
                     >
                       <X className="w-2.5 h-2.5" />
                     </button>
@@ -998,33 +1030,67 @@ export function LiveChibiPreview({
 
             if (ov.type === 'prop_sticker') {
               const stickerAnim = getAnimTransform(ov.animation);
+              const widthPct = (ov.size / 1920) * 100;
               return (
                 <div
                   key={idx}
+                  data-testid={`stage-sticker-${idx}`}
                   onPointerDown={startOverlayDrag}
                   className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center ${
                     onUpdateOverlay ? 'cursor-grab active:cursor-grabbing' : ''
-                  } ${isOverlaySelected ? 'ring-2 ring-amber-400 rounded-lg p-0.5 bg-slate-950/30' : ''}`}
+                  } ${
+                    isOverlaySelected
+                      ? 'outline-[1.5px] outline-dashed outline-amber-400/95 outline-offset-[4px] rounded-xl'
+                      : ''
+                  }`}
                   style={{
                     left: `${(ov.x / 1920) * 100}%`,
                     top: `${(ov.y / 1080) * 100}%`,
+                    width: `${widthPct.toFixed(2)}%`,
                   }}
                 >
-                  <span
-                    className="leading-none drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)]"
+                  <div
+                    className="w-full aspect-square flex items-center justify-center"
                     style={{
-                      fontSize: `${((ov.size / 1920) * 100).toFixed(2)}cqw`,
+                      fontSize: `${((ov.size / 1920) * 86).toFixed(2)}cqw`,
                       transform: `${stickerAnim} rotate(${ov.rotation ?? 0}deg) ${
                         ov.flip_x ? 'scaleX(-1)' : ''
                       }`,
                     }}
                   >
-                    {ov.icon}
-                  </span>
+                    <ComicStickerGraphic
+                      propId={ov.propId}
+                      customSrc={ov.customSrc}
+                      icon={ov.icon}
+                      badge={ov.badge || 'clean'}
+                    />
+                  </div>
                   {ov.label && (
                     <span className="mt-0.5 px-1.5 py-0.5 rounded bg-slate-950/85 border border-white/15 text-[9px] font-bold text-white whitespace-nowrap">
                       {ov.label}
                     </span>
+                  )}
+                  {editorMode && isOverlaySelected && onUpdateOverlay && (
+                    <button
+                      type="button"
+                      aria-label="Resize sticker"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        dragRef.current = {
+                          type: 'resize-overlay',
+                          shotIndex: activeShotIndex,
+                          overlayIndex: idx,
+                          overlay: ov,
+                          startClientX: e.clientX,
+                          startClientY: e.clientY,
+                          origSizeOrScale: ov.size,
+                        };
+                      }}
+                      className="absolute -bottom-2 -right-2 w-4 h-4 rounded-full bg-amber-500 text-slate-950 border border-slate-950 flex items-center justify-center shadow cursor-nwse-resize"
+                      title="Drag to resize sticker"
+                    >
+                      <Maximize2 className="w-2.5 h-2.5" />
+                    </button>
                   )}
                   {editorMode && isOverlaySelected && onRemoveOverlay && (
                     <button
@@ -1051,7 +1117,7 @@ export function LiveChibiPreview({
           {(activeShot?.actors || []).map((actor, actorIdx) => {
             const sprite = project.sprites[actor.id];
             const imgUrl = sprite?.cleanDataUrl || sprite?.rawDataUrl;
-            const isSelected = actorIdx === selectedActorIndex;
+            const isSelected = actorIdx === selectedActorIndex && selectedOverlayIndex === null;
             const heightPct = (actor.height / 1080) * 100;
             const leftPct = (actor.x / 1920) * 100;
             const topPct = (actor.y / 1080) * 100;

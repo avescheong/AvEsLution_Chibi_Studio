@@ -19,6 +19,14 @@ import {
   parseSrtOrVttCaptions,
 } from './audioSync';
 import { computeActorTransitionState } from './actorTransitions';
+import {
+  SPEECH_BUBBLE_PALETTES,
+  computeOverlayResizePatch,
+  computeSpeakerBubblePlacement,
+  extractShotDialogueSuggestions,
+  filterComicProps,
+  getBubblePalette,
+} from './stageOverlays';
 import { buildCaptionsSrt, buildProjectZipBundle, buildZipArchive, crc32 } from './zip';
 import {
   auditBridgeExportSafety,
@@ -1356,6 +1364,61 @@ test('Bulk sprite alpha presets and mergeAlphaCleanConfig clamp parameters safel
   assert.equal(clampedLow.despill, 0);
   assert.equal(DEFAULT_ALPHA_CONFIG.tolerance, 28);
 });
+
+test('Speech Bubble Studio speaker placement, VO dialogue extractor, overlay resize math, and comic prop filtering work accurately', () => {
+  const leftActor = { id: 'cleopatra', x: 460, y: 940, height: 580 };
+  const pLeft = computeSpeakerBubblePlacement(leftActor, 0);
+  assert.ok(pLeft.x > leftActor.x && pLeft.x <= 1660);
+  assert.ok(pLeft.y >= 130 && pLeft.y < leftActor.y - leftActor.height);
+  assert.equal(pLeft.tail, 'bottom-left');
+
+  const rightActor = { id: 'caesar', x: 1480, y: 940, height: 580 };
+  const pRight = computeSpeakerBubblePlacement(rightActor, 0);
+  assert.ok(pRight.x < rightActor.x && pRight.x >= 260);
+  assert.equal(pRight.tail, 'bottom-right');
+
+  const pFree = computeSpeakerBubblePlacement(undefined, 2);
+  assert.ok(pFree.x >= 260 && pFree.x <= 1660);
+  assert.ok(pFree.y >= 150 && pFree.y <= 720);
+
+  const sampleCaptions = [
+    { start: 0.0, end: 1.5, text: 'Welcome to Alexandria!', words: [], seg_id: 1 },
+    { start: 1.5, end: 3.1, text: 'Wait until you see the golden throne room in ancient Egypt.', words: [], seg_id: 1 },
+    { start: 5.0, end: 7.0, text: 'Outside this shot window', words: [], seg_id: 2 },
+  ];
+  const suggestions = extractShotDialogueSuggestions(sampleCaptions, 0, 3.2, 4);
+  assert.equal(suggestions.length, 2);
+  assert.equal(suggestions[0], 'Welcome to Alexandria!');
+  assert.ok(suggestions[1].endsWith('…'));
+
+  const bubbleResized = computeOverlayResizePatch(
+    { type: 'speech_bubble', text: 'Hi', x: 960, y: 260, style: 'speech', tail: 'bottom-left', color: 'white', scale: 1 },
+    1,
+    130,
+    130,
+  );
+  assert.deepEqual(bubbleResized, { scale: 1.5 });
+
+  const stickerClamped = computeOverlayResizePatch(
+    { type: 'prop_sticker', icon: '👑', x: 960, y: 300, size: 120 },
+    120,
+    500,
+    500,
+  );
+  assert.deepEqual(stickerClamped, { size: 280 });
+
+  const catalog = [
+    { id: 'imperial_crown', label: 'Imperial Crown', category: 'royalty', tags: ['queen', 'gold'] },
+    { id: 'gladius_sword', label: 'Hero Blade', category: 'action', tags: ['sword', 'battle'] },
+    { id: 'comic_alert', label: 'Shock Alert!', category: 'reactions', tags: ['gasp', 'surprise'] },
+  ];
+  assert.equal(filterComicProps(catalog, 'royalty', '').length, 1);
+  assert.equal(filterComicProps(catalog, 'all', 'battle')[0].id, 'gladius_sword');
+  assert.equal(filterComicProps(catalog, 'reactions', 'crown').length, 0);
+  assert.equal(SPEECH_BUBBLE_PALETTES.length, 6);
+  assert.equal(getBubblePalette('crimson').id, 'crimson');
+});
+
 
 
 

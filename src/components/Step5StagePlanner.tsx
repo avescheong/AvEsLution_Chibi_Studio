@@ -148,10 +148,10 @@ export function Step5StagePlanner({
     setErrorMsg(null);
     setStatusMsg(
       isBatchModeActive
-        ? `Copied AI Stage Plan Batch ${safeStageBatch + 1}/${stageBatchCount} (Shots ${
+        ? `Copied Stage Planning Batch ${safeStageBatch + 1}/${stageBatchCount} (Shots ${
             batchStartIdx + 1
           }–${batchStartIdx + batchShotCount}) & opened Gemini! Paste Gemini’s JSON reply into 02 below.`
-        : 'Copied AI Stage Placement Prompt (aligned 1-to-1 with Step 4 Scene Plan) & opened Gemini! Paste Gemini’s JSON reply into 02 below.',
+        : 'Copied Stage Planning Prompt (aligned 1-to-1 with Step 4 Scenes Planning) & opened Gemini! Paste Gemini’s JSON reply into 02 below.',
     );
     setTimeout(() => replyTextareaRef.current?.focus(), 80);
     setTimeout(() => setCopiedPrompt(false), 2400);
@@ -162,7 +162,7 @@ export function Step5StagePlanner({
     setStatusMsg(null);
     const trimmed = rawText.trim();
     if (!trimmed) {
-      setErrorMsg('Paste or upload Gemini’s Stage Plan JSON reply first.');
+      setErrorMsg('Paste or upload Gemini’s Stage Planning JSON reply first.');
       return;
     }
 
@@ -177,21 +177,21 @@ export function Step5StagePlanner({
         );
       }
       const alignMsg = parsed.alignment
-        ? ` · Scene Plan Aligned (${parsed.alignment.matchedBgCount}/${parsed.alignment.plannedShotCount} planned scenes)`
+        ? ` · Scenes Planning Aligned (${parsed.alignment.matchedBgCount}/${parsed.alignment.plannedShotCount} planned scenes)`
         : '';
       const rangeMsg =
         parsed.alignment?.isBatchMerge && parsed.alignment.batchRange
           ? `Shots ${parsed.alignment.batchRange[0]}–${parsed.alignment.batchRange[1]} merged`
           : `${parsed.summary.shotCount} shots`;
       setStatusMsg(
-        `Applied AI Stage Plan (${rangeMsg}${alignMsg}) · ${parsed.summary.actorPlacements} character placements · ${parsed.summary.speechBubbles} bubbles · ${parsed.summary.graphicAssets} Callouts/FX · ${parsed.summary.sfxCount} SFX!`,
+        `Applied Stage Planning (${rangeMsg}${alignMsg}) · ${parsed.summary.actorPlacements} character placements · ${parsed.summary.speechBubbles} bubbles · ${parsed.summary.graphicAssets} Callouts/FX · ${parsed.summary.sfxCount} SFX!`,
       );
       playUiClick('confirm');
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Could not parse that Stage Plan JSON. Make sure you copied Gemini’s full JSON reply.',
+          : 'Could not parse that Stage Planning JSON. Make sure you copied Gemini’s full JSON reply.',
       );
     }
   };
@@ -220,16 +220,16 @@ export function Step5StagePlanner({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-amber-700 dark:text-amber-400">
-            Step 7 of 9 · Stage Choreography
+            Step 7 of 9 · Stage Planning
           </div>
           <h1
             id="step5-planner-heading"
             className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.025em] leading-tight text-slate-950 dark:text-slate-50 text-balance"
           >
-            AI Stage Placement Plan
+            Stage Planning &amp; Choreography
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-            Choreograph character positions, sizes, speech bubbles, Comic FX, callouts, props, camera moves, and SFX inside your locked Scene Plan — then polish in Stage Editor.
+            Choreograph character positions, sizes, speech bubbles, Comic FX, callouts, props, camera moves, and SFX inside your locked Scenes Planning timeline — then polish in Stage Editor.
           </p>
         </div>
 
@@ -296,7 +296,7 @@ export function Step5StagePlanner({
                 className="px-4 py-3 bg-white dark:bg-[#0F172A] hover:bg-slate-50 dark:hover:bg-slate-900/70 text-left transition-colors cursor-pointer"
               >
                 <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Step 4 · Scene Plan
+                  Step 4 · Scenes Planning
                 </div>
                 <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
                   {totalShotCount} Planned Shots
@@ -347,7 +347,7 @@ export function Step5StagePlanner({
                     className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
                   />
                   <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-                  <span>Lock shots &amp; timings 1-to-1 to Scene Plan</span>
+                  <span>Lock shots &amp; timings 1-to-1 to Scenes Planning</span>
                 </label>
 
                 {totalShotCount > 9 && (
@@ -429,7 +429,7 @@ export function Step5StagePlanner({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
                   <span className="font-mono font-bold text-amber-700 dark:text-amber-400">01</span>
-                  Send Locked Scene Plan, Voiceover &amp; Asset Manifest
+                  Send Locked Scenes Planning, Voiceover &amp; Asset Manifest
                 </span>
 
                 <button
@@ -460,12 +460,12 @@ export function Step5StagePlanner({
                 )}
                 <span>
                   {copiedPrompt
-                    ? 'Stage Plan Prompt Copied'
+                    ? 'Stage Planning Prompt Copied'
                     : isBatchModeActive
                       ? `1. Copy Stage Batch ${safeStageBatch + 1}/${stageBatchCount} (Shots ${
                           batchStartIdx + 1
                         }–${batchStartIdx + batchShotCount})`
-                      : `1. Copy Stage Plan (${totalShotCount} Shots)`}
+                      : `1. Copy Stage Planning (${totalShotCount} Shots)`}
                 </span>
                 <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
               </a>
@@ -484,7 +484,7 @@ export function Step5StagePlanner({
                   className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
                 >
                   <span className="font-mono font-bold text-slate-400 dark:text-slate-500">02</span>
-                  Paste Gemini’s Stage Plan JSON Here
+                  Paste Gemini’s Stage Planning JSON Here
                 </label>
                 <button
                   type="button"
@@ -518,7 +518,7 @@ export function Step5StagePlanner({
                   <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
                   {isBatchModeActive
                     ? `2. Merge Batch ${safeStageBatch + 1} Into Live Stage`
-                    : '2. Apply Stage Plan to Live Stage'}
+                    : '2. Apply Stage Planning to Live Stage'}
                 </button>
               </div>
             </div>
@@ -663,7 +663,7 @@ export function Step5StagePlanner({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              Back to 4. Scene Plan
+              Back to 4. Scenes Planning
             </button>
 
             <button
