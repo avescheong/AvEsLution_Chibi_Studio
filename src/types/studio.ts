@@ -33,6 +33,13 @@ export type MotionStyle =
   | 'walk_in_right'
   | 'sway'
   | 'none';
+export type ActorTransitionType =
+  | 'fade'
+  | 'fade_pop'
+  | 'slide_left'
+  | 'slide_right'
+  | 'slide_up'
+  | 'none';
 export type EmoteType =
   | 'sparkle'
   | 'anger'
@@ -122,6 +129,7 @@ export interface StoryBibleLocation {
 
 export interface StoryBible {
   story_title: string;
+  scene_pacing_sec?: number;
   characters: StoryBibleCharacter[];
   locations: StoryBibleLocation[];
 }
@@ -210,6 +218,11 @@ export interface VoSettings {
   masterAudioDataUrl?: string;
   masterAudioFileName?: string;
   masterDurationSec?: number;
+  captionOffsetSec?: number; // -2.0 .. +2.0 (default 0)
+  captionStretch?: number; // 0.90 .. 1.10 (default 1.0)
+  speechStartSec?: number;
+  speechEndSec?: number;
+  detectedPauseTimes?: number[];
 }
 
 export interface VoManifestExport {
@@ -265,6 +278,11 @@ export interface StageActor {
   silhouette?: boolean;
   rotation?: number; // -45..45 deg
   opacity?: number; // 0.1..1.0
+  enter_transition?: ActorTransitionType;
+  exit_transition?: ActorTransitionType;
+  fade_in?: number; // seconds (0.0..1.5, default 0.35)
+  fade_out?: number; // seconds (0.0..1.5, default 0.35)
+  enter_delay?: number; // seconds after shot start (0.0..2.0, default 0)
 }
 
 export interface CalloutOverlay {

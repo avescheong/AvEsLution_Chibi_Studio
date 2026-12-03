@@ -81,10 +81,69 @@ def _load_set_image(path):
     return _bgra_to_cairo_surface(bgra)
 
 
+def _compute_actor_transition(shot_t, shot_dur, enter_trans="fade", exit_trans="fade",
+                              fade_in=0.35, fade_out=0.35, enter_delay=0.0):
+    safe_dur = max(0.4, float(shot_dur or 3.0))
+    delay = max(0.0, min(safe_dur * 0.5, float(enter_delay or 0.0)))
+    fi = 0.0 if enter_trans == "none" else max(0.0, min(1.5, float(fade_in if fade_in is not None else 0.35)))
+    fo = 0.0 if exit_trans == "none" else max(0.0, min(1.5, float(fade_out if fade_out is not None else 0.35)))
+    avail = max(0.2, safe_dur - delay)
+    max_sum = avail * 0.85
+    if fi + fo > max_sum and (fi + fo) > 0.0:
+        ratio = max_sum / (fi + fo)
+        fi *= ratio
+        fo *= ratio
+
+    if shot_t < delay:
+        return 0.0, 0.0, 0.0, 0.92
+
+    active_t = shot_t - delay
+    enter_alpha = 1.0
+    dx, dy, sc = 0.0, 0.0, 1.0
+    if fi > 0.01 and active_t < fi:
+        p = ease_out_cubic(clamp(active_t / fi))
+        enter_alpha = p
+        if enter_trans == "fade_pop":
+            sc *= 0.84 + 0.16 * p
+            dy += (1.0 - p) * 28.0
+        elif enter_trans == "slide_left":
+            dx += (1.0 - p) * -140.0
+        elif enter_trans == "slide_right":
+            dx += (1.0 - p) * 140.0
+        elif enter_trans == "slide_up":
+            dy += (1.0 - p) * 80.0
+
+    exit_alpha = 1.0
+    remaining = max(0.0, safe_dur - shot_t)
+    if fo > 0.01 and remaining < fo:
+        out_p = clamp(1.0 - remaining / fo)
+        e = out_p * out_p * out_p
+        exit_alpha = max(0.0, 1.0 - e)
+        if exit_trans == "fade_pop":
+            sc *= 1.0 - 0.14 * e
+            dy += e * 20.0
+        elif exit_trans == "slide_left":
+            dx += -140.0 * e
+        elif exit_trans == "slide_right":
+            dx += 140.0 * e
+        elif exit_trans == "slide_up":
+            dy += 80.0 * e
+
+    return clamp(enter_alpha * exit_alpha), dx, dy, sc
+
+
 def _draw_sprite_actor(ctx, surf, cx, cy, target_h=560, facing=1, t_sec=0.0,
-                       shot_t=0.0, u=0.0, glow_aura=0.0, silhouette=False,
+                       shot_t=0.0, shot_dur=3.0, u=0.0, glow_aura=0.0, silhouette=False,
                        bounce_in=True, vo_level=0.0, shadow=True,
-                       motion="idle", emote=None, rotation=0.0, opacity=1.0):
+                       motion="idle", emote=None, rotation=0.0, opacity=1.0,
+                       enter_transition="fade", exit_transition="fade",
+                       fade_in=0.35, fade_out=0.35, enter_delay=0.0):
+    t_alpha, t_dx, t_dy, t_sc = _compute_actor_transition(
+        shot_t, shot_dur, enter_transition, exit_transition, fade_in, fade_out, enter_delay
+    )
+    if t_alpha <= 0.01:
+        return
+
     sw, sh = surf.get_width(), surf.get_height()
     base_scale = float(target_h) / max(1.0, float(sh))
 
@@ -137,21 +196,21 @@ def _draw_sprite_actor(ctx, surf, cx, cy, target_h=560, facing=1, t_sec=0.0,
         talk_tilt = math.sin(t_sec * 11.0) * 0.038 * vo_level if vo_level > 0.15 else math.sin(t_sec * 2.1) * 0.012
 
     ctx.save()
-    ctx.translate(cx + m_dx, cy)
+    ctx.translate(cx + m_dx + t_dx, cy + t_dy)
 
     if shadow and not silhouette:
         alt_scale = clamp(1.0 + (hop_y + m_dy) / 360.0, 0.45, 1.0)
         ctx.save()
         ctx.translate(0, -10)
-        ctx.scale(alt_scale, 0.24 * alt_scale)
+        ctx.scale(alt_scale * t_sc, 0.24 * alt_scale * t_sc)
         ctx.arc(0, 0, target_h * 0.28, 0, math.pi * 2)
-        ctx.set_source_rgba(0.06, 0.04, 0.03, 0.26 * alt_scale)
+        ctx.set_source_rgba(0.06, 0.04, 0.03, 0.26 * alt_scale * t_alpha)
         ctx.fill()
         ctx.restore()
 
     if glow_aura > 0.01 and not silhouette:
         pat = cairo.RadialGradient(0, -target_h * 0.48 + m_dy, 30, 0, -target_h * 0.48 + m_dy, target_h * 0.64)
-        pat.add_color_stop_rgba(0, 1.0, 0.90, 0.40, 0.54 * glow_aura)
+        pat.add_color_stop_rgba(0, 1.0, 0.90, 0.40, 0.54 * glow_aura * t_alpha)
         pat.add_color_stop_rgba(1, 1.0, 0.72, 0.15, 0.0)
         ctx.set_source(pat)
         ctx.arc(0, -target_h * 0.48 + m_dy, target_h * 0.64, 0, math.pi * 2)
@@ -159,19 +218,19 @@ def _draw_sprite_actor(ctx, surf, cx, cy, target_h=560, facing=1, t_sec=0.0,
 
     ctx.translate(0, hop_y + m_dy + talk_bob)
     ctx.rotate(talk_tilt + m_rot + math.radians(float(rotation or 0.0)))
-    ctx.scale(base_scale * facing * sx_b * m_sx * breath_x, base_scale * sy_b * m_sy * breath_y)
+    ctx.scale(base_scale * facing * sx_b * m_sx * breath_x * t_sc, base_scale * sy_b * m_sy * breath_y * t_sc)
     ctx.set_source_surface(surf, -sw / 2.0, -sh)
-    op = clamp(float(opacity if opacity is not None else 1.0), 0.05, 1.0)
+    op = clamp(float(opacity if opacity is not None else 1.0) * t_alpha, 0.0, 1.0)
     if op < 0.999:
         ctx.paint_with_alpha(op)
     else:
         ctx.paint()
     ctx.restore()
 
-    if emote and not silhouette:
-        ex = cx + m_dx + facing * (target_h * 0.30)
-        ey = cy + hop_y + m_dy + talk_bob - target_h * 0.78
-        draw_chibi_emote(ctx, emote, ex, ey, t_sec=t_sec, scale=clamp(target_h / 560.0, 0.75, 1.35))
+    if emote and not silhouette and t_alpha > 0.15:
+        ex = cx + m_dx + t_dx + facing * (target_h * 0.30)
+        ey = cy + hop_y + m_dy + t_dy + talk_bob - target_h * 0.78
+        draw_chibi_emote(ctx, emote, ex, ey, t_sec=t_sec, scale=clamp(target_h / 560.0, 0.75, 1.35) * t_sc)
 
 
 def _blit_bg(ctx, key, zoom=1.0, pan_x=0.0, pan_y=0.0):
@@ -282,15 +341,22 @@ def render_frame(frame_idx):
                 is_sil = bool(actor.get("silhouette", False))
                 sp = _SPRITES_SIL[cid] if is_sil else _SPRITES[cid]
                 th = _eval_num(actor.get("height", 580), u, actor.get("ease", "ease_out"))
+                facing = -1 if actor.get("flip_x") else int(actor.get("facing", 1))
                 _draw_sprite_actor(
-                    ctx, sp, ax, ay, target_h=th, facing=int(actor.get("facing", 1)),
-                    t_sec=t, shot_t=shot_t, u=u, glow_aura=_eval_num(actor.get("glow", 0.0), u),
+                    ctx, sp, ax, ay, target_h=th, facing=facing,
+                    t_sec=t, shot_t=shot_t, shot_dur=max(0.4, s1 - s0), u=u,
+                    glow_aura=_eval_num(actor.get("glow", 0.0), u),
                     silhouette=is_sil, bounce_in=bool(actor.get("bounce", True)),
                     vo_level=vo_level if actor.get("lipsync", False) else 0.0,
                     shadow=bool(actor.get("shadow", True)),
                     motion=actor.get("motion", "idle"), emote=actor.get("emote"),
                     rotation=float(actor.get("rotation", 0.0)),
                     opacity=float(actor.get("opacity", 1.0)),
+                    enter_transition=actor.get("enter_transition", "fade"),
+                    exit_transition=actor.get("exit_transition", "fade"),
+                    fade_in=actor.get("fade_in", 0.35),
+                    fade_out=actor.get("fade_out", 0.35),
+                    enter_delay=actor.get("enter_delay", 0.0),
                 )
             elif actor.get("type") == "baby":
                 asc = _eval_num(actor.get("scale", 1.35), u)

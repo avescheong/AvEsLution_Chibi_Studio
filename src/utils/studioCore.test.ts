@@ -8,13 +8,22 @@ import {
 } from './chromaGuard';
 import { DEFAULT_ALPHA_CONFIG, processChromaAndAudit } from './alphaProcessor';
 import { alignCaptionsFromSegments, auditVerbatimCaptions } from './captionAligner';
+import {
+  alignCaptionsToMasterAudio,
+  analyzeAudioEnvelope,
+  parseSrtOrVttCaptions,
+} from './audioSync';
+import { computeActorTransitionState } from './actorTransitions';
 import { buildProjectZipBundle, buildZipArchive, crc32 } from './zip';
 import {
   auditBridgeExportSafety,
   buildBatchArtPrompts,
+  buildBulkBackgroundSceneBatchPrompt,
   buildBulkBackgroundScenesPrompt,
   buildBulkCastArtPrompt,
+  buildBulkCastBatchPrompt,
   buildCleanVoiceoverText,
+  buildDetailedScenePlanPrompt,
   buildGeminiLaunchUrl,
   buildHeroBridgePrompt,
   buildMusicBridgePrompt,
@@ -22,15 +31,19 @@ import {
   buildProtectedBridgeDirective,
   buildScriptBridgePrompt,
   buildSpriteArtBridgePrompt,
+  buildStagePlacementPlanPrompt,
   buildStarterStoryBibleFromIdea,
   buildStoryboardBridgePrompt,
   buildVoiceoverGenerationPrompt,
   computeBulkGridSpec,
+  computeRecommendedScenePlanTargets,
   extractHeroDisplayName,
+  parseDetailedScenePlanResponse,
   parseEpisodePackResponse,
   parseHeroBridgeResponse,
   parseHeroIdeaSuggestions,
   parseScriptBridgeResponse,
+  parseStagePlacementPlanResponse,
   parseStoryboardBridgeResponse,
 } from './geminiBridge';
 import { buildManualGridCells, detectContactSheetGrid } from './gridSlicer';
@@ -537,6 +550,415 @@ test('Contact-sheet grid detector accurately slices 3x2 white-gutter Gemini shee
   const manualCells = buildManualGridCells(1920, 1080, 2, 2);
   assert.equal(manualCells.length, 4);
   assert.ok(manualCells[0].width > 900 && manualCells[0].height > 500);
+});
+
+test('Scene prompts enforce equal-row crosshairs, 2x2 batching works, and grid slicer handles uneven rows & 3+2 collages', () => {
+  const fullScenePrompt = buildBulkBackgroundScenesPrompt(HERCULES_STORY_BIBLE);
+  assert.ok(fullScenePrompt.includes('UNBROKEN EDGE-TO-EDGE CROSSHAIR DIVIDERS'));
+  assert.ok(fullScenePrompt.includes('Row 1 height MUST strictly equal Row 2 height'));
+  assert.equal(auditBridgeExportSafety([], fullScenePrompt).sealed, true);
+
+  const batch2x2Prompt = buildBulkBackgroundSceneBatchPrompt(HERCULES_STORY_BIBLE, 0, 4);
+  assert.ok(batch2x2Prompt.includes('2 columns × 2 rows'));
+  assert.ok(!batch2x2Prompt.includes('EMPTY SOLID PURE WHITE'));
+  assert.equal(auditBridgeExportSafety([], batch2x2Prompt).sealed, true);
+
+  // 1) Uneven row heights in a 3x2 sheet (Row 1: 80px tall vs Row 2: 120px tall, blank 6th cell)
+  const uw = 320;
+  const uh = 224;
+  const unevenBuf = new Uint8ClampedArray(uw * uh * 4).fill(255);
+  const paintRect = (
+    buf: Uint8ClampedArray,
+    tw: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    rgb: [number, number, number],
+  ) => {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const idx = (y * tw + x) * 4;
+        buf[idx] = rgb[0];
+        buf[idx + 1] = rgb[1];
+        buf[idx + 2] = rgb[2];
+        buf[idx + 3] = 255;
+      }
+    }
+  };
+
+  paintRect(unevenBuf, uw, 6, 6, 102, 86, [30, 80, 140]);
+  paintRect(unevenBuf, uw, 112, 6, 208, 86, [50, 140, 90]);
+  paintRect(unevenBuf, uw, 218, 6, 314, 86, [180, 120, 50]);
+  paintRect(unevenBuf, uw, 6, 96, 102, 216, [90, 50, 120]);
+  paintRect(unevenBuf, uw, 112, 96, 208, 216, [150, 60, 60]);
+
+  const unevenDetected = detectContactSheetGrid(unevenBuf, uw, uh);
+  assert.equal(unevenDetected.isGrid, true);
+  assert.equal(unevenDetected.cols, 3);
+  assert.equal(unevenDetected.rows, 2);
+  assert.equal(unevenDetected.cells.filter((c) => !c.isBlankPlaceholder).length, 5);
+
+  // 2) Asymmetrical 3-top + 2-bottom collage sheet (no continuous vertical gutter across rows)
+  const cw = 320;
+  const ch = 216;
+  const collageBuf = new Uint8ClampedArray(cw * ch * 4).fill(255);
+  // Row 1: 3 panels
+  paintRect(collageBuf, cw, 6, 6, 102, 102, [40, 90, 160]);
+  paintRect(collageBuf, cw, 112, 6, 208, 102, [60, 150, 80]);
+  paintRect(collageBuf, cw, 218, 6, 314, 102, [190, 140, 60]);
+  // Row 2: 2 wider panels separated cleanly in the middle
+  paintRect(collageBuf, cw, 6, 112, 154, 208, [70, 55, 135]);
+  paintRect(collageBuf, cw, 166, 112, 314, 208, [170, 75, 55]);
+
+  const collageDetected = detectContactSheetGrid(collageBuf, cw, ch);
+  assert.equal(collageDetected.isGrid, true);
+  assert.equal(collageDetected.rows, 2);
+  assert.equal(collageDetected.cells.filter((c) => !c.isBlankPlaceholder).length, 5);
+});
+
+test('AI Stage Placement Planner prompt & parser resolve locked scenes, cast, Studio FX, bubbles, props, and SFX while staying sealed', () => {
+  const baseProject = createBlankProjectFromPreset('greek_myth', {
+    title: HERCULES_STORY_BIBLE.story_title,
+    premise: 'Born with impossible strength.',
+    storyBible: HERCULES_STORY_BIBLE,
+  });
+  const project = {
+    ...baseProject,
+    vo: { ...baseProject.vo, segments: HERCULES_VO_SEGMENTS },
+  };
+
+  const stagePrompt = buildStagePlacementPlanPrompt(project);
+  assert.equal(auditBridgeExportSafety([], stagePrompt).sealed, true);
+  assert.ok(stagePrompt.includes('thebes_nursery'));
+  assert.ok(stagePrompt.includes('hercules'));
+  assert.ok(stagePrompt.includes('callout_plot_twist'));
+  assert.ok(stagePrompt.includes('callout_boom'));
+  assert.ok(stagePrompt.includes('fx_anime_sweat'));
+  assert.ok(stagePrompt.includes('fx_anime_anger'));
+  assert.ok(stagePrompt.includes('speech_bubble'));
+  assert.ok(stagePrompt.includes('vine_boom'));
+
+  const mockReply = JSON.stringify({
+    director_notes: 'Open tight on Baby Hercules before scaling to dual-hero action.',
+    music_mood: 'epic_battle',
+    music_acts: [
+      { start: 0, end: 20, mood: 'playful_origin' },
+      { start: 20, end: 60, mood: 'epic_battle' },
+    ],
+    shots: [
+      {
+        start: 0,
+        end: 7.5,
+        bg: 'thebes_nursery',
+        location_tag: 'THEBES PALACE',
+        transition: 'cut',
+        fg_parallax: 'sparkles',
+        camera: { preset: 'dramatic_push' },
+        actors: [
+          {
+            id: 'baby_hercules',
+            x: 680,
+            y: 940,
+            height: 990, // Should clamp to 800
+            flip_x: false,
+            motion: 'hop',
+            emote: 'sparkle',
+            glow: 0.7,
+            lipsync: true,
+          },
+          {
+            id: 'unknown_ghost_id', // Should fallback to first valid cast ID
+            x: 1320,
+            y: 940,
+            height: 480,
+            flip_x: true,
+            motion: 'shiver',
+            emote: 'sweat',
+          },
+        ],
+        overlays: [
+          {
+            type: 'speech_bubble',
+            text: 'OOOH, SHINY TOYS!',
+            x: 920,
+            y: 310,
+            style: 'shout',
+            tail: 'bottom-left',
+            color: 'gold',
+            scale: 1.1,
+          },
+          {
+            type: 'graphic_asset',
+            assetId: 'callout_boom',
+            x: 1340,
+            y: 260,
+            size: 420,
+          },
+          {
+            type: 'graphic_asset',
+            assetId: 'fx_anime_sweat',
+            x: 1410,
+            y: 420,
+            size: 120,
+          },
+          {
+            type: 'prop_sticker',
+            icon: '⚡',
+            x: 420,
+            y: 460,
+            size: 130,
+            rotation: -12,
+            animation: 'float',
+          },
+        ],
+      },
+    ],
+    sfx: [
+      { t: 1.5, type: 'vine_boom', gain: 0.85 },
+      { t: 999, type: 'nonexistent_sfx', gain: 0.5 },
+    ],
+    impacts: [{ t: 1.5, style: 'flash' }],
+    shakes: [{ t: 1.5, frames: 8, amp: 16 }],
+  });
+
+  const parsed = parseStagePlacementPlanResponse(mockReply, project);
+  assert.equal(parsed.summary.shotCount, 1);
+  assert.equal(parsed.summary.actorPlacements, 2);
+  assert.equal(parsed.summary.speechBubbles, 1);
+  assert.equal(parsed.summary.graphicAssets, 2);
+  assert.equal(parsed.summary.propStickers, 1);
+  assert.equal(parsed.shots[0].actors[0].height, 800);
+  assert.equal(parsed.shots[0].actors[1].id, HERCULES_STORY_BIBLE.characters[0].id);
+  assert.equal(parsed.shots[0].actors[1].flip_x, true);
+  assert.equal(parsed.shots[0].camera.preset, 'dramatic_push');
+
+  const boomGraphic = parsed.shots[0].overlays?.find(
+    (o) => o.type === 'graphic_asset' && o.assetId === 'callout_boom',
+  );
+  assert.ok(boomGraphic && boomGraphic.type === 'graphic_asset');
+  assert.equal(boomGraphic.src, '/assets/callouts/boom.png');
+
+  const sweatGraphic = parsed.shots[0].overlays?.find(
+    (o) => o.type === 'graphic_asset' && o.assetId === 'fx_anime_sweat',
+  );
+  assert.ok(sweatGraphic && sweatGraphic.type === 'graphic_asset');
+  assert.equal(sweatGraphic.src, '/assets/comic-fx/anime_sweat.svg');
+
+  assert.equal(parsed.sfx.length, 1);
+  assert.equal(parsed.sfx[0].type, 'vine_boom');
+  assert.equal(parsed.impacts.length, 1);
+  assert.equal(parsed.shakes.length, 1);
+});
+
+test('Audio envelope VAD and master-audio caption sync eliminate drift and parse .SRT subtitles', () => {
+  // Synthesize 8.0s audio @ 8000 Hz:
+  // 0.0-0.5s silence, 0.5-3.8s speech1, 3.8-4.3s pause valley (~4.05s), 4.3-7.5s speech2, 7.5-8.0s silence
+  const rate = 8000;
+  const totalSec = 8.0;
+  const samples = new Float32Array(rate * totalSec);
+  const fillTone = (startS: number, endS: number, amp = 0.45) => {
+    const s0 = Math.floor(startS * rate);
+    const s1 = Math.min(samples.length, Math.floor(endS * rate));
+    for (let i = s0; i < s1; i++) {
+      samples[i] = Math.sin((i / rate) * Math.PI * 2 * 220) * amp;
+    }
+  };
+  fillTone(0.5, 3.8);
+  fillTone(4.3, 7.5);
+
+  const env = analyzeAudioEnvelope(samples, rate);
+  assert.equal(env.durationSec, 8.0);
+  assert.ok(env.speechStartSec >= 0.4 && env.speechStartSec <= 0.55);
+  assert.ok(env.speechEndSec >= 7.45 && env.speechEndSec <= 7.65);
+  assert.ok(env.pauseCenters.some((p) => p >= 3.85 && p <= 4.25));
+  assert.equal(env.peaks120.length, 120);
+
+  const segments = HERCULES_VO_SEGMENTS.slice(0, 2);
+  const masterAligned = alignCaptionsToMasterAudio(segments, {
+    totalDurationSec: env.durationSec,
+    speechStartSec: env.speechStartSec,
+    speechEndSec: env.speechEndSec,
+    pauseCenters: env.pauseCenters,
+    maxWords: 6,
+    maxChars: 42,
+    leadInMs: -35,
+    offsetSec: 0,
+    stretch: 1,
+  });
+
+  // Must start near actual speech onset (~0.45s), not 0.0s, and preserve 100% verbatim words
+  assert.ok(masterAligned.captions[0].start >= 0.35);
+  assert.ok(masterAligned.captions[masterAligned.captions.length - 1].end <= 7.65);
+  const masterAudit = auditVerbatimCaptions(segments, masterAligned.captions);
+  assert.equal(masterAudit.passed, true);
+  assert.equal(masterAudit.overlaps, 0);
+
+  // Offset nudge shifts captions cleanly forward
+  const shifted = alignCaptionsToMasterAudio(segments, {
+    totalDurationSec: env.durationSec,
+    speechStartSec: env.speechStartSec,
+    speechEndSec: env.speechEndSec,
+    pauseCenters: env.pauseCenters,
+    maxWords: 6,
+    maxChars: 42,
+    leadInMs: -35,
+    offsetSec: 0.25,
+    stretch: 1,
+  });
+  assert.ok(shifted.captions[0].start > masterAligned.captions[0].start + 0.15);
+
+  // .SRT parser check
+  const srt = [
+    '1',
+    '00:00:01,200 --> 00:00:03,400',
+    'You were born strong.',
+    '',
+    '2',
+    '00:00:03,800 --> 00:00:06,000',
+    'Two serpents came at dawn.',
+  ].join('\n');
+  const parsedSrt = parseSrtOrVttCaptions(srt);
+  assert.equal(parsedSrt.length, 2);
+  assert.equal(parsedSrt[0].start, 1.2);
+  assert.equal(parsedSrt[1].end, 6.0);
+  assert.equal(parsedSrt[0].words.length, 4);
+});
+
+test('3s Scene Planner prompt & parser, multi-batch 3x3 prompts, and 6x6 sheet slicer work seamlessly', () => {
+  assert.deepEqual(computeBulkGridSpec(36), { cols: 6, rows: 6, capacity: 36, label: '6×6' });
+  const targets = computeRecommendedScenePlanTargets(81, 3);
+  assert.equal(targets.batchCount, 3);
+  assert.equal(targets.targetSceneCount, 27);
+
+  const baseProject = createBlankProjectFromPreset('greek_myth', {
+    title: HERCULES_STORY_BIBLE.story_title,
+    premise: 'Born with impossible strength.',
+    storyBible: HERCULES_STORY_BIBLE,
+  });
+  const project = {
+    ...baseProject,
+    vo: { ...baseProject.vo, segments: HERCULES_VO_SEGMENTS },
+  };
+
+  const scenePrompt = buildDetailedScenePlanPrompt(project, 3, 2);
+  assert.equal(auditBridgeExportSafety([], scenePrompt).sealed, true);
+  assert.ok(scenePrompt.includes('EXACTLY 18'));
+  assert.ok(scenePrompt.includes('~3s') || scenePrompt.includes('~3-Second'));
+
+  // Mock 18 planned scenes + 12 cast sprites
+  const fakeLocations = Array.from({ length: 18 }, (_, i) => ({
+    id: `scene_${i + 1}`,
+    name: `Scene ${i + 1}`,
+    lighting: i % 3 === 0 ? 'night' : 'day',
+    architecture_and_landmarks: `Angle ${i + 1} storybook hall.`,
+  }));
+  const fakeCharacters = Array.from({ length: 12 }, (_, i) => ({
+    id: `hero_pose_${i + 1}`,
+    name: `Hero Pose ${i + 1}`,
+    base_character: 'Hercules',
+    expression: `expr_${i + 1}`,
+    emotion: 'heroic',
+    action_pose: `pose_${i + 1}`,
+    anatomy_or_species: 'Greek hero chibi',
+    canonical_traits: ['curly brown hair'],
+    headgear: 'none',
+    attire: 'orange tunic',
+    signature_prop: 'olive-wood club',
+  }));
+  const parsedPlan = parseDetailedScenePlanResponse(
+    JSON.stringify({
+      scene_pacing_sec: 3,
+      locations: fakeLocations,
+      characters: fakeCharacters,
+    }),
+    project,
+    3,
+  );
+  assert.equal(parsedPlan.locations.length, 18);
+  assert.equal(parsedPlan.batchCount, 2);
+  assert.equal(parsedPlan.shots.length, 18);
+  assert.equal(parsedPlan.shots[0].actors[0].enter_transition, 'fade');
+  assert.equal(parsedPlan.shots[0].actors[0].fade_in, 0.35);
+
+  const b2ScenePrompt = buildBulkBackgroundSceneBatchPrompt(
+    { ...HERCULES_STORY_BIBLE, locations: parsedPlan.locations },
+    9,
+    9,
+    2,
+    2,
+  );
+  assert.ok(b2ScenePrompt.includes('SCENE BATCH 2 OF 2'));
+  assert.ok(b2ScenePrompt.includes('3 columns × 3 rows'));
+  assert.equal(auditBridgeExportSafety([], b2ScenePrompt).sealed, true);
+
+  const b1CastPrompt = buildBulkCastBatchPrompt(
+    { ...HERCULES_STORY_BIBLE, characters: parsedPlan.characters },
+    0,
+    9,
+    1,
+    2,
+  );
+  assert.ok(b1CastPrompt.includes('CAST CONTINUITY LOCK — BATCH 1 OF 2'));
+  assert.ok(b1CastPrompt.includes('#FF00FF')); // global magenta lock preserved from olive-wood club
+  assert.equal(auditBridgeExportSafety([], b1CastPrompt).sealed, true);
+
+  // Test 6x6 (36-panel) white-gutter contact sheet auto-slicing!
+  const side = 420;
+  const buf6 = new Uint8ClampedArray(side * side * 4).fill(255);
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      const x0 = 6 + c * 69;
+      const y0 = 6 + r * 69;
+      for (let y = y0; y < y0 + 62; y++) {
+        for (let x = x0; x < x0 + 62; x++) {
+          const idx = (y * side + x) * 4;
+          buf6[idx] = 40 + c * 30;
+          buf6[idx + 1] = 180;
+          buf6[idx + 2] = 60 + r * 25;
+          buf6[idx + 3] = 255;
+        }
+      }
+    }
+  }
+  const detected6 = detectContactSheetGrid(buf6, side, side);
+  assert.equal(detected6.isGrid, true);
+  assert.equal(detected6.cols, 6);
+  assert.equal(detected6.rows, 6);
+  assert.equal(detected6.cells.length, 36);
+});
+
+test('Character fade-in and fade-out transitions compute eased opacity and motion cleanly', () => {
+  const actor = {
+    enter_transition: 'fade_pop' as const,
+    exit_transition: 'slide_right' as const,
+    fade_in: 0.4,
+    fade_out: 0.4,
+  };
+
+  // Start of shot -> transparent & slightly popped down/scaled
+  const startState = computeActorTransitionState(actor, 0.0, 3.0);
+  assert.equal(startState.opacity, 0);
+  assert.ok(startState.scale < 1);
+
+  // Mid-shot -> 100% opaque, zero slide offset
+  const midState = computeActorTransitionState(actor, 1.5, 3.0);
+  assert.equal(midState.opacity, 1);
+  assert.equal(midState.translateX, 0);
+  assert.equal(midState.scale, 1);
+
+  // Exiting shot -> fading out + sliding right
+  const exitState = computeActorTransitionState(actor, 2.85, 3.0);
+  assert.ok(exitState.opacity > 0 && exitState.opacity < 0.9);
+  assert.ok(exitState.translateX > 0);
+
+  // Instant mode ('none') -> full opacity even at t = 0
+  const instantState = computeActorTransitionState(
+    { enter_transition: 'none', exit_transition: 'none', fade_in: 0.4, fade_out: 0.4 },
+    0.0,
+    3.0,
+  );
+  assert.equal(instantState.opacity, 1);
 });
 
 

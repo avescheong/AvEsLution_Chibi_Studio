@@ -9,12 +9,14 @@ export interface WizardStepMeta {
 
 export const WIZARD_STEPS: WizardStepMeta[] = [
   { step: 1, shortLabel: 'Hero', fullLabel: '1. Hero' },
-  { step: 2, shortLabel: 'Story Blueprint', fullLabel: '2. Story Blueprint' },
-  { step: 3, shortLabel: 'Scenes', fullLabel: '3. Background Scenes' },
-  { step: 4, shortLabel: 'Cast', fullLabel: '4. Cast Characters' },
-  { step: 5, shortLabel: 'Voice & Story', fullLabel: '5. Voice, Story & Music' },
-  { step: 6, shortLabel: 'Stage Editor', fullLabel: '6. Stage Editor' },
-  { step: 7, shortLabel: 'Export', fullLabel: '7. Export' },
+  { step: 2, shortLabel: 'Story', fullLabel: '2. Story & Script' },
+  { step: 3, shortLabel: 'Scene Plan', fullLabel: '3. Scene Planner (~3s)' },
+  { step: 4, shortLabel: 'Scenes', fullLabel: '4. Background Scenes' },
+  { step: 5, shortLabel: 'Cast', fullLabel: '5. Cast Characters' },
+  { step: 6, shortLabel: 'Stage Plan', fullLabel: '6. AI Stage Plan' },
+  { step: 7, shortLabel: 'Voice', fullLabel: '7. Voice & Music' },
+  { step: 8, shortLabel: 'Editor', fullLabel: '8. Stage Editor' },
+  { step: 9, shortLabel: 'Export', fullLabel: '9. Export' },
 ];
 
 interface TopBarProps {
@@ -56,10 +58,10 @@ export function TopBar({
           <span>AvEsLuTion Chibi Studio</span>
         </a>
 
-        {/* Zone 2: Clean 7-step single-line text navigation */}
+        {/* Zone 2: Clean 9-step single-line text navigation */}
         <nav
           aria-label="Studio Workflow Steps"
-          className="hidden md:flex items-center gap-3 lg:gap-4 xl:gap-5 text-[13px] xl:text-sm font-medium"
+          className="hidden md:flex items-center gap-1.5 lg:gap-2.5 xl:gap-3.5 text-[12px] xl:text-[13px] font-medium overflow-x-auto"
         >
           {WIZARD_STEPS.map((item) => {
             const isActive = item.step === activeStep;

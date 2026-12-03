@@ -27,6 +27,7 @@ import type {
   StageActor,
   StoryboardShot,
 } from '../types/studio';
+import { computeActorTransitionState } from '../utils/actorTransitions';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
 
 interface LiveChibiPreviewProps {
@@ -211,7 +212,8 @@ export function LiveChibiPreview({
 
     const step = (now: number) => {
       const dt = (now - last) / 1000;
-      if (dt >= 0.05) {
+      const minInterval = activeVoUrl ? 0.016 : 0.04;
+      if (dt >= minInterval) {
         last = now;
         setAnimTick((t) => t + dt);
 
@@ -1014,6 +1016,12 @@ export function LiveChibiPreview({
             const leftPct = (actor.x / 1920) * 100;
             const topPct = (actor.y / 1080) * 100;
             const emote = emoteGlyph(actor.emote);
+            const shotSpan = activeShot ? Math.max(0.4, activeShot.end - activeShot.start) : 3;
+            const fadeState = computeActorTransitionState(actor, shotTiming.shotT, shotSpan);
+            const fadeTransform =
+              fadeState.translateX !== 0 || fadeState.translateY !== 0 || fadeState.scale !== 1
+                ? `translate(${((fadeState.translateX / 1920) * 100).toFixed(2)}%, ${((fadeState.translateY / 1080) * 100).toFixed(2)}%) scale(${fadeState.scale})`
+                : '';
 
             return (
               <div
@@ -1045,15 +1053,15 @@ export function LiveChibiPreview({
                   top: `${topPct}%`,
                   height: `${heightPct}%`,
                   aspectRatio: '1 / 1',
-                  opacity: actor.opacity ?? 1,
+                  opacity: isSelected && editorMode && fadeState.opacity < 0.25 ? 0.3 : fadeState.opacity,
                 }}
               >
                 <div
                   className="w-full h-full relative flex items-end justify-center"
                   style={{
-                    transform: `${getMotionOffset(actor)} rotate(${actor.rotation ?? 0}deg) ${
+                    transform: `${fadeTransform} ${getMotionOffset(actor)} rotate(${actor.rotation ?? 0}deg) ${
                       actor.flip_x ? 'scaleX(-1)' : ''
-                    }`,
+                    }`.trim(),
                     filter: `${actor.silhouette ? 'brightness(0) contrast(1.25) ' : ''}${
                       actor.glow && actor.glow > 0
                         ? `drop-shadow(0 0 ${Math.round(actor.glow * 14)}px rgba(251, 191, 36, ${actor.glow}))`

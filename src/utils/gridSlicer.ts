@@ -74,7 +74,7 @@ function extractContentIntervals(
 
   const validInternalGutters: Interval[] = [];
   const maxOuterTrim = Math.floor(totalSize * 0.08);
-  const maxGutterThickness = Math.max(4, Math.floor(totalSize * 0.1));
+  const maxGutterThickness = Math.max(4, Math.floor(totalSize * 0.08));
 
   for (const run of runs) {
     const thickness = run.end - run.start;
@@ -109,8 +109,8 @@ function extractContentIntervals(
     rawSegments.push({ start: cursor, end: maxBound });
   }
 
-  // Keep only substantial panels (at least 14% of total size) and shave anti-aliasing fringe
-  const minPanelSize = Math.max(16, Math.floor(totalSize * 0.14));
+  // Keep only substantial panels (at least 9% of total size — supports up to 6x6 / 7x7 grids) and shave anti-aliasing fringe
+  const minPanelSize = Math.max(12, Math.floor(totalSize * 0.09));
   const panels: Interval[] = [];
   for (const seg of rawSegments) {
     if (seg.end - seg.start < minPanelSize) continue;
@@ -151,6 +151,80 @@ function isCellBlank(
   }
 
   return total > 0 && matching / total >= 0.94;
+}
+
+function detectRowCollageGrid(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  color: 'white' | 'black',
+  yIntervals: Interval[],
+  edgeShavePx: number,
+  threshold: number,
+): DetectedGridResult | null {
+  if (yIntervals.length < 2 || yIntervals.length > 7) return null;
+  const ySizes = yIntervals.map((iv) => iv.end - iv.start);
+  if (Math.min(...ySizes) / Math.max(...ySizes) < 0.45) return null;
+
+  const sampleStepX = width > 1200 ? 2 : 1;
+  const isMatch = color === 'white' ? isNearWhite : isNearBlack;
+  const rowCells: GridCellRect[] = [];
+  let maxRowCols = 1;
+
+  for (let r = 0; r < yIntervals.length; r++) {
+    const yv = yIntervals[r];
+    const rowHeight = yv.end - yv.start;
+    const rowSampleStepY = rowHeight > 600 ? 2 : 1;
+    const colFrac = new Float32Array(width);
+    const colSamples = Math.max(1, Math.ceil(rowHeight / rowSampleStepY));
+
+    for (let x = 0; x < width; x += sampleStepX) {
+      let matchCount = 0;
+      for (let y = yv.start; y < yv.end; y += rowSampleStepY) {
+        const idx = (y * width + x) * 4;
+        if (isMatch(rgba[idx], rgba[idx + 1], rgba[idx + 2])) matchCount++;
+      }
+      const frac = matchCount / colSamples;
+      colFrac[x] = frac;
+      if (sampleStepX === 2 && x + 1 < width) colFrac[x + 1] = frac;
+    }
+
+    const rowXIntervals = extractContentIntervals(
+      Array.from(colFrac, (v) => v >= threshold),
+      width,
+      edgeShavePx,
+    );
+    if (rowXIntervals.length === 0 || rowXIntervals.length > 7) return null;
+    if (rowXIntervals.length >= 2) {
+      const rxSizes = rowXIntervals.map((iv) => iv.end - iv.start);
+      if (Math.min(...rxSizes) / Math.max(...rxSizes) < 0.5) return null;
+    }
+
+    maxRowCols = Math.max(maxRowCols, rowXIntervals.length);
+    for (let c = 0; c < rowXIntervals.length; c++) {
+      const xv = rowXIntervals[c];
+      const cw = xv.end - xv.start;
+      rowCells.push({
+        row: r,
+        col: c,
+        x: xv.start,
+        y: yv.start,
+        width: cw,
+        height: rowHeight,
+        isBlankPlaceholder: isCellBlank(rgba, width, xv.start, yv.start, cw, rowHeight, color),
+      });
+    }
+  }
+
+  if (maxRowCols < 2 || rowCells.length < 2) return null;
+
+  return {
+    isGrid: true,
+    rows: yIntervals.length,
+    cols: maxRowCols,
+    gutterColor: color,
+    cells: rowCells,
+  };
 }
 
 /**
@@ -255,22 +329,41 @@ export function detectContactSheetGrid(
     },
   ];
 
-  // Prefer white gutters if both match, or whichever produces >= 2 balanced panels (max 5x5)
+  // Prefer white gutters if both match, or whichever produces >= 2 balanced panels (max 7x7 for up to 6x6 cast sheets)
   let best: (typeof candidates)[number] | null = null;
   for (const cand of candidates) {
     const cols = cand.xIntervals.length;
     const rows = cand.yIntervals.length;
-    if (cols * rows < 2 || cols > 5 || rows > 5) continue;
+    if (cols * rows < 2 || cols > 7 || rows > 7) continue;
 
-    // Ensure panels in the same axis are reasonably uniform in size (ratio >= 0.72)
+    // Allow mild aspect drift (ratio >= 0.52) so slightly uneven Gemini grids still auto-slice cleanly
     const xSizes = cand.xIntervals.map((iv) => iv.end - iv.start);
     const ySizes = cand.yIntervals.map((iv) => iv.end - iv.start);
     const xRatio = Math.min(...xSizes) / Math.max(...xSizes);
     const yRatio = Math.min(...ySizes) / Math.max(...ySizes);
-    if (xRatio < 0.72 || yRatio < 0.72) continue;
+    if (xRatio < 0.52 || yRatio < 0.52) continue;
 
     if (!best || cols * rows > best.xIntervals.length * best.yIntervals.length) {
       best = cand;
+    }
+  }
+
+  // Fallback for asymmetrical collage sheets (e.g., 3 panels on Row 1 + 2 wider panels on Row 2)
+  const uniformCellCount = best ? best.xIntervals.length * best.yIntervals.length : 0;
+  if (!best || (best.xIntervals.length === 1 && best.yIntervals.length >= 2)) {
+    for (const cand of candidates) {
+      const collage = detectRowCollageGrid(
+        rgba,
+        width,
+        height,
+        cand.color,
+        cand.yIntervals,
+        edgeShavePx,
+        threshold,
+      );
+      if (collage && collage.cells.length > uniformCellCount) {
+        return collage;
+      }
     }
   }
 
@@ -314,8 +407,8 @@ export function buildManualGridCells(
   rows: number,
   trimPct = 0.008,
 ): GridCellRect[] {
-  const safeCols = Math.max(1, Math.min(5, cols));
-  const safeRows = Math.max(1, Math.min(5, rows));
+  const safeCols = Math.max(1, Math.min(7, cols));
+  const safeRows = Math.max(1, Math.min(7, rows));
   const cellW = width / safeCols;
   const cellH = height / safeRows;
   const trimX = safeCols > 1 ? Math.round(cellW * trimPct) : 0;

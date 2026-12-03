@@ -329,7 +329,7 @@ export function Step2StoryBlueprint({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Next: Background Scenes
+          Next: Scene Planner
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>

@@ -24,8 +24,10 @@ import type {
 import { processChromaAndAudit } from '../utils/alphaProcessor';
 import { analyzeSmartChroma, type ExpressionVariant } from '../utils/chromaGuard';
 import {
+  buildBulkBackgroundSceneBatchPrompt,
   buildBulkBackgroundScenesPrompt,
   buildBulkCastArtPrompt,
+  buildBulkCastBatchPrompt,
   buildGeminiLaunchUrl,
   buildSetArtBridgePrompt,
   buildSpriteArtBridgePrompt,
@@ -121,17 +123,24 @@ export function Step2ArtStudio({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [showEyeZone, setShowEyeZone] = useState(true);
   const [castGroupFilter, setCastGroupFilter] = useState<string>('all');
+  const [sceneBatchMode, setSceneBatchMode] = useState<'batch3x3' | 'batch2x2' | 'all'>('batch3x3');
+  const [activeSceneBatch, setActiveSceneBatch] = useState<number>(0);
+  const [showAllSceneBatchesInGallery, setShowAllSceneBatchesInGallery] = useState<boolean>(false);
+  const [castBatchMode, setCastBatchMode] = useState<'single6x6' | 'batch3x3'>('single6x6');
+  const [activeCastBatch, setActiveCastBatch] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
   const [lastSheet, setLastSheet] = useState<{
     targetType: 'cast' | 'scenes';
     dataUrl: string;
     activeSplit: string;
     panelCount: number;
+    startSlotIndex?: number;
   } | null>(null);
 
   const singleFileInputRef = useRef<HTMLInputElement | null>(null);
   const bulkFileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetRef = useRef<{ type: 'cast' | 'scenes'; id: string } | null>(null);
+  const bulkStartSlotRef = useRef<number>(0);
 
   useEffect(() => {
     if (activeTab === 'cast') {
@@ -147,13 +156,48 @@ export function Step2ArtStudio({
     ? project.sprites[fineTuneId]
     : undefined;
 
+  const sceneBatchCount = Math.max(1, Math.ceil(setList.length / 9));
+  const safeSceneBatch = Math.min(activeSceneBatch, sceneBatchCount - 1);
+  const castBatchCount = Math.max(1, Math.ceil(spriteList.length / 9));
+  const safeCastBatch = Math.min(activeCastBatch, castBatchCount - 1);
+
   const bulkScenesPrompt = useMemo(
     () => buildBulkBackgroundScenesPrompt(project.storyBible),
     [project.storyBible],
   );
+  const bulkScenesBatch1Prompt = useMemo(
+    () => buildBulkBackgroundSceneBatchPrompt(project.storyBible, 0, 4),
+    [project.storyBible],
+  );
+  const bulkScenesBatch2Prompt = useMemo(
+    () => buildBulkBackgroundSceneBatchPrompt(project.storyBible, 4, 4),
+    [project.storyBible],
+  );
+  const bulkScenes3x3Prompt = useMemo(
+    () =>
+      buildBulkBackgroundSceneBatchPrompt(
+        project.storyBible,
+        safeSceneBatch * 9,
+        9,
+        safeSceneBatch + 1,
+        sceneBatchCount,
+      ),
+    [project.storyBible, safeSceneBatch, sceneBatchCount],
+  );
   const bulkCastPrompt = useMemo(
     () => buildBulkCastArtPrompt(project.storyBible),
     [project.storyBible],
+  );
+  const bulkCastBatchPrompt = useMemo(
+    () =>
+      buildBulkCastBatchPrompt(
+        project.storyBible,
+        safeCastBatch * 9,
+        9,
+        safeCastBatch + 1,
+        castBatchCount,
+      ),
+    [project.storyBible, safeCastBatch, castBatchCount],
   );
 
   const applyDataUrlToSlot = useCallback(
@@ -189,6 +233,7 @@ export function Step2ArtStudio({
       sheetDataUrl: string,
       splitMode: 'auto' | { cols: number; rows: number } = 'auto',
       fallbackSlotId?: string,
+      startSlotIndex = 0,
     ) => {
       setIsProcessing('bulk-sheet');
       try {
@@ -199,10 +244,11 @@ export function Step2ArtStudio({
           outputMime,
         );
 
-        const slots =
+        const allSlots =
           targetType === 'scenes'
             ? setList.map((s) => ({ id: s.id, name: s.name }))
             : spriteList.map((s) => ({ id: s.id, name: s.label }));
+        const slots = startSlotIndex > 0 ? allSlots.slice(startSlotIndex) : allSlots;
 
         if (panels.length <= 1) {
           const singleSlotId = fallbackSlotId || slots[0]?.id;
@@ -214,6 +260,7 @@ export function Step2ArtStudio({
             dataUrl: sheetDataUrl,
             activeSplit: '1×1',
             panelCount: 1,
+            startSlotIndex,
           });
           setStatusMsg(
             `Loaded 1 ${targetType === 'scenes' ? 'scene' : 'character'} image. If Gemini generated a borderless grid, click 2×2, 3×2, or 3×3 below to auto-split it.`,
@@ -227,12 +274,20 @@ export function Step2ArtStudio({
           await applyDataUrlToSlot(targetType, slots[i].id, panels[i].dataUrl);
         }
 
-        const splitLabel = `${detected.cols}×${detected.rows}`;
+        const rowCounts: number[] = [];
+        for (let r = 0; r < detected.rows; r++) {
+          rowCounts.push(detected.cells.filter((c) => c.row === r).length);
+        }
+        const isVariableCollage = new Set(rowCounts).size > 1;
+        const splitLabel = isVariableCollage
+          ? `${rowCounts.join('+')} Collage`
+          : `${detected.cols}×${detected.rows}`;
         setLastSheet({
           targetType,
           dataUrl: sheetDataUrl,
           activeSplit: splitMode === 'auto' ? `Auto (${splitLabel})` : splitLabel,
           panelCount: countToApply,
+          startSlotIndex,
         });
         setStatusMsg(
           targetType === 'scenes'
@@ -309,7 +364,7 @@ export function Step2ArtStudio({
 
   // Bulk Upload Handler: auto-slices a single Gemini contact sheet OR loads multiple individual files!
   const ingestBulkFiles = useCallback(
-    async (targetType: 'cast' | 'scenes', files: FileList | File[]) => {
+    async (targetType: 'cast' | 'scenes', files: FileList | File[], startSlotIndex = 0) => {
       const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
       if (imageFiles.length === 0) return;
 
@@ -317,16 +372,23 @@ export function Step2ArtStudio({
       if (imageFiles.length === 1) {
         const sheetDataUrl = await readFileAsDataUrl(imageFiles[0]);
         if (sheetDataUrl) {
-          await applyContactSheet(targetType, sheetDataUrl, 'auto', selectedId);
+          await applyContactSheet(
+            targetType,
+            sheetDataUrl,
+            'auto',
+            setList[startSlotIndex]?.id || selectedId,
+            startSlotIndex,
+          );
         }
         return;
       }
 
       setLastSheet(null);
-      const slots =
+      const allSlots =
         targetType === 'scenes'
           ? setList.map((s) => ({ id: s.id, name: s.name }))
           : spriteList.map((s) => ({ id: s.id, name: s.label }));
+      const slots = startSlotIndex > 0 ? allSlots.slice(startSlotIndex) : allSlots;
       const usedSlotIds = new Set<string>();
       let loadedCount = 0;
 
@@ -407,11 +469,46 @@ export function Step2ArtStudio({
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2400);
   };
 
-  const activeBulkPrompt = activeTab === 'scenes' ? bulkScenesPrompt : bulkCastPrompt;
+  const hasMulti3x3SceneBatches = activeTab === 'scenes' && setList.length > 9;
+  const canUse2x2SceneBatch = activeTab === 'scenes' && setList.length > 4 && setList.length <= 8;
+  const is2x2BatchActive = canUse2x2SceneBatch && sceneBatchMode === 'batch2x2';
+  const is3x3BatchActive = activeTab === 'scenes' && (hasMulti3x3SceneBatches || (setList.length === 9 && sceneBatchMode !== 'all'));
+  const isCastBatchActive = activeTab === 'cast' && spriteList.length > 9 && castBatchMode === 'batch3x3';
+
+  const currentBulkStartIndex = is3x3BatchActive
+    ? safeSceneBatch * 9
+    : isCastBatchActive
+      ? safeCastBatch * 9
+      : 0;
+
+  const activeBulkPrompt =
+    activeTab === 'scenes'
+      ? is3x3BatchActive
+        ? bulkScenes3x3Prompt
+        : is2x2BatchActive
+          ? bulkScenesBatch1Prompt
+          : bulkScenesPrompt
+      : isCastBatchActive
+        ? bulkCastBatchPrompt
+        : bulkCastPrompt;
+
   const activeCount = activeTab === 'scenes' ? setList.length : spriteList.length;
-  const activeGridSpec = computeBulkGridSpec(activeCount);
+  const activeGridSpec = computeBulkGridSpec(
+    isCastBatchActive ? Math.min(9, spriteList.length - safeCastBatch * 9) : activeCount,
+  );
   const customSceneCount = setList.filter((s) => s.source === 'uploaded').length;
   const customSpriteCount = spriteList.filter((s) => s.source === 'uploaded').length;
+
+  const visibleScenes = useMemo(() => {
+    if (!is3x3BatchActive || showAllSceneBatchesInGallery) {
+      return setList.map((setAsset, idx) => ({ setAsset, idx }));
+    }
+    const start = safeSceneBatch * 9;
+    return setList.slice(start, start + 9).map((setAsset, localIdx) => ({
+      setAsset,
+      idx: start + localIdx,
+    }));
+  }, [is3x3BatchActive, safeSceneBatch, setList, showAllSceneBatchesInGallery]);
 
   return (
     <section aria-labelledby="step2-heading" className="space-y-6">
@@ -435,8 +532,10 @@ export function Step2ArtStudio({
         accept="image/png,image/jpeg,image/webp"
         className="hidden"
         onChange={(e) => {
+          const startIdx = bulkStartSlotRef.current;
+          bulkStartSlotRef.current = 0;
           if (e.target.files && e.target.files.length > 0) {
-            ingestBulkFiles(activeTab, e.target.files);
+            ingestBulkFiles(activeTab, e.target.files, startIdx);
           }
           e.target.value = '';
         }}
@@ -449,7 +548,7 @@ export function Step2ArtStudio({
             id="step2-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            {activeTab === 'scenes' ? '3. Background Scenes' : '4. Cast Characters'}
+            {activeTab === 'scenes' ? '4. Background Scenes' : '5. Cast Characters'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {activeTab === 'scenes' ? (
@@ -481,7 +580,7 @@ export function Step2ArtStudio({
           }}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          {activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: Voice & Story'}
+          {activeTab === 'scenes' ? 'Next: Cast Characters' : 'Next: Stage Plan'}
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -497,7 +596,7 @@ export function Step2ArtStudio({
           e.preventDefault();
           setDragOverId(null);
           if (e.dataTransfer.files?.length) {
-            ingestBulkFiles(activeTab, e.dataTransfer.files);
+            ingestBulkFiles(activeTab, e.dataTransfer.files, currentBulkStartIndex);
           }
         }}
         className={`p-5 sm:p-6 rounded-xl border transition-colors bg-white dark:bg-slate-900/70 space-y-4 ${
@@ -526,12 +625,166 @@ export function Step2ArtStudio({
             )}
           </div>
 
-          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            {activeTab === 'scenes'
-              ? `${customSceneCount}/${setList.length} scenes uploaded`
-              : `${customSpriteCount}/${spriteList.length} characters uploaded`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {canUse2x2SceneBatch && (
+              <div
+                role="group"
+                aria-label="Scene sheet layout mode"
+                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setSceneBatchMode('all');
+                  }}
+                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    !is2x2BatchActive
+                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  All-in-One ({activeGridSpec.label})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setSceneBatchMode('batch2x2');
+                  }}
+                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    is2x2BatchActive
+                      ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Exact 2×2 Batch
+                </button>
+              </div>
+            )}
+
+            {activeTab === 'cast' && spriteList.length > 9 && (
+              <div
+                role="group"
+                aria-label="Cast sheet grid mode"
+                className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setCastBatchMode('single6x6');
+                  }}
+                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    !isCastBatchActive
+                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  1 Sheet ({computeBulkGridSpec(spriteList.length).label})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setCastBatchMode('batch3x3');
+                  }}
+                  className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    isCastBatchActive
+                      ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Crisp 3×3 Batches
+                </button>
+              </div>
+            )}
+
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              {activeTab === 'scenes'
+                ? `${customSceneCount}/${setList.length} scenes uploaded`
+                : `${customSpriteCount}/${spriteList.length} characters uploaded`}
+            </span>
+          </div>
         </div>
+
+        {/* Multi-Batch Selector Strip for 3×3 Scene Batches (1..5 batches = 9..45 scenes) */}
+        {is3x3BatchActive && sceneBatchCount > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Array.from({ length: sceneBatchCount }).map((_, bIdx) => {
+                const start = bIdx * 9;
+                const slice = setList.slice(start, start + 9);
+                const doneCount = slice.filter((s) => s.source === 'uploaded').length;
+                const isCurr = bIdx === safeSceneBatch;
+                return (
+                  <button
+                    key={bIdx}
+                    type="button"
+                    onClick={() => {
+                      playUiClick('soft');
+                      setActiveSceneBatch(bIdx);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                      isCurr
+                        ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                        : doneCount === slice.length && slice.length > 0
+                          ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-amber-500'
+                    }`}
+                  >
+                    <span>Batch {bIdx + 1}</span>
+                    <span className="font-mono text-[10px] opacity-85">
+                      ({start + 1}–{start + slice.length} · {doneCount}/{slice.length})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAllSceneBatchesInGallery((v) => !v)}
+              className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
+            >
+              {showAllSceneBatchesInGallery
+                ? `Filter to Batch ${safeSceneBatch + 1} only`
+                : `Show all ${setList.length} cards`}
+            </button>
+          </div>
+        )}
+
+        {/* Crisp 3×3 Cast Batch Strip (when user chooses Crisp 3×3 Batches for 10..36 cast) */}
+        {isCastBatchActive && castBatchCount > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {Array.from({ length: castBatchCount }).map((_, bIdx) => {
+              const start = bIdx * 9;
+              const slice = spriteList.slice(start, start + 9);
+              const doneCount = slice.filter((s) => s.source === 'uploaded').length;
+              const isCurr = bIdx === safeCastBatch;
+              return (
+                <button
+                  key={bIdx}
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setActiveCastBatch(bIdx);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    isCurr
+                      ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-amber-500'
+                  }`}
+                >
+                  <span>Batch {bIdx + 1}</span>
+                  <span className="font-mono text-[10px] opacity-85">
+                    ({start + 1}–{start + slice.length} · {doneCount}/{slice.length})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* THE 2 MAIN BULK BUTTONS */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -544,8 +797,14 @@ export function Step2ArtStudio({
                 `bulk-${activeTab}`,
                 activeBulkPrompt,
                 activeTab === 'scenes'
-                  ? `Copied ${activeGridSpec.label} Background Scenes Sheet prompt (${setList.length} scenes) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice.`
-                  : `Copied ${activeGridSpec.label} Uniform-Chroma Cast Sheet prompt (${spriteList.length} characters) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice & clean.`,
+                  ? is3x3BatchActive
+                    ? `Copied Scene Batch ${safeSceneBatch + 1}/${sceneBatchCount} (3×3 · Scenes ${safeSceneBatch * 9 + 1}–${Math.min(setList.length, (safeSceneBatch + 1) * 9)}) & opened Gemini!`
+                    : is2x2BatchActive
+                      ? `Copied Exact 2×2 Scenes 1–4 prompt & opened Gemini! Zero empty cells — upload with Button 2 to fill Scenes 1–4.`
+                      : `Copied ${activeGridSpec.label} Background Scenes Sheet prompt (${setList.length} scenes) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice.`
+                  : isCastBatchActive
+                    ? `Copied Cast Batch ${safeCastBatch + 1}/${castBatchCount} (3×3) & opened Gemini! Upload with Button 2 to auto-slice & key.`
+                    : `Copied ${activeGridSpec.label} Uniform-Chroma Cast Sheet prompt (${spriteList.length} characters) & opened Gemini! Upload Gemini's single sheet image with Button 2 to auto-slice & clean.`,
               )
             }
             className="inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors text-center cursor-pointer"
@@ -559,8 +818,14 @@ export function Step2ArtStudio({
               {copiedKey === `bulk-${activeTab}`
                 ? 'Grid Sheet Prompt Copied · Opening Gemini'
                 : activeTab === 'scenes'
-                  ? `1. Copy ${activeGridSpec.label} Scenes Sheet & Open Gemini`
-                  : `1. Copy ${activeGridSpec.label} Cast Sheet & Open Gemini`}
+                  ? is3x3BatchActive
+                    ? `1. Copy Batch ${safeSceneBatch + 1} (3×3 · #${safeSceneBatch * 9 + 1}–${Math.min(setList.length, (safeSceneBatch + 1) * 9)}) & Gemini`
+                    : is2x2BatchActive
+                      ? '1. Copy Exact 2×2 (Scenes 1–4) & Open Gemini'
+                      : `1. Copy ${activeGridSpec.label} Scenes Sheet & Open Gemini`
+                  : isCastBatchActive
+                    ? `1. Copy Cast Batch ${safeCastBatch + 1} (3×3) & Gemini`
+                    : `1. Copy ${activeGridSpec.label} Cast Sheet & Open Gemini`}
             </span>
             <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
           </a>
@@ -569,6 +834,7 @@ export function Step2ArtStudio({
             type="button"
             onClick={() => {
               playUiClick('soft');
+              bulkStartSlotRef.current = currentBulkStartIndex;
               bulkFileInputRef.current?.click();
             }}
             className="inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 hover:border-amber-500 transition-colors cursor-pointer"
@@ -578,11 +844,57 @@ export function Step2ArtStudio({
               {isProcessing === 'bulk-sheet'
                 ? 'Auto-Slicing Gemini Sheet…'
                 : activeTab === 'scenes'
-                  ? '2. Upload Gemini Sheet (Auto-Splits)'
-                  : '2. Upload Gemini Sheet (Auto-Splits & Keys)'}
+                  ? is3x3BatchActive
+                    ? `2. Upload Batch ${safeSceneBatch + 1} Sheet (Auto-Splits)`
+                    : is2x2BatchActive
+                      ? '2. Upload 2×2 Sheet (Fills Scenes 1–4)'
+                      : '2. Upload Gemini Sheet (Auto-Splits)'
+                  : isCastBatchActive
+                    ? `2. Upload Batch ${safeCastBatch + 1} Sheet (Splits & Keys)`
+                    : '2. Upload Gemini Sheet (Auto-Splits & Keys)'}
             </span>
           </button>
         </div>
+
+        {/* Extra Scenes Bar when Exact 2×2 Batch Mode is active for 5–8 scenes */}
+        {is2x2BatchActive && setList.length > 4 && (
+          <div className="px-3.5 py-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-700 dark:text-slate-300">
+              Remaining scene{setList.length - 4 === 1 ? '' : 's'} ({setList.slice(4).map((s) => s.name).join(', ')}):
+              generate separately for exact 16:9 framing.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={buildGeminiLaunchUrl(bulkScenesBatch2Prompt)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  copyPrompt(
+                    'bulk-scenes-b2',
+                    bulkScenesBatch2Prompt,
+                    `Copied prompt for Scene${setList.length - 4 === 1 ? ` "${setList[4]?.name}"` : `s 5–${setList.length}`} & opened Gemini!`,
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 font-semibold cursor-pointer"
+              >
+                {copiedKey === 'bulk-scenes-b2' ? <Check className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
+                Copy {setList.length === 5 ? `Scene 5 (${setList[4]?.name})` : `Scenes 5–${setList.length}`} & Open Gemini
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('soft');
+                  bulkStartSlotRef.current = 4;
+                  bulkFileInputRef.current?.click();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer"
+              >
+                <Upload className="w-3 h-3" />
+                Upload into Scene{setList.length > 5 ? `s 5–${setList.length}` : ' 5'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Compact Re-Split Adjuster Strip (only appears after uploading a single Gemini sheet) */}
         {lastSheet && lastSheet.targetType === activeTab && (
@@ -604,13 +916,24 @@ export function Step2ArtStudio({
                   { label: '2×2', mode: { cols: 2, rows: 2 } },
                   { label: '3×2', mode: { cols: 3, rows: 2 } },
                   { label: '3×3', mode: { cols: 3, rows: 3 } },
+                  { label: '4×4', mode: { cols: 4, rows: 4 } },
+                  { label: '5×5', mode: { cols: 5, rows: 5 } },
+                  { label: '6×6', mode: { cols: 6, rows: 6 } },
                   { label: '1×1', mode: { cols: 1, rows: 1 } },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.label}
                   type="button"
-                  onClick={() => applyContactSheet(lastSheet.targetType, lastSheet.dataUrl, opt.mode)}
+                  onClick={() =>
+                    applyContactSheet(
+                      lastSheet.targetType,
+                      lastSheet.dataUrl,
+                      opt.mode,
+                      undefined,
+                      lastSheet.startSlotIndex || 0,
+                    )
+                  }
                   className="px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 font-mono text-[11px] cursor-pointer"
                 >
                   {opt.label}
@@ -638,7 +961,7 @@ export function Step2ArtStudio({
       {/* 16:9 BACKGROUND SCENES GALLERY */}
       {activeTab === 'scenes' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {setList.map((setAsset, idx) => {
+          {visibleScenes.map(({ setAsset, idx }) => {
             const loc = project.storyBible.locations.find((l) => l.id === setAsset.id);
             const isSelected = selectedId === setAsset.id;
             const isDrag = dragOverId === setAsset.id;

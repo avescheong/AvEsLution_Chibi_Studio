@@ -22,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type {
+  ActorTransitionType,
   AudioMood,
   CameraPreset,
   ChibiProject,
@@ -63,6 +64,7 @@ interface Step6StageEditorProps {
   ) => void;
   onUploadVoiceoverFile: (file: File) => void;
   onClearVoiceover: () => void;
+  onUpdateCaptionSync?: (patch: { offsetSec?: number; stretch?: number; reset?: boolean }) => void;
   voWaveform?: number[];
   onNextStep: () => void;
 }
@@ -90,6 +92,15 @@ const EMOTES: Array<{ id: EmoteType; label: string; icon: string }> = [
   { id: 'shock', label: 'Shock', icon: '⚡' },
   { id: 'question', label: 'Question', icon: '❓' },
   { id: 'heart', label: 'Heart', icon: '❤️' },
+];
+
+const ACTOR_TRANSITIONS: Array<{ id: ActorTransitionType; label: string }> = [
+  { id: 'fade', label: 'Smooth Fade' },
+  { id: 'fade_pop', label: 'Fade + Pop' },
+  { id: 'slide_left', label: 'Slide ←' },
+  { id: 'slide_right', label: 'Slide →' },
+  { id: 'slide_up', label: 'Rise ↑' },
+  { id: 'none', label: 'Instant' },
 ];
 
 const CURATED_STICKERS = [
@@ -158,6 +169,7 @@ export function Step6StageEditor({
   onUpdateStoryboard,
   onUploadVoiceoverFile,
   onClearVoiceover,
+  onUpdateCaptionSync,
   voWaveform,
   onNextStep,
 }: Step6StageEditorProps) {
@@ -639,7 +651,7 @@ export function Step6StageEditor({
             id="step6-editor-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
           >
-            6. Live Stage & Final Editor
+            8. Live Stage &amp; Final Editor
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             Load your voiceover onto the stage, place comic callouts & FX assets, add speech bubbles, direct cast poses, and polish your video timeline.
@@ -1091,6 +1103,121 @@ export function Step6StageEditor({
                           />
                           Silhouette
                         </label>
+                      </div>
+                    </div>
+
+                    {/* Smooth Character Enter & Exit Fade Controls */}
+                    <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          Character Enter / Exit Fade
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playUiClick('confirm');
+                            onUpdateStoryboard((sb) => ({
+                              ...sb,
+                              shots: sb.shots.map((s) => ({
+                                ...s,
+                                actors: s.actors.map((a) => ({
+                                  ...a,
+                                  enter_transition: a.enter_transition || 'fade',
+                                  exit_transition: a.exit_transition || 'fade',
+                                  fade_in: a.fade_in ?? 0.35,
+                                  fade_out: a.fade_out ?? 0.35,
+                                })),
+                              })),
+                            }));
+                          }}
+                          className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                        >
+                          Apply Fade to All Shots
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Enter Style
+                          </label>
+                          <select
+                            aria-label="Character enter transition"
+                            value={activeActor.enter_transition ?? 'fade'}
+                            onChange={(e) =>
+                              updateActiveActor({
+                                enter_transition: e.target.value as ActorTransitionType,
+                                fade_in:
+                                  e.target.value === 'none' ? 0 : activeActor.fade_in || 0.35,
+                              })
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1"
+                          >
+                            {ACTOR_TRANSITIONS.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Exit Style
+                          </label>
+                          <select
+                            aria-label="Character exit transition"
+                            value={activeActor.exit_transition ?? 'fade'}
+                            onChange={(e) =>
+                              updateActiveActor({
+                                exit_transition: e.target.value as ActorTransitionType,
+                                fade_out:
+                                  e.target.value === 'none' ? 0 : activeActor.fade_out || 0.35,
+                              })
+                            }
+                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1"
+                          >
+                            {ACTOR_TRANSITIONS.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-[10px] text-slate-500 mb-0.5">
+                            <span>Fade In</span>
+                            <span className="font-mono">{(activeActor.fade_in ?? 0.35).toFixed(2)}s</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1.2}
+                            step={0.05}
+                            value={activeActor.fade_in ?? 0.35}
+                            onChange={(e) =>
+                              updateActiveActor({ fade_in: Number(e.target.value) })
+                            }
+                            className="w-full"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[10px] text-slate-500 mb-0.5">
+                            <span>Fade Out</span>
+                            <span className="font-mono">{(activeActor.fade_out ?? 0.35).toFixed(2)}s</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1.2}
+                            step={0.05}
+                            value={activeActor.fade_out ?? 0.35}
+                            onChange={(e) =>
+                              updateActiveActor({ fade_out: Number(e.target.value) })
+                            }
+                            className="w-full"
+                          />
+                        </div>
                       </div>
                     </div>
                   </>
@@ -1902,6 +2029,49 @@ export function Step6StageEditor({
                     <Upload className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                     {hasVoAudio ? 'Replace Voiceover Audio' : 'Load Voiceover (.mp3 / .wav)'}
                   </button>
+
+                  {onUpdateCaptionSync && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between text-slate-600 dark:text-slate-300 font-semibold">
+                        <span>Caption Sync Offset</span>
+                        <span className="font-mono">
+                          {(project.vo.captionOffsetSec ?? 0) >= 0 ? '+' : ''}
+                          {(project.vo.captionOffsetSec ?? 0).toFixed(2)}s
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Caption sync offset seconds"
+                        min={-2}
+                        max={2}
+                        step={0.05}
+                        value={project.vo.captionOffsetSec ?? 0}
+                        onChange={(e) => onUpdateCaptionSync({ offsetSec: Number(e.target.value) })}
+                        className="w-full"
+                      />
+                      <div className="flex items-center justify-between gap-1">
+                        {[-0.25, -0.05, 0, 0.05, 0.25].map((delta) => (
+                          <button
+                            key={delta}
+                            type="button"
+                            onClick={() => {
+                              playUiClick('soft');
+                              if (delta === 0) {
+                                onUpdateCaptionSync({ offsetSec: 0, stretch: 1, reset: true });
+                              } else {
+                                onUpdateCaptionSync({
+                                  offsetSec: Number(((project.vo.captionOffsetSec ?? 0) + delta).toFixed(2)),
+                                });
+                              }
+                            }}
+                            className="flex-1 py-1 rounded border border-slate-200 dark:border-slate-700 text-[10px] font-mono hover:border-amber-500 cursor-pointer"
+                          >
+                            {delta === 0 ? 'Reset' : `${delta > 0 ? '+' : ''}${delta}s`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Caption Style */}

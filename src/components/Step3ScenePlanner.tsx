@@ -1,0 +1,422 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ExternalLink,
+  FileAudio,
+  Film,
+  Layers,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
+import type { ChibiProject } from '../types/studio';
+import {
+  buildDetailedScenePlanPrompt,
+  buildGeminiLaunchUrl,
+  computeRecommendedScenePlanTargets,
+  parseDetailedScenePlanResponse,
+  type ParsedScenePlanResult,
+} from '../utils/geminiBridge';
+import { estimateSegmentDuration } from '../utils/captionAligner';
+import { playUiClick } from '../utils/sfx';
+
+interface Step3ScenePlannerProps {
+  project: ChibiProject;
+  onApplyScenePlan: (plan: ParsedScenePlanResult) => void;
+  onUploadVoiceoverFile: (file: File) => void;
+  onNextStep: () => void;
+}
+
+const PACING_OPTIONS = [
+  { sec: 2, label: '2s (Ultra-Fast)' },
+  { sec: 3, label: '3s (Recommended)' },
+  { sec: 4, label: '4s (Balanced)' },
+  { sec: 5, label: '5s (Calm)' },
+];
+
+export function Step3ScenePlanner({
+  project,
+  onApplyScenePlan,
+  onUploadVoiceoverFile,
+  onNextStep,
+}: Step3ScenePlannerProps) {
+  const [pacingSec, setPacingSec] = useState<number>(project.storyBible.scene_pacing_sec || 3);
+  const estDuration = useMemo(() => {
+    if (project.vo.masterDurationSec && project.vo.masterDurationSec > 1) {
+      return project.vo.masterDurationSec;
+    }
+    return Math.max(
+      project.storyboard.meta.duration || 0,
+      project.vo.segments.reduce(
+        (acc, s) =>
+          acc + (s.durationSec || estimateSegmentDuration(s.text, project.format.wpm)) + s.gap_after,
+        0,
+      ),
+      project.format.runtimeSec || 60,
+    );
+  }, [project]);
+
+  const autoTargets = useMemo(
+    () => computeRecommendedScenePlanTargets(estDuration, pacingSec),
+    [estDuration, pacingSec],
+  );
+  const [batchCountOverride, setBatchCountOverride] = useState<number | null>(null);
+  const activeBatches = batchCountOverride ?? autoTargets.batchCount;
+  const targetSceneCount = activeBatches * 9;
+
+  const [geminiReply, setGeminiReply] = useState('');
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const replyFileInputRef = useRef<HTMLInputElement | null>(null);
+  const voEarlyInputRef = useRef<HTMLInputElement | null>(null);
+
+  const plannerPrompt = useMemo(
+    () => buildDetailedScenePlanPrompt(project, pacingSec, activeBatches),
+    [project, pacingSec, activeBatches],
+  );
+
+  const handleCopyPrompt = () => {
+    navigator.clipboard?.writeText(plannerPrompt).catch(() => {});
+    playUiClick('confirm');
+    setCopiedPrompt(true);
+    setErrorMsg(null);
+    setStatusMsg(
+      `Copied ~${pacingSec}s Scene Planner Prompt (${targetSceneCount} scenes in ${activeBatches}× 3×3 batches) & opened Gemini! Paste Gemini’s JSON reply in Step B below.`,
+    );
+    setTimeout(() => replyTextareaRef.current?.focus(), 80);
+    setTimeout(() => setCopiedPrompt(false), 2400);
+  };
+
+  const processPlanReply = (rawText: string) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      setErrorMsg('Paste or upload Gemini’s Scene Plan JSON reply first.');
+      return;
+    }
+    try {
+      const parsed = parseDetailedScenePlanResponse(trimmed, project, pacingSec);
+      onApplyScenePlan(parsed);
+      setGeminiReply('');
+      setStatusMsg(
+        `Applied ~${parsed.scenePacingSec}s Scene Plan: ${parsed.locations.length} scenes (${parsed.batchCount}× 3×3 batches) · ${parsed.characters.length} cast sprites · ${parsed.shots.length} pre-timed shots!`,
+      );
+      playUiClick('confirm');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not parse that Scene Plan JSON. Make sure you copied Gemini’s full JSON reply.',
+      );
+    }
+  };
+
+  const groupedSceneBatches = useMemo(() => {
+    const locs = project.storyBible.locations;
+    const groups: Array<{ batchNum: number; items: typeof locs }> = [];
+    for (let i = 0; i < locs.length; i += 9) {
+      groups.push({ batchNum: Math.floor(i / 9) + 1, items: locs.slice(i, i + 9) });
+    }
+    return groups;
+  }, [project.storyBible.locations]);
+
+  return (
+    <section aria-labelledby="step3-scene-planner-heading" className="space-y-6">
+      <input
+        ref={replyFileInputRef}
+        type="file"
+        accept=".json,.txt,application/json,text/plain"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            const reader = new FileReader();
+            reader.onload = () => processPlanReply(String(reader.result || ''));
+            reader.readAsText(f);
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={voEarlyInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onUploadVoiceoverFile(f);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h1
+            id="step3-scene-planner-heading"
+            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
+          >
+            3. ~{pacingSec}s Scene &amp; Cast Planner
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Expand your locked VO Script into rich ~{pacingSec}-second visual scenes (9 to 45 scenes across 1–5 clean 3×3 batches) + expanded cast poses before generating art.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            playUiClick('step');
+            onNextStep();
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Next: Background Scenes
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Pacing + 3x3 Batch Count + Optional Early VO Strip */}
+      <div className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <Clock className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+              Scene Cut Pacing
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {PACING_OPTIONS.map((opt) => (
+                <button
+                  key={opt.sec}
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setPacingSec(opt.sec);
+                    setBatchCountOverride(null);
+                  }}
+                  className={`py-1.5 px-2 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    pacingSec === opt.sec
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <Layers className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+              3×3 Scene Batches ({targetSceneCount} scenes total)
+            </span>
+            <div className="grid grid-cols-5 gap-1.5">
+              {[1, 2, 3, 4, 5].map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => {
+                    playUiClick('soft');
+                    setBatchCountOverride(b);
+                  }}
+                  className={`py-1.5 px-1 text-[11px] font-semibold rounded-lg border text-center transition-colors cursor-pointer ${
+                    activeBatches === b
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                  }`}
+                >
+                  {b}× ({b * 9})
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Option A: Optional Early Voiceover Upload */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300 min-w-0">
+            <FileAudio className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              {project.vo.masterAudioFileName
+                ? `Voiceover locked (${project.vo.masterAudioFileName} · ${(project.vo.masterDurationSec || estDuration).toFixed(1)}s)`
+                : `VO Script length: ~${estDuration.toFixed(1)}s (${project.vo.segments.length} beats) — optional: load final MP3/WAV early for exact seconds`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('soft');
+              voEarlyInputRef.current?.click();
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:border-amber-500 font-semibold cursor-pointer shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            {project.vo.masterAudioFileName ? 'Replace Early VO' : 'Optional: Load VO Audio'}
+          </button>
+        </div>
+      </div>
+
+      {/* 2-Step Gemini Scene Planner Bridge Card */}
+      <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-5">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Film className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+              Step A · Generate Detailed ~{pacingSec}s Scene Breakdown in Gemini
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setShowPromptPreview((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
+            >
+              {showPromptPreview ? 'Hide prompt' : 'Inspect prompt'}
+              {showPromptPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+
+          <a
+            href={buildGeminiLaunchUrl(plannerPrompt)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={handleCopyPrompt}
+            className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 text-sm font-semibold rounded-xl bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors text-center cursor-pointer"
+          >
+            {copiedPrompt ? <Check className="w-4 h-4 shrink-0" /> : <Sparkles className="w-4 h-4 shrink-0" />}
+            <span>
+              {copiedPrompt
+                ? 'Scene Planner Prompt Copied · Opening Gemini'
+                : `1. Copy ~${pacingSec}s Scene Plan (${targetSceneCount} Scenes · ${activeBatches}× 3×3) & Open Gemini`}
+            </span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
+          </a>
+
+          {showPromptPreview && (
+            <pre className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-[11px] font-mono text-slate-700 dark:text-slate-300 max-h-60 overflow-y-auto whitespace-pre-wrap">
+              {plannerPrompt}
+            </pre>
+          )}
+        </div>
+
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="gemini-scene-plan-input"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+            >
+              Step B · Paste Gemini’s Scene Plan JSON Here
+            </label>
+            <button
+              type="button"
+              onClick={() => replyFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              Or upload .json / .txt file
+            </button>
+          </div>
+
+          <textarea
+            ref={replyTextareaRef}
+            id="gemini-scene-plan-input"
+            value={geminiReply}
+            onChange={(e) => setGeminiReply(e.target.value)}
+            rows={5}
+            placeholder='Paste Gemini’s full JSON reply here ({ "locations": [...], "characters": [...], "shots": [...] })…'
+            className="w-full px-3.5 py-2.5 text-xs font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+          />
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => processPlanReply(geminiReply)}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+              2. Apply Scene Plan to Project
+            </button>
+          </div>
+        </div>
+
+        {statusMsg && (
+          <div className="p-3 rounded-lg border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{statusMsg}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="p-3 rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 flex items-center gap-2 text-xs text-red-700 dark:text-red-300">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Batch-Grouped Scene Overview */}
+      <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-50">
+              Current Planned Scenes ({project.storyBible.locations.length} scenes · {groupedSceneBatches.length} batch{groupedSceneBatches.length === 1 ? '' : 'es'}) &amp; {project.storyBible.characters.length} Cast Poses
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Each batch of 9 maps cleanly to one 3×3 16:9 Gemini image sheet in Step 4.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playUiClick('step');
+              onNextStep();
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+          >
+            Continue to 4. Background Scenes
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+          {groupedSceneBatches.map((group) => (
+            <div
+              key={group.batchNum}
+              className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2"
+            >
+              <div className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400">
+                Batch {group.batchNum} · {group.items.length} scene{group.items.length === 1 ? '' : 's'} (Scenes {(group.batchNum - 1) * 9 + 1}–{(group.batchNum - 1) * 9 + group.items.length})
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {group.items.map((loc, idx) => (
+                  <div
+                    key={loc.id}
+                    className="p-2 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[11px]"
+                  >
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      #{(group.batchNum - 1) * 9 + idx + 1} {loc.name}
+                    </div>
+                    <div className="text-[10px] text-slate-500 line-clamp-2 mt-0.5">
+                      {loc.architecture_and_landmarks}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,16 +1,35 @@
 import type {
+  ActorTransitionType,
   AudioAct,
   AudioMood,
+  CameraPreset,
   ChibiProject,
   EmoteType,
+  GraphicAssetOverlay,
+  ImpactCue,
+  ImpactStyle,
   MotionStyle,
   ParallaxType,
+  PropStickerOverlay,
+  SfxCue,
+  SfxType,
+  ShakeCue,
+  ShotOverlay,
+  SpeechBubbleOverlay,
+  StageActor,
   StoryBible,
   StoryBibleCharacter,
   StoryBibleLocation,
   StoryboardShot,
+  TransitionType,
   VoSegment,
 } from '../types/studio';
+import {
+  CALLOUT_GRAPHIC_ASSETS,
+  COMIC_FX_ASSETS,
+  SFX_LIBRARY,
+  SPEECH_BUBBLE_TEMPLATES,
+} from '../data/studioAssets';
 import { estimateSegmentDuration } from './captionAligner';
 import { analyzeSmartChroma, compileScoutPrompts } from './chromaGuard';
 
@@ -402,9 +421,9 @@ export function buildHeroBridgePrompt(
     ``,
     `Rules:`,
     `- Include 8 to 12 cast sprite entries in "characters": create 3 to 4 distinct expression/emotion/action variants for the main hero (e.g. "hero", "hero_rage", "hero_shocked", "hero_laughing") plus expressive supporting characters—keeping headgear, attire, and signature_prop consistent across variants of the same "base_character".`,
-    `- Include 4 to 6 distinct 16:9 locations ("day" or "night").`,
+    `- Include 4 to 9 distinct starter 16:9 locations ("day" or "night") tailored to key story chapters (the next step's ~3s Scene Planner will expand every narration line into full 3×3 scene batches!).`,
     `- In "shots", pick the matching expressive character IDs from "characters", plus fitting "motion" ("hop", "bounce", "float", "breathe", "shiver", "leap", "walk_in_left", "walk_in_right", "sway") and "emote" ("sparkle", "anger", "sweat", "shock", "question", "heart", "none").`,
-    `- Write ${sceneCount} engaging second-person spoken narration beats in "segments" (~${targetWords} total words). Every segment "text" must be 100% pure spoken narration ready for voiceover generation (NO brackets, NO scene labels, NO sound cues inside "text").`,
+    `- Write ${sceneCount} engaging second-person spoken narration beats in "segments" (~${targetWords} total words). Make the story & script complete first — every segment "text" must be 100% pure spoken narration ready for voiceover generation (NO brackets, NO scene labels, NO sound cues inside "text").`,
     `- Allowed moods for "music_mood" and "music_acts": "epic_battle", "playful_origin", "suspense_dark", "triumphant_finale".`,
     `- Keep all visual descriptions 100% public-domain historical or mythological (never reference modern movie or cartoon studio trademarks).`,
   ].join('\n');
@@ -729,7 +748,7 @@ export interface BulkGridSpec {
 }
 
 /**
- * Computes the cleanest balanced contact-sheet grid dimensions for Gemini's single-image output.
+ * Computes the cleanest balanced contact-sheet grid dimensions for Gemini's single-image output (up to 6×6 = 36 panels).
  */
 export function computeBulkGridSpec(count: number): BulkGridSpec {
   if (count <= 1) return { cols: 1, rows: 1, capacity: 1, label: '1×1' };
@@ -737,7 +756,11 @@ export function computeBulkGridSpec(count: number): BulkGridSpec {
   if (count <= 4) return { cols: 2, rows: 2, capacity: 4, label: '2×2' };
   if (count <= 6) return { cols: 3, rows: 2, capacity: 6, label: '3×2' };
   if (count <= 9) return { cols: 3, rows: 3, capacity: 9, label: '3×3' };
-  const cols = 4;
+  if (count <= 12) return { cols: 4, rows: 3, capacity: 12, label: '4×3' };
+  if (count <= 16) return { cols: 4, rows: 4, capacity: 16, label: '4×4' };
+  if (count <= 25) return { cols: 5, rows: 5, capacity: 25, label: '5×5' };
+  if (count <= 36) return { cols: 6, rows: 6, capacity: 36, label: '6×6' };
+  const cols = 6;
   const rows = Math.ceil(count / cols);
   return { cols, rows, capacity: cols * rows, label: `${cols}×${rows}` };
 }
@@ -748,28 +771,45 @@ function describeGridCell(index: number, cols: number): string {
   return `Row ${row}, Col ${col}`;
 }
 
+function computeSceneSheetAspectHint(cols: number, rows: number): string {
+  if (cols === rows) {
+    return 'wide 16:9';
+  }
+  if (cols === 3 && rows === 2) {
+    return 'ultra-wide 21:9 (8:3 panoramic)';
+  }
+  return cols > rows ? 'ultra-wide panoramic' : 'wide 16:9';
+}
+
 /**
  * Bulk Cast Prompt for Gemini App:
  * Engineered specifically for Gemini's single-image generation so one paste produces
  * a clean C×R uniform-chroma contact sheet that AvEsLuTion Studio auto-slices and keys.
  */
-export function buildBulkCastArtPrompt(storyBible: StoryBible): string {
+export function buildBulkCastArtPrompt(
+  storyBible: StoryBible,
+  forceChroma?: 'green' | 'magenta',
+): string {
   const chars = storyBible.characters;
   const grid = computeBulkGridSpec(chars.length);
 
   // Use ONE uniform chroma color across the whole sheet so adjacent cells never bleed colors.
   // If ANY character has green attire/prop/traits, lock the entire sheet to Chroma Magenta (#FF00FF).
-  const needsMagenta = chars.some((char) => analyzeSmartChroma(char).effective === 'magenta');
+  const needsMagenta =
+    forceChroma !== undefined
+      ? forceChroma === 'magenta'
+      : chars.some((char) => analyzeSmartChroma(char).effective === 'magenta');
   const chromaHex = needsMagenta ? '#FF00FF' : '#00FF00';
   const chromaName = needsMagenta ? 'PURE FLAT NEON MAGENTA' : 'PURE FLAT BRIGHT NEON GREEN';
 
   const lines: string[] = [
-    `Generate ONE high-resolution ${grid.cols === grid.rows ? '1:1 square' : 'wide 16:9'} 2D character sprite contact sheet arranged as an EXACT ${grid.cols} columns × ${grid.rows} rows equal-sized grid (${grid.capacity} equal rectangular panels).`,
+    `Generate ONE high-resolution ${grid.cols === grid.rows ? '1:1 square' : 'wide 16:9'} 2D character sprite contact sheet arranged as an EXACT ${grid.cols} columns × ${grid.rows} rows uniform table grid (${grid.capacity} equal-width, equal-height rectangular panels).`,
     `Episode: ${storyBible.story_title}`,
     ``,
-    `STRICT CONTACT-SHEET LAYOUT RULES (CRITICAL FOR AUTO-SLICING):`,
-    `- Divide every panel with crisp, straight, uniform 20px solid PURE WHITE (#FFFFFF) horizontal and vertical divider lines. Zero outer border padding, zero rounded corners, zero overlapping panels.`,
-    `- ZERO TEXT ANYWHERE: Do NOT draw character names, numbers, labels, titles, boxes, watermarks, or captions inside or outside any panel.`,
+    `STRICT MATHEMATICAL GRID GEOMETRY RULES (CRITICAL FOR AUTO-SLICING):`,
+    `- IDENTICAL CELL DIMENSIONS: ALL ${grid.capacity} cells MUST have the EXACT SAME width (1/${grid.cols} of total width) and the EXACT SAME height (1/${grid.rows} of total height). Row 1 height MUST equal Row 2 height; Column 1 width MUST equal Column 2 width.`,
+    `- UNBROKEN EDGE-TO-EDGE CROSSHAIR DIVIDERS: Draw crisp, straight, uniform 20px solid PURE WHITE (#FFFFFF) horizontal and vertical divider lines that run CONTINUOUSLY straight from edge to edge forming clean + intersections. NEVER use a brick/masonry/staggered collage layout, NEVER create T-junctions, NEVER merge two cells or widen Row 2 panels across a ${grid.cols}-column row.`,
+    `- ZERO TEXT ANYWHERE: Do NOT draw character names, numbers, labels, titles, boxes, watermarks, or captions inside or outside any panel. Sharp 90-degree corners only — zero rounded corners.`,
     `- UNIFORM SOLID CHROMA BACKDROP: Fill the entire background inside every active character panel with 100% flat solid ${chromaName} (${chromaHex}) — zero gradients, zero ground shadows, zero floor lines.`,
     `- ART STYLE & SAFE MARGIN: Consistent cute 2D flat-vector editorial chibi style across all panels (2.2H proportions, thick dark ink outlines #1F1A1A, bright flat cel shading, glossy expressive eyes, rosy cheeks). Keep each character FULL-BODY head-to-toe centered with generous empty ${chromaHex} breathing margin on all 4 sides so no head, weapon, or foot touches a white divider line.`,
     ``,
@@ -781,7 +821,7 @@ export function buildBulkCastArtPrompt(storyBible: StoryBible): string {
     const char = chars[i];
     if (!char) {
       lines.push(
-        `- [${pos}]: EMPTY SOLID PURE WHITE (#FFFFFF) BLANK CELL — leave completely plain white with nothing drawn.`,
+        `- [${pos}]: EMPTY SOLID PURE WHITE (#FFFFFF) BLANK CELL — keep this exact 1/${grid.cols} × 1/${grid.rows} slot strictly plain white inside the unbroken white grid dividers; do NOT widen or stretch neighboring panels into this slot.`,
       );
       continue;
     }
@@ -817,14 +857,16 @@ export function buildBulkCastArtPrompt(storyBible: StoryBible): string {
 export function buildBulkBackgroundScenesPrompt(storyBible: StoryBible): string {
   const locs = storyBible.locations;
   const grid = computeBulkGridSpec(locs.length);
+  const sheetAspect = computeSceneSheetAspectHint(grid.cols, grid.rows);
 
   const lines: string[] = [
-    `Generate ONE high-resolution wide 16:9 composite background contact sheet arranged as an EXACT ${grid.cols} columns × ${grid.rows} rows equal-sized grid (${grid.capacity} equal widescreen panels).`,
+    `Generate ONE high-resolution ${sheetAspect} composite 16:9 background contact sheet arranged as an EXACT ${grid.cols} columns × ${grid.rows} rows uniform table grid (${grid.capacity} equal-width, equal-height widescreen 16:9 panels).`,
     `Episode: ${storyBible.story_title}`,
     ``,
-    `STRICT CONTACT-SHEET LAYOUT RULES (CRITICAL FOR AUTO-SLICING):`,
-    `- Separate every panel with crisp, straight, uniform 20px solid PURE WHITE (#FFFFFF) horizontal and vertical divider lines. Sharp 90-degree corners only — zero rounded corners, zero frames, zero drop shadows, zero overlapping art.`,
-    `- ZERO TEXT ANYWHERE: Do NOT draw scene titles, numbers, labels, captions, borders, or watermarks inside or outside any panel.`,
+    `STRICT MATHEMATICAL GRID GEOMETRY RULES (CRITICAL FOR AUTO-SLICING):`,
+    `- IDENTICAL CELL DIMENSIONS: ALL ${grid.capacity} panels MUST have the EXACT SAME width (1/${grid.cols} of total width) and the EXACT SAME height (1/${grid.rows} of total height) so every panel keeps the exact same 16:9 rectangle shape. Row 1 height MUST strictly equal Row 2 height.`,
+    `- UNBROKEN EDGE-TO-EDGE CROSSHAIR DIVIDERS: Separate every panel with crisp, straight, uniform 20px solid PURE WHITE (#FFFFFF) horizontal and vertical divider lines that run CONTINUOUSLY straight from edge to edge forming clean + intersections. NEVER make an asymmetric collage, NEVER offset vertical dividers between rows, NEVER stretch 2 wider panels across a ${grid.cols}-column row.`,
+    `- ZERO TEXT OR FRAMES: Sharp 90-degree corners only — zero rounded corners, zero photo frames, zero drop shadows, zero scene titles, zero numbers, zero watermarks.`,
     `- ART STYLE: Consistent 2D flat-vector animated documentary storybook illustration across ALL panels — clean dark ink outlines (#1F1A1A), vibrant cel shading, rich historical architecture, wide cinematic camera angle.`,
     `- COMPLETELY EMPTY STAGES: Zero people, zero characters, zero animals, zero crowds, zero UI overlays in any panel.`,
     ``,
@@ -836,7 +878,7 @@ export function buildBulkBackgroundScenesPrompt(storyBible: StoryBible): string 
     const loc = locs[i];
     if (!loc) {
       lines.push(
-        `- [${pos}]: EMPTY SOLID PURE WHITE (#FFFFFF) BLANK CELL — leave completely plain white with nothing drawn.`,
+        `- [${pos}]: EMPTY SOLID PURE WHITE (#FFFFFF) BLANK CELL — keep this exact 1/${grid.cols} × 1/${grid.rows} slot strictly plain white inside the unbroken white grid dividers; do NOT widen or merge neighboring panels into this slot.`,
       );
       continue;
     }
@@ -852,6 +894,74 @@ export function buildBulkBackgroundScenesPrompt(storyBible: StoryBible): string 
   }
 
   return lines.join('\n');
+}
+
+/**
+ * Generates an exact-grid batch prompt for a slice of Background Scenes (default 9 scenes = exact 3×3 16:9 grid, or 4 = exact 2×2).
+ * Adds a Shared Series Style Lock header when generating Batch 1..5 so visual style matches seamlessly across batches.
+ */
+export function buildBulkBackgroundSceneBatchPrompt(
+  storyBible: StoryBible,
+  startIndex = 0,
+  batchSize = 9,
+  batchNumber?: number,
+  totalBatches?: number,
+): string {
+  const slice = storyBible.locations.slice(startIndex, startIndex + batchSize);
+  const safeSlice = slice.length > 0 ? slice : storyBible.locations.slice(0, batchSize);
+  if (safeSlice.length === 1) {
+    return buildSetArtBridgePrompt(safeSlice[0]);
+  }
+  const basePrompt = buildBulkBackgroundScenesPrompt({
+    ...storyBible,
+    locations: safeSlice,
+  });
+  if (totalBatches && totalBatches > 1 && batchNumber) {
+    return [
+      `SERIES VISUAL CONTINUITY LOCK — SCENE BATCH ${batchNumber} OF ${totalBatches} (Scenes ${startIndex + 1}–${startIndex + safeSlice.length}):`,
+      `Maintain the EXACT SAME 2D flat-vector storybook ink line weight (#1F1A1A), warm color palette, architectural texture style, and documentary cel shading as Batch 1 so every batch cuts together seamlessly.`,
+      ``,
+      basePrompt,
+    ].join('\n');
+  }
+  return basePrompt;
+}
+
+/**
+ * Generates a crisp 3×3 (9-character) Cast Batch prompt sharing the GLOBAL uniform chroma key color across all batches.
+ */
+export function buildBulkCastBatchPrompt(
+  storyBible: StoryBible,
+  startIndex = 0,
+  batchSize = 9,
+  batchNumber = 1,
+  totalBatches = 1,
+): string {
+  const slice = storyBible.characters.slice(startIndex, startIndex + batchSize);
+  const safeSlice = slice.length > 0 ? slice : storyBible.characters.slice(0, batchSize);
+  const globalNeedsMagenta = storyBible.characters.some(
+    (char) => analyzeSmartChroma(char).effective === 'magenta',
+  );
+  const chromaChoice = globalNeedsMagenta ? 'magenta' : 'green';
+  const chromaHex = globalNeedsMagenta ? '#FF00FF' : '#00FF00';
+  const grid = computeBulkGridSpec(safeSlice.length);
+  const basePrompt = buildBulkCastArtPrompt(
+    {
+      ...storyBible,
+      characters: safeSlice,
+    },
+    chromaChoice,
+  );
+
+  if (totalBatches > 1) {
+    return [
+      `CAST CONTINUITY LOCK — BATCH ${batchNumber} OF ${totalBatches} (Characters ${startIndex + 1}–${startIndex + safeSlice.length}, ${grid.label} grid on ${chromaHex}):`,
+      `Keep identical face proportions (2.2H chibi), thick #1F1A1A outlines, clothing colors, and ${chromaHex} chroma backdrop as Batch 1.`,
+      ``,
+      basePrompt,
+    ].join('\n');
+  }
+  return basePrompt;
 }
 
 /**
@@ -1147,5 +1257,1098 @@ export function auditBridgeExportSafety(
     sealed: leakedFiles.length === 0 && leakedPatterns.length === 0,
     leakedFiles,
     leakedPatterns,
+  };
+}
+
+export interface StagePlacementPlanSummary {
+  shotCount: number;
+  actorPlacements: number;
+  speechBubbles: number;
+  graphicAssets: number;
+  propStickers: number;
+  callouts: number;
+  sfxCount: number;
+  impactCount: number;
+  shakeCount: number;
+}
+
+export interface ParsedStagePlacementPlan {
+  directorNotes?: string;
+  shots: StoryboardShot[];
+  musicMood?: AudioMood;
+  audioActs?: AudioAct[];
+  sfx: SfxCue[];
+  impacts: ImpactCue[];
+  shakes: ShakeCue[];
+  summary: StagePlacementPlanSummary;
+}
+
+const VALID_MOTIONS: MotionStyle[] = [
+  'none',
+  'breathe',
+  'hop',
+  'bounce',
+  'float',
+  'shiver',
+  'leap',
+  'walk_in_left',
+  'walk_in_right',
+  'sway',
+];
+
+const VALID_EMOTES: EmoteType[] = [
+  'none',
+  'sparkle',
+  'anger',
+  'sweat',
+  'shock',
+  'question',
+  'heart',
+];
+
+const VALID_TRANSITIONS: TransitionType[] = [
+  'cut',
+  'whip_pan',
+  'whip_left',
+  'whip_right',
+  'zoom_punch',
+];
+
+const VALID_PARALLAX: ParallaxType[] = [
+  'none',
+  'clouds',
+  'embers',
+  'dust',
+  'sparkles',
+  'sparks',
+  'petals',
+  'bubbles',
+  'speedlines',
+];
+
+const VALID_ACTOR_TRANSITIONS: ActorTransitionType[] = [
+  'fade',
+  'fade_pop',
+  'slide_left',
+  'slide_right',
+  'slide_up',
+  'none',
+];
+
+const VALID_CAMERA_PRESETS: Record<
+  CameraPreset,
+  {
+    zoom: [number, number];
+    pan_x: [number, number];
+    pan_y: [number, number];
+    ease: 'linear' | 'ease_out' | 'ease_in_out';
+  }
+> = {
+  static: { zoom: [1, 1], pan_x: [0, 0], pan_y: [0, 0], ease: 'linear' },
+  zoom_in: { zoom: [1, 1.14], pan_x: [0, 0], pan_y: [0, 0], ease: 'linear' },
+  zoom_out: { zoom: [1.16, 1], pan_x: [0, 0], pan_y: [0, 0], ease: 'ease_out' },
+  dramatic_push: { zoom: [1, 1.24], pan_x: [0, 0], pan_y: [0, -25], ease: 'ease_in_out' },
+  pan_right: { zoom: [1.12, 1.12], pan_x: [90, -90], pan_y: [0, 0], ease: 'ease_in_out' },
+  pan_left: { zoom: [1.12, 1.12], pan_x: [-90, 90], pan_y: [0, 0], ease: 'ease_in_out' },
+  ken_burns: { zoom: [1.02, 1.16], pan_x: [-60, 60], pan_y: [20, -25], ease: 'linear' },
+  tilt_up: { zoom: [1.14, 1.14], pan_x: [0, 0], pan_y: [-45, 45], ease: 'ease_out' },
+};
+
+const VALID_BUBBLE_STYLES: SpeechBubbleOverlay['style'][] = [
+  'speech',
+  'thought',
+  'shout',
+  'whisper',
+  'scroll',
+  'narration',
+];
+
+const VALID_BUBBLE_TAILS: SpeechBubbleOverlay['tail'][] = [
+  'bottom-left',
+  'bottom-right',
+  'left',
+  'right',
+  'none',
+];
+
+const VALID_BUBBLE_COLORS: SpeechBubbleOverlay['color'][] = [
+  'white',
+  'gold',
+  'dark',
+  'crimson',
+];
+
+const VALID_BADGE_COLORS: Array<'gold' | 'red' | 'cyan' | 'emerald'> = [
+  'gold',
+  'red',
+  'cyan',
+  'emerald',
+];
+
+const VALID_GRAPHIC_ANIMS: Array<'none' | 'pop' | 'float' | 'pulse' | 'shake' | 'spin'> = [
+  'none',
+  'pop',
+  'float',
+  'pulse',
+  'shake',
+  'spin',
+];
+
+const ALL_GRAPHIC_ASSETS = [...CALLOUT_GRAPHIC_ASSETS, ...COMIC_FX_ASSETS];
+const VALID_SFX_TYPES = new Set<SfxType>(SFX_LIBRARY.map((s) => s.type));
+
+function clampNum(val: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function computeTimedVoBeats(project: ChibiProject): {
+  beats: Array<{ id: number; start: number; end: number; sceneTitle: string; text: string }>;
+  totalDuration: number;
+} {
+  let cursor = 0;
+  const beats = project.vo.segments.map((seg) => {
+    const start = Number(cursor.toFixed(2));
+    const dur = Math.max(1.2, Number(seg.durationSec) || estimateSegmentDuration(seg.text, project.format.wpm));
+    const end = Number((start + dur).toFixed(2));
+    cursor = end + Math.max(0.1, Number(seg.gap_after) || 0.35);
+    return {
+      id: seg.id,
+      start,
+      end,
+      sceneTitle: seg.sceneTitle,
+      text: sanitizeSpokenNarration(seg.text),
+    };
+  });
+  const totalDuration = Number(
+    Math.max(project.storyboard.meta.duration || 0, cursor, 12).toFixed(2),
+  );
+  return { beats, totalDuration };
+}
+
+/**
+ * AI Stage Director & Asset Placement Prompt (Step 5 — right before Voice & Story / Stage Editor).
+ * Gives Gemini the locked 1920x1080 frame rules, locked Scenes, locked Cast IDs, built-in Studio Assets
+ * (Callout PNGs, Comic FX SVGs, Speech Bubbles, Emoji Props, Motions, Emotes, Camera Presets, SFX),
+ * and timed narration beats so Gemini returns a complete placement JSON ready to load onto Live Stage.
+ */
+export function buildStagePlacementPlanPrompt(project: ChibiProject): string {
+  const { beats, totalDuration } = computeTimedVoBeats(project);
+  const aspectHint =
+    project.format.aspectRatio === '9:16'
+      ? '9:16 vertical crop — keep primary hero/action inside center safe band x=680..1240'
+      : project.format.aspectRatio === 'dual'
+        ? '16:9 + 9:16 Dual Export — frame hero action near x=680..1240 when possible, side props at x=300..1620'
+        : '16:9 widescreen — full horizontal stage x=240..1680 available';
+
+  const sceneCatalog = project.storyBible.locations.map(
+    (loc) => `- "${loc.id}" | ${loc.name} [${loc.lighting}] — ${loc.architecture_and_landmarks}`,
+  );
+  const fallbackSetIds = Object.keys(project.sets).filter(
+    (id) => !project.storyBible.locations.some((l) => l.id === id),
+  );
+  fallbackSetIds.forEach((id) => {
+    const st = project.sets[id];
+    sceneCatalog.push(`- "${id}" | ${st.name} [${st.lighting}]`);
+  });
+
+  const castCatalog = project.storyBible.characters.map((c) => {
+    const expr = [c.expression, c.emotion, c.action_pose].filter(Boolean).join(' · ');
+    return `- "${c.id}" | ${c.name}${c.base_character ? ` (variant of ${c.base_character})` : ''}${expr ? ` — ${expr}` : ''}`;
+  });
+  const extraSpriteIds = Object.keys(project.sprites).filter(
+    (id) => !project.storyBible.characters.some((c) => c.id === id),
+  );
+  extraSpriteIds.forEach((id) => {
+    castCatalog.push(`- "${id}" | ${project.sprites[id].label}`);
+  });
+
+  const calloutList = CALLOUT_GRAPHIC_ASSETS.map((a) => `${a.id} (${a.label})`).join(', ');
+  const comicFxList = COMIC_FX_ASSETS.map((a) => `${a.id} (${a.label})`).join(', ');
+  const bubbleStyles = SPEECH_BUBBLE_TEMPLATES.map((b) => b.id).join(' | ');
+  const sfxList = SFX_LIBRARY.map((s) => s.type).join(', ');
+  const beatLines =
+    beats.length > 0
+      ? beats.map((b) => `- Beat ${b.id} [${b.start.toFixed(1)}s–${b.end.toFixed(1)}s] ${b.sceneTitle}: "${b.text}"`)
+      : [`- Beat 1 [0.0s–${totalDuration.toFixed(1)}s] Episode Opening: "${project.storyBible.story_title}"`];
+
+  return [
+    `AvEsLuTion Studio — AI Stage Director & Visual Placement Plan Request`,
+    `=====================================================================`,
+    `Episode: "${project.storyBible.story_title}" (${totalDuration.toFixed(1)}s total)`,
+    `Locked Frame Coordinate System: 1920×1080 virtual canvas (${aspectHint}).`,
+    `Note: Scenes and Cast Sprites are ALREADY LOCKED. Your job is to act as Visual Director & Stage Choreographer — deciding EXACTLY which character variant appears in each shot, their screen position (x, y), size (height px), facing direction (flip_x), body motion, emote badge, comic speech bubbles, Callout PNGs, Comic FX icons, emoji props, camera moves, transitions, and synced SFX before final fine-tuning.`,
+    ``,
+    `1. STAGE COORDINATE & SIZING RULES (1920×1080):`,
+    `- Actor horizontal x: 260 (far left) | 600 (left-center) | 960 (dead center) | 1320 (right-center) | 1660 (far right).`,
+    `- Actor ground baseline y (feet anchor): 860 to 970 (or ~760–880 when elevated/floating).`,
+    `- Actor visual height (px): Hero close-up = 620–720, Standard lead = 520–620, Supporting/midground = 400–520, Small/background cameo = 320–400.`,
+    `- flip_x: false faces default right/forward; true mirrors horizontally (use true on right-side characters so two characters face each other cleanly!).`,
+    `- Keep y=940..1055 CLEAR of overlays (bottom karaoke caption safe zone). Place Speech Bubbles & Comic FX around y=180..540 near the speaker.`,
+    ``,
+    `2. LOCKED BACKGROUND SCENE IDs ("bg" — use ONLY these exact IDs):`,
+    ...sceneCatalog,
+    ``,
+    `3. LOCKED CAST SPRITE IDs ("actors[].id" — swap expression/action variants across shots):`,
+    ...castCatalog,
+    ``,
+    `4. BUILT-IN STUDIO ASSETS AVAILABLE FOR OVERLAYS & MOTION:`,
+    `- Graphic Callout PNGs ("type": "graphic_asset"): ${calloutList}`,
+    `- Comic FX SVG Icons ("type": "graphic_asset"): ${comicFxList}`,
+    `- Speech Bubbles ("type": "speech_bubble"): style = ${bubbleStyles} | tail = bottom-left | bottom-right | left | right | none | color = white | gold | dark | crimson`,
+    `- Emoji Prop Stickers ("type": "prop_sticker"): any clean emoji icon e.g. ⚔️, 🛡️, 👑, 🔥, 💰, 📜, 💡, 💀, 🏆, ⚡, ❤️ (size 90–180, animation: none|float|pulse|spin|shake)`,
+    `- Top Banner Callout ("type": "callout"): punchy 2–4 word documentary stamp at y=160–220 (color: gold|red|cyan|emerald)`,
+    `- Actor Motion ("motion"): ${VALID_MOTIONS.join(' | ')}`,
+    `- Actor Enter / Exit Transition ("enter_transition" / "exit_transition"): ${VALID_ACTOR_TRANSITIONS.join(' | ')} with "fade_in" / "fade_out" in seconds (default 0.35s; set "fade_in": 0 if the SAME character stays standing across consecutive shots so they never blink!)`,
+    `- Actor Emote ("emote"): ${VALID_EMOTES.join(' | ')}`,
+    `- Camera Preset ("camera.preset"): ${Object.keys(VALID_CAMERA_PRESETS).join(' | ')}`,
+    `- Transition ("transition"): ${VALID_TRANSITIONS.join(' | ')}`,
+    `- Foreground Parallax ("fg_parallax"): ${VALID_PARALLAX.join(' | ')}`,
+    `- Sound Effects ("sfx[].type"): ${sfxList}`,
+    `- Music Moods ("music_mood" / "music_acts[].mood"): ${VALID_MOODS.join(' | ')}`,
+    ``,
+    `5. TIMED NARRATION BEATS (align shot start/end & SFX timings to these beats):`,
+    ...beatLines,
+    ``,
+    `6. REQUIRED OUTPUT — RETURN ONLY VALID JSON (NO MARKDOWN PROSE OUTSIDE JSON):`,
+    `{`,
+    `  "director_notes": "Brief 1-2 sentence staging concept explaining sizes, callout timing, and comedic/dramatic contrast.",`,
+    `  "music_mood": "${project.storyboard.meta.music_mood}",`,
+    `  "music_acts": [`,
+    `    { "start": 0, "end": ${(totalDuration * 0.45).toFixed(1)}, "mood": "playful_origin" },`,
+    `    { "start": ${(totalDuration * 0.45).toFixed(1)}, "end": ${totalDuration.toFixed(1)}, "mood": "epic_battle" }`,
+    `  ],`,
+    `  "shots": [`,
+    `    {`,
+    `      "start": 0.0,`,
+    `      "end": 6.5,`,
+    `      "bg": "${project.storyBible.locations[0]?.id || Object.keys(project.sets)[0] || 'main_stage'}",`,
+    `      "location_tag": "SHORT PLACE / YEAR TAG",`,
+    `      "transition": "cut",`,
+    `      "fg_parallax": "sparkles",`,
+    `      "camera": { "preset": "dramatic_push" },`,
+    `      "actors": [`,
+    `        { "id": "${project.storyBible.characters[0]?.id || Object.keys(project.sprites)[0] || 'hero'}", "x": 640, "y": 935, "height": 610, "flip_x": false, "motion": "hop", "emote": "sparkle", "glow": 0.6, "lipsync": true, "enter_transition": "fade_pop", "exit_transition": "fade", "fade_in": 0.35, "fade_out": 0.35 }`,
+    `      ],`,
+    `      "overlays": [`,
+    `        { "type": "callout", "main": "2-4 WORD HOOK", "x": 960, "y": 175, "color": "gold" },`,
+    `        { "type": "speech_bubble", "text": "WAIT—WHAT?!", "x": 980, "y": 330, "style": "shout", "tail": "bottom-left", "color": "gold", "scale": 1.0 },`,
+    `        { "type": "graphic_asset", "assetId": "fx_shock_lines", "x": 790, "y": 390, "size": 160, "animation": "shake" },`,
+    `        { "type": "prop_sticker", "icon": "👑", "x": 450, "y": 540, "size": 120, "rotation": -10, "animation": "float" }`,
+    `      ]`,
+    `    }`,
+    `  ],`,
+    `  "sfx": [`,
+    `    { "t": 1.4, "type": "pop", "gain": 0.7 }`,
+    `  ],`,
+    `  "impacts": [`,
+    `    { "t": 3.2, "style": "flash" }`,
+    `  ],`,
+    `  "shakes": [`,
+    `    { "t": 3.2, "frames": 8, "amp": 14 }`,
+    `  ]`,
+    `}`,
+    ``,
+    `Director Pacing Rules:`,
+    `- Produce 6 to ${Math.max(8, beats.length + 2)} well-paced shots covering 0.0s through ${totalDuration.toFixed(1)}s with contiguous start/end times.`,
+    `- Keep each shot clean and readable: 1–3 actors, at most 1 speech bubble + 1–2 Comic FX / Callout PNGs / props per shot. Never overcrowd.`,
+    `- Use expression variants from Section 3 (e.g. rage/shocked/laughing) whenever tone shifts, vary character height (560–680 for hero close-ups vs 440–540 for wider two-shots), and pair "graphic_asset" callouts (callout_pow, callout_boom, callout_plot_twist, callout_betrayal, callout_gasps) with matching "sfx" & "shakes" timestamps.`,
+  ].join('\n');
+}
+
+function resolveGraphicAssetItem(rawId: unknown, rawLabel?: unknown) {
+  const key = String(rawId || rawLabel || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!key) return undefined;
+  return (
+    ALL_GRAPHIC_ASSETS.find((a) => a.id === key) ||
+    ALL_GRAPHIC_ASSETS.find(
+      (a) =>
+        a.label.toLowerCase().replace(/[^a-z0-9]+/g, '_') === key ||
+        a.id.includes(key) ||
+        key.includes(a.id.replace(/^(callout_|fx_)/, '')),
+    )
+  );
+}
+
+/**
+ * Parses Gemini's Step 5 AI Stage Placement Plan JSON and validates all scene IDs,
+ * cast IDs, Studio Graphic Assets, Speech Bubbles, Props, Camera Presets, and SFX cues.
+ */
+export function parseStagePlacementPlanResponse(
+  rawText: string,
+  project: ChibiProject,
+): ParsedStagePlacementPlan {
+  const raw = extractJsonFromBridgeReply(rawText) as Record<string, unknown>;
+  const root =
+    raw && typeof raw === 'object' && 'storyboard' in raw && raw.storyboard && typeof raw.storyboard === 'object'
+      ? (raw.storyboard as Record<string, unknown>)
+      : raw;
+
+  const rawShots = Array.isArray(root?.shots) ? root.shots : [];
+  if (rawShots.length === 0) {
+    throw new Error('Stage Plan JSON must include a non-empty "shots" array.');
+  }
+
+  const locIds = Array.from(
+    new Set([
+      ...project.storyBible.locations.map((l) => l.id),
+      ...Object.keys(project.sets),
+    ]),
+  );
+  const locLowerMap = new Map(locIds.map((id) => [id.toLowerCase(), id]));
+  const fallbackBg = locIds[0] || 'main_stage';
+
+  const charIds = Array.from(
+    new Set([
+      ...project.storyBible.characters.map((c) => c.id),
+      ...Object.keys(project.sprites),
+    ]),
+  );
+  const charLowerMap = new Map(charIds.map((id) => [id.toLowerCase(), id]));
+  const fallbackChar = charIds[0] || 'hero';
+
+  const resolveBg = (candidate: unknown, shotIdx: number): string => {
+    const s = String(candidate || '').trim();
+    if (s && locIds.includes(s)) return s;
+    const lc = s.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+    if (locLowerMap.has(lc)) return locLowerMap.get(lc)!;
+    return locIds[shotIdx % Math.max(1, locIds.length)] || fallbackBg;
+  };
+
+  const resolveActorId = (candidate: unknown): string => {
+    const s = String(candidate || '').trim();
+    if (s && charIds.includes(s)) return s;
+    const lc = s.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+    if (charLowerMap.has(lc)) return charLowerMap.get(lc)!;
+    const baseMatch = project.storyBible.characters.find(
+      (c) =>
+        c.name.toLowerCase() === s.toLowerCase() ||
+        (c.base_character && c.base_character.toLowerCase() === s.toLowerCase()),
+    );
+    return baseMatch?.id || fallbackChar;
+  };
+
+  const { totalDuration } = computeTimedVoBeats(project);
+  const evenShotDur = Number((totalDuration / rawShots.length).toFixed(2));
+
+  let actorPlacements = 0;
+  let speechBubbles = 0;
+  let graphicAssets = 0;
+  let propStickers = 0;
+  let callouts = 0;
+
+  let cursor = 0;
+  const shots: StoryboardShot[] = rawShots.map((sh: any, idx: number) => {
+    const rawStart = Number(sh?.start);
+    const rawEnd = Number(sh?.end);
+    const start =
+      Number.isFinite(rawStart) && rawStart >= cursor - 0.5
+        ? Number(Math.max(0, idx === 0 ? Math.min(rawStart, 0.25) : cursor).toFixed(2))
+        : Number(cursor.toFixed(2));
+    const plannedDur =
+      Number.isFinite(rawEnd) && rawEnd > start + 0.5
+        ? rawEnd - start
+        : evenShotDur;
+    const end = Number((start + Math.max(0.8, plannedDur)).toFixed(2));
+    cursor = end;
+
+    const bg = resolveBg(sh?.bg ?? sh?.location ?? sh?.scene, idx);
+    const locObj = project.storyBible.locations.find((l) => l.id === bg);
+
+    // Actors
+    const rawActors = Array.isArray(sh?.actors) ? sh.actors : [fallbackChar];
+    const actors: StageActor[] = (rawActors.length > 0 ? rawActors : [fallbackChar])
+      .slice(0, 4)
+      .map((a: any, aIdx: number, arr: any[]) => {
+        const isObj = a && typeof a === 'object';
+        const defaultX =
+          arr.length === 1
+            ? 960
+            : arr.length === 2
+              ? aIdx === 0
+                ? 620
+                : 1300
+              : 440 + aIdx * 520;
+        const motionCandidate = (isObj ? a.motion : sh?.motion) as MotionStyle;
+        const emoteCandidate = (isObj ? a.emote : sh?.emote) as EmoteType;
+        const enterTrans = (isObj ? a.enter_transition : sh?.enter_transition) as ActorTransitionType;
+        const exitTrans = (isObj ? a.exit_transition : sh?.exit_transition) as ActorTransitionType;
+
+        return {
+          id: resolveActorId(isObj ? a.id ?? a.character : a),
+          x: Math.round(clampNum(isObj ? a.x : defaultX, 80, 1840, defaultX)),
+          y: Math.round(clampNum(isObj ? a.y : 935, 300, 1060, 935)),
+          height: Math.round(
+            clampNum(
+              isObj ? (a.height ?? a.size) : arr.length === 1 ? 610 : 540,
+              250,
+              800,
+              arr.length === 1 ? 610 : 540,
+            ),
+          ),
+          flip_x: isObj ? Boolean(a.flip_x ?? a.flipX) : aIdx === 1,
+          motion: VALID_MOTIONS.includes(motionCandidate) ? motionCandidate : 'breathe',
+          emote: VALID_EMOTES.includes(emoteCandidate) ? emoteCandidate : 'none',
+          glow: Number(clampNum(isObj ? a.glow : aIdx === 0 ? 0.5 : 0.25, 0, 1, aIdx === 0 ? 0.5 : 0.25).toFixed(2)),
+          lipsync: isObj && a.lipsync !== undefined ? Boolean(a.lipsync) : aIdx === 0,
+          rotation:
+            isObj && a.rotation !== undefined
+              ? Math.round(clampNum(a.rotation, -45, 45, 0))
+              : undefined,
+          opacity:
+            isObj && a.opacity !== undefined
+              ? Number(clampNum(a.opacity, 0.1, 1, 1).toFixed(2))
+              : undefined,
+          enter_transition: VALID_ACTOR_TRANSITIONS.includes(enterTrans) ? enterTrans : 'fade',
+          exit_transition: VALID_ACTOR_TRANSITIONS.includes(exitTrans) ? exitTrans : 'fade',
+          fade_in: Number(clampNum(isObj ? a.fade_in : 0.35, 0, 1.5, 0.35).toFixed(2)),
+          fade_out: Number(clampNum(isObj ? a.fade_out : 0.35, 0, 1.5, 0.35).toFixed(2)),
+          enter_delay:
+            isObj && a.enter_delay !== undefined
+              ? Number(clampNum(a.enter_delay, 0, 2.0, 0).toFixed(2))
+              : undefined,
+        };
+      });
+    actorPlacements += actors.length;
+
+    // Camera
+    const camRaw = sh?.camera && typeof sh.camera === 'object' ? sh.camera : {};
+    const presetKey = String(camRaw.preset || '') as CameraPreset;
+    const presetSpec = VALID_CAMERA_PRESETS[presetKey] || VALID_CAMERA_PRESETS.zoom_in;
+    const zoomArr: [number, number] =
+      Array.isArray(camRaw.zoom) && camRaw.zoom.length >= 2
+        ? [clampNum(camRaw.zoom[0], 0.75, 1.8, 1), clampNum(camRaw.zoom[1], 0.75, 1.8, 1.1)]
+        : [...presetSpec.zoom];
+    const panXArr: [number, number] =
+      Array.isArray(camRaw.pan_x) && camRaw.pan_x.length >= 2
+        ? [clampNum(camRaw.pan_x[0], -220, 220, 0), clampNum(camRaw.pan_x[1], -220, 220, 0)]
+        : [...presetSpec.pan_x];
+    const panYArr: [number, number] =
+      Array.isArray(camRaw.pan_y) && camRaw.pan_y.length >= 2
+        ? [clampNum(camRaw.pan_y[0], -160, 160, 0), clampNum(camRaw.pan_y[1], -160, 160, 0)]
+        : [...presetSpec.pan_y];
+
+    const camera: StoryboardShot['camera'] = {
+      zoom: zoomArr,
+      pan_x: panXArr,
+      pan_y: panYArr,
+      ease:
+        camRaw.ease === 'ease_out' || camRaw.ease === 'ease_in_out' || camRaw.ease === 'linear'
+          ? camRaw.ease
+          : presetSpec.ease,
+      preset: presetKey in VALID_CAMERA_PRESETS ? presetKey : 'zoom_in',
+    };
+
+    // Overlays
+    const overlays: ShotOverlay[] = [];
+    const rawOverlays = Array.isArray(sh?.overlays) ? sh.overlays : [];
+    for (const ov of rawOverlays) {
+      if (!ov || typeof ov !== 'object') continue;
+      const ovType = String(ov.type || '').toLowerCase();
+
+      if (ovType === 'speech_bubble' || ovType === 'bubble') {
+        const text = String(ov.text || ov.main || '').trim();
+        if (!text) continue;
+        const bubble: SpeechBubbleOverlay = {
+          type: 'speech_bubble',
+          text: text.slice(0, 120),
+          x: Math.round(clampNum(ov.x, 140, 1780, 960)),
+          y: Math.round(clampNum(ov.y, 110, 760, 320)),
+          style: VALID_BUBBLE_STYLES.includes(ov.style) ? ov.style : 'speech',
+          tail: VALID_BUBBLE_TAILS.includes(ov.tail) ? ov.tail : 'bottom-left',
+          color: VALID_BUBBLE_COLORS.includes(ov.color) ? ov.color : 'white',
+          scale: Number(clampNum(ov.scale, 0.6, 1.8, 1).toFixed(2)),
+          at: ov.at !== undefined ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2)) : undefined,
+        };
+        overlays.push(bubble);
+        speechBubbles++;
+        continue;
+      }
+
+      if (ovType === 'graphic_asset' || ovType === 'comic_fx' || ovType === 'callout_graphic') {
+        const asset = resolveGraphicAssetItem(ov.assetId ?? ov.id, ov.label);
+        if (!asset) continue;
+        const graphic: GraphicAssetOverlay = {
+          type: 'graphic_asset',
+          assetId: asset.id,
+          src: asset.src,
+          label: String(ov.label || asset.label),
+          category: asset.category,
+          x: Math.round(clampNum(ov.x, 120, 1800, 960)),
+          y: Math.round(clampNum(ov.y, 110, 820, asset.category === 'callout' ? 280 : 410)),
+          size: Math.round(clampNum(ov.size, 64, 640, asset.defaultSize)),
+          rotation: ov.rotation !== undefined ? Math.round(clampNum(ov.rotation, -45, 45, 0)) : undefined,
+          flip_x: Boolean(ov.flip_x ?? ov.flipX),
+          animation: VALID_GRAPHIC_ANIMS.includes(ov.animation) ? ov.animation : asset.defaultAnim,
+          at: ov.at !== undefined ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2)) : undefined,
+        };
+        overlays.push(graphic);
+        graphicAssets++;
+        continue;
+      }
+
+      if (ovType === 'prop_sticker' || ovType === 'prop' || ovType === 'sticker') {
+        const icon = String(ov.icon || ov.emoji || '').trim();
+        if (!icon) continue;
+        const sticker: PropStickerOverlay = {
+          type: 'prop_sticker',
+          icon: icon.slice(0, 8),
+          label: ov.label ? String(ov.label).slice(0, 28) : undefined,
+          x: Math.round(clampNum(ov.x, 100, 1820, 480)),
+          y: Math.round(clampNum(ov.y, 110, 860, 520)),
+          size: Math.round(clampNum(ov.size, 48, 300, 120)),
+          rotation: ov.rotation !== undefined ? Math.round(clampNum(ov.rotation, -180, 180, 0)) : undefined,
+          flip_x: Boolean(ov.flip_x ?? ov.flipX),
+          animation:
+            ov.animation === 'float' ||
+            ov.animation === 'pulse' ||
+            ov.animation === 'spin' ||
+            ov.animation === 'shake'
+              ? ov.animation
+              : 'float',
+          at: ov.at !== undefined ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2)) : undefined,
+        };
+        overlays.push(sticker);
+        propStickers++;
+        continue;
+      }
+
+      if (ovType === 'callout') {
+        const main = String(ov.main || ov.text || '').trim();
+        if (!main) continue;
+        overlays.push({
+          type: 'callout',
+          x: Math.round(clampNum(ov.x, 200, 1720, 960)),
+          y: Math.round(clampNum(ov.y, 100, 760, 185)),
+          color: VALID_BADGE_COLORS.includes(ov.color) ? ov.color : 'gold',
+          main: main.toUpperCase().slice(0, 42),
+          sub: ov.sub ? String(ov.sub).slice(0, 56) : undefined,
+        });
+        callouts++;
+        continue;
+      }
+
+      if (ovType === 'sfx_burst') {
+        const text = String(ov.text || ov.main || '').trim();
+        if (!text) continue;
+        overlays.push({
+          type: 'sfx_burst',
+          text: text.toUpperCase().slice(0, 24),
+          x: Math.round(clampNum(ov.x, 140, 1780, 1260)),
+          y: Math.round(clampNum(ov.y, 120, 760, 280)),
+          color: VALID_BADGE_COLORS.includes(ov.color) ? ov.color : 'gold',
+        });
+        callouts++;
+        continue;
+      }
+
+      if (ovType === 'corkboard_pin' && ov.note) {
+        overlays.push({ type: 'corkboard_pin', note: String(ov.note) });
+      }
+    }
+
+    // Legacy shorthand string `shot.callout`
+    if (typeof sh?.callout === 'string' && sh.callout.trim()) {
+      const hasCalloutAlready = overlays.some((o) => o.type === 'callout');
+      if (!hasCalloutAlready) {
+        overlays.push({
+          type: 'callout',
+          x: 960,
+          y: 185,
+          color: 'gold',
+          main: sh.callout.trim().toUpperCase().slice(0, 42),
+        });
+        callouts++;
+      }
+    }
+
+    return {
+      start,
+      end,
+      bg,
+      camera,
+      transition: VALID_TRANSITIONS.includes(sh?.transition) ? sh.transition : idx === 0 ? 'cut' : 'whip_pan',
+      fg_parallax: VALID_PARALLAX.includes(sh?.fg_parallax) ? sh.fg_parallax : 'sparkles',
+      location_tag: String(sh?.location_tag || locObj?.name || '')
+        .toUpperCase()
+        .slice(0, 32),
+      actors,
+      overlays,
+    };
+  });
+
+  // Ensure final shot reaches episode totalDuration cleanly
+  if (shots.length > 0 && shots[shots.length - 1].end < totalDuration - 0.5) {
+    shots[shots.length - 1].end = Number(totalDuration.toFixed(2));
+  }
+
+  const maxTime = shots[shots.length - 1]?.end || totalDuration;
+  const sfx: SfxCue[] = Array.isArray(root?.sfx)
+    ? root.sfx
+        .map((c: any): SfxCue | null => {
+          const sfxType = String(c?.type || '').toLowerCase() as SfxType;
+          if (!VALID_SFX_TYPES.has(sfxType)) return null;
+          return {
+            t: Number(clampNum(c?.t, 0, maxTime, 0).toFixed(2)),
+            type: sfxType,
+            gain: Number(clampNum(c?.gain, 0.1, 1.0, 0.7).toFixed(2)),
+          };
+        })
+        .filter((x): x is SfxCue => x !== null)
+        .sort((a, b) => a.t - b.t)
+    : [];
+
+  const impacts: ImpactCue[] = Array.isArray(root?.impacts)
+    ? root.impacts
+        .map((c: any): ImpactCue | null => {
+          const style: ImpactStyle =
+            c?.style === 'chromatic' ? 'chromatic' : c?.style === 'flash' ? 'flash' : 'none';
+          if (style === 'none') return null;
+          return {
+            t: Number(clampNum(c?.t, 0, maxTime, 0).toFixed(2)),
+            style,
+          };
+        })
+        .filter((x): x is ImpactCue => x !== null)
+        .sort((a, b) => a.t - b.t)
+    : [];
+
+  const shakes: ShakeCue[] = Array.isArray(root?.shakes)
+    ? root.shakes
+        .map((c: any) => ({
+          t: Number(clampNum(c?.t, 0, maxTime, 0).toFixed(2)),
+          frames: Math.round(clampNum(c?.frames, 3, 24, 8)),
+          amp: Math.round(clampNum(c?.amp, 4, 36, 14)),
+        }))
+        .sort((a: ShakeCue, b: ShakeCue) => a.t - b.t)
+    : [];
+
+  const musicMood = root?.music_mood ? normalizeMood(root.music_mood, project.storyboard.meta.music_mood) : undefined;
+  const rawActs = Array.isArray(root?.music_acts)
+    ? root.music_acts
+    : Array.isArray(root?.audio_acts)
+      ? root.audio_acts
+      : [];
+  const audioActs: AudioAct[] | undefined =
+    rawActs.length > 0
+      ? rawActs.map((act: any, idx: number) => ({
+          start: Number(clampNum(act?.start, 0, maxTime, idx * 30).toFixed(2)),
+          end: Number(clampNum(act?.end, 1, maxTime + 5, (idx + 1) * 30).toFixed(2)),
+          mood: normalizeMood(act?.mood, musicMood || project.storyboard.meta.music_mood),
+        }))
+      : undefined;
+
+  const directorNotes =
+    typeof root?.director_notes === 'string' && root.director_notes.trim()
+      ? root.director_notes.trim()
+      : undefined;
+
+  return {
+    directorNotes,
+    shots,
+    musicMood,
+    audioActs,
+    sfx,
+    impacts,
+    shakes,
+    summary: {
+      shotCount: shots.length,
+      actorPlacements,
+      speechBubbles,
+      graphicAssets,
+      propStickers,
+      callouts,
+      sfxCount: sfx.length,
+      impactCount: impacts.length,
+      shakeCount: shakes.length,
+    },
+  };
+}
+
+export interface ScenePlanTargets {
+  pacingSec: number;
+  totalDurationSec: number;
+  rawBeatCount: number;
+  batchCount: number;
+  targetSceneCount: number;
+  recommendedCastCount: number;
+}
+
+export interface ParsedScenePlanResult {
+  locations: StoryBibleLocation[];
+  characters: StoryBibleCharacter[];
+  shots: StoryboardShot[];
+  scenePacingSec: number;
+  batchCount: number;
+}
+
+/**
+ * Computes exact 3×3 scene batch counts (1..5 batches = 9..45 scenes) and cast pose target (up to 36)
+ * from the episode's VO script / master audio duration and desired scene pacing (~3s default).
+ */
+export function computeRecommendedScenePlanTargets(
+  totalDurationSec: number,
+  pacingSec = 3,
+): ScenePlanTargets {
+  const safePacing = Math.max(2, Math.min(6, Number(pacingSec) || 3));
+  const safeDur = Math.max(9, Number(totalDurationSec) || 60);
+  const rawBeatCount = Math.max(9, Math.round(safeDur / safePacing));
+  const batchCount = Math.max(1, Math.min(5, Math.ceil(rawBeatCount / 9)));
+  const targetSceneCount = batchCount * 9;
+  const recommendedCastCount = Math.min(36, Math.max(9, batchCount * 6 + 6));
+  return {
+    pacingSec: safePacing,
+    totalDurationSec: Number(safeDur.toFixed(1)),
+    rawBeatCount,
+    batchCount,
+    targetSceneCount,
+    recommendedCastCount,
+  };
+}
+
+/**
+ * Step 3 Detailed ~3s Scene & Cast Planner Prompt:
+ * Takes the story & full spoken VO script from Step 2 and breaks it into ~3s visual scenes
+ * aligned cleanly into 3×3 scene batches (9..45 scenes) + up to 36 expressive chibi cast sprites.
+ */
+export function buildDetailedScenePlanPrompt(
+  project: ChibiProject,
+  pacingSec = 3,
+  forcedBatchCount?: number,
+): string {
+  const { beats, totalDuration } = computeTimedVoBeats(project);
+  const effectiveDuration = project.vo.masterDurationSec && project.vo.masterDurationSec > 1
+    ? project.vo.masterDurationSec
+    : totalDuration;
+
+  const baseTargets = computeRecommendedScenePlanTargets(effectiveDuration, pacingSec);
+  const batchCount = forcedBatchCount
+    ? Math.max(1, Math.min(5, Math.round(forcedBatchCount)))
+    : baseTargets.batchCount;
+  const targetSceneCount = batchCount * 9;
+  const targetCastCount = Math.min(36, Math.max(12, batchCount * 6 + 6));
+
+  const coreCast = project.storyBible.characters
+    .map(
+      (c) =>
+        `- "${c.id}" | ${c.name} | traits: ${c.canonical_traits.join(', ')} | headgear: ${c.headgear} | attire: ${c.attire} | prop: ${c.signature_prop}`,
+    )
+    .join('\n');
+
+  const beatLines =
+    beats.length > 0
+      ? beats.map((b) => `- Beat ${b.id} [${b.start.toFixed(1)}s–${b.end.toFixed(1)}s] ${b.sceneTitle}: "${b.text}"`)
+      : [`- Beat 1 [0.0s–${effectiveDuration.toFixed(1)}s] "${project.storyBible.story_title}"`];
+
+  return [
+    `AvEsLuTion Studio — Step 3: Detailed ~${baseTargets.pacingSec}-Second Visual Scene & Cast Planner`,
+    `====================================================================================`,
+    `Episode: "${project.storyBible.story_title}"`,
+    `Episode Duration: ${effectiveDuration.toFixed(1)}s | Scene Pacing: ~${baseTargets.pacingSec}s per visual scene`,
+    `Exact Visual Targets: ${targetSceneCount} distinct 16:9 Scenes (${batchCount} batches of 3×3 = ${batchCount}×9 scenes) + ${targetCastCount} expressive Cast Poses (fits up to 6×6 sheet)`,
+    ``,
+    `1. CORE CAST TO EXPAND (keep headgear, attire, and signature_prop consistent across variants):`,
+    coreCast || `- "hero" | Lead Hero`,
+    ``,
+    `2. LOCKED SPOKEN VOICEOVER SCRIPT BEATS (plan every ~${baseTargets.pacingSec}s visual cut directly to these lines):`,
+    ...beatLines,
+    ``,
+    `3. RETURN ONLY ONE VALID JSON OBJECT (zero commentary outside JSON):`,
+    `{`,
+    `  "scene_pacing_sec": ${baseTargets.pacingSec},`,
+    `  "locations": [`,
+    `    {`,
+    `      "id": "scene_01_establishing",`,
+    `      "name": "Short Scene Name",`,
+    `      "lighting": "day",`,
+    `      "architecture_and_landmarks": "Rich wide 16:9 storybook angle, lighting, architecture — zero people, zero text"`,
+    `    }`,
+    `  ],`,
+    `  "characters": [`,
+    `    {`,
+    `      "id": "hero_determined",`,
+    `      "name": "Hero (Determined)",`,
+    `      "base_character": "${project.storyBible.characters[0]?.name || 'Hero'}",`,
+    `      "expression": "fierce confident grin",`,
+    `      "emotion": "heroic",`,
+    `      "action_pose": "raising weapon skyward",`,
+    `      "anatomy_or_species": "${project.storyBible.characters[0]?.anatomy_or_species || 'historical human figure, 2D chibi'}",`,
+    `      "canonical_traits": ["same face/hair", "expressive eyes"],`,
+    `      "headgear": "${project.storyBible.characters[0]?.headgear || 'none'}",`,
+    `      "attire": "${project.storyBible.characters[0]?.attire || 'period hero attire'}",`,
+    `      "signature_prop": "${project.storyBible.characters[0]?.signature_prop || 'signature prop'}"`,
+    `    }`,
+    `  ],`,
+    `  "shots": [`,
+    `    {`,
+    `      "start": 0.0,`,
+    `      "end": ${baseTargets.pacingSec.toFixed(1)},`,
+    `      "bg": "scene_01_establishing",`,
+    `      "actors": ["hero_determined"],`,
+    `      "location_tag": "SHORT PLACE TAG",`,
+    `      "motion": "hop",`,
+    `      "emote": "sparkle",`,
+    `      "callout": "OPTIONAL 2-4 WORD HOOK"`,
+    `    }`,
+    `  ]`,
+    `}`,
+    ``,
+    `Strict Creative Rules:`,
+    `- Generate EXACTLY ${targetSceneCount} distinct 16:9 "locations" ordered chronologically across Batch 1..${batchCount} (${targetSceneCount} = ${batchCount} × 9 scenes so every 3×3 batch sheet fills evenly!). Never repeat identical angles — vary wide vistas, dramatic close-up architectural corners, sunlit vs torchlit night frames, and action vantage points.`,
+    `- Generate ${Math.min(36, Math.max(9, targetCastCount))} expressive chibi entries in "characters" (max 36 so they fit on a single 6×6 sheet or 3×3 batches) covering heroic, furious, shocked, sneaking, laughing, scheming, and defeated expressions/action poses needed by the ~${baseTargets.pacingSec}s shots.`,
+    `- Generate contiguous ~${baseTargets.pacingSec}s "shots" from 0.0s to ${effectiveDuration.toFixed(1)}s referencing ONLY your "locations[].id" and "characters[].id".`,
+    `- Keep all descriptions 100% public-domain historical or mythological and completely free of modern movie trademarks.`,
+  ].join('\n');
+}
+
+/**
+ * Parses Gemini's Detailed ~3s Scene Plan JSON into up to 45 scenes, up to 36 cast poses,
+ * and contiguous ~3s storyboard shots with smooth character fade transitions.
+ */
+export function parseDetailedScenePlanResponse(
+  rawText: string,
+  project: ChibiProject,
+  defaultPacingSec = 3,
+): ParsedScenePlanResult {
+  const raw = extractJsonFromBridgeReply(rawText) as Record<string, unknown>;
+  const root =
+    raw && typeof raw === 'object' && 'storyBible' in raw && raw.storyBible && typeof raw.storyBible === 'object'
+      ? { ...raw, ...(raw.storyBible as Record<string, unknown>) }
+      : raw;
+
+  const rawLocs = Array.isArray(root?.locations)
+    ? root.locations
+    : Array.isArray((root as any)?.scenes)
+      ? (root as any).scenes
+      : [];
+
+  if (rawLocs.length === 0) {
+    throw new Error('Scene Plan JSON must include a non-empty "locations" array.');
+  }
+
+  const seenLocIds = new Set<string>();
+  const locations: StoryBibleLocation[] = rawLocs.slice(0, 45).map((loc: any, idx: number) => {
+    const baseId =
+      String(loc?.id || `scene_${String(idx + 1).padStart(2, '0')}`)
+        .toLowerCase()
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/^_+|_+$/g, '') || `scene_${String(idx + 1).padStart(2, '0')}`;
+    let id = baseId;
+    let dup = 2;
+    while (seenLocIds.has(id)) {
+      id = `${baseId}_${dup++}`;
+    }
+    seenLocIds.add(id);
+
+    return {
+      id,
+      name: String(loc?.name || `Scene ${idx + 1}`),
+      lighting: loc?.lighting === 'night' ? 'night' : 'day',
+      sources: Array.isArray(loc?.sources) ? loc.sources.map((s: unknown) => String(s)) : [],
+      architecture_and_landmarks: String(
+        loc?.architecture_and_landmarks ||
+          loc?.description ||
+          'Wide 16:9 animated storybook stage with zero characters.',
+      ),
+    };
+  });
+
+  const rawChars = Array.isArray(root?.characters)
+    ? root.characters
+    : Array.isArray((root as any)?.cast)
+      ? (root as any).cast
+      : [];
+
+  let characters: StoryBibleCharacter[];
+  if (rawChars.length > 0) {
+    const seenCharIds = new Set<string>();
+    characters = rawChars.slice(0, 36).map((c: any, idx: number) => {
+      const baseId =
+        String(c?.id || `cast_${String(idx + 1).padStart(2, '0')}`)
+          .toLowerCase()
+          .replace(/[^a-z0-9_]+/g, '_')
+          .replace(/^_+|_+$/g, '') || `cast_${String(idx + 1).padStart(2, '0')}`;
+      let id = baseId;
+      let dup = 2;
+      while (seenCharIds.has(id)) {
+        id = `${baseId}_${dup++}`;
+      }
+      seenCharIds.add(id);
+      return {
+        id,
+        name: String(c?.name || `Character ${idx + 1}`),
+        anatomy_or_species: String(c?.anatomy_or_species || 'historical human figure, 2D editorial chibi'),
+        canonical_traits: Array.isArray(c?.canonical_traits)
+          ? c.canonical_traits.map((t: unknown) => String(t)).filter(Boolean)
+          : ['expressive eyes', 'period silhouette'],
+        headgear: String(c?.headgear || 'none'),
+        attire: String(c?.attire || 'period attire'),
+        signature_prop: String(c?.signature_prop || 'none'),
+        sources: Array.isArray(c?.sources) ? c.sources.map((s: unknown) => String(s)) : [],
+        base_character: c?.base_character ? String(c.base_character) : undefined,
+        role: c?.role ? String(c.role) : undefined,
+        expression: c?.expression ? String(c.expression) : undefined,
+        emotion: c?.emotion ? String(c.emotion) : undefined,
+        action_pose: c?.action_pose ? String(c.action_pose) : undefined,
+      };
+    });
+  } else {
+    characters = project.storyBible.characters.slice(0, 36);
+  }
+
+  const scenePacingSec = Math.max(
+    2,
+    Math.min(6, Number(root?.scene_pacing_sec) || defaultPacingSec),
+  );
+  const { totalDuration } = computeTimedVoBeats(project);
+  const effectiveDuration =
+    project.vo.masterDurationSec && project.vo.masterDurationSec > 1
+      ? project.vo.masterDurationSec
+      : totalDuration;
+
+  const locSet = new Set(locations.map((l) => l.id));
+  const charSet = new Set(characters.map((c) => c.id));
+  const fallbackChar = characters[0]?.id || 'hero';
+
+  const rawShots = Array.isArray(root?.shots) ? root.shots : [];
+  let shots: StoryboardShot[];
+  if (rawShots.length > 0) {
+    const defaultDur = Number((effectiveDuration / rawShots.length).toFixed(2));
+    let cursor = 0;
+    shots = rawShots.map((sh: any, idx: number) => {
+      const start = Number(cursor.toFixed(2));
+      const plannedDur =
+        Number.isFinite(Number(sh?.end)) &&
+        Number.isFinite(Number(sh?.start)) &&
+        Number(sh.end) > Number(sh.start) + 0.4
+          ? Number(sh.end) - Number(sh.start)
+          : defaultDur;
+      const end = Number((start + Math.max(0.8, plannedDur)).toFixed(2));
+      cursor = end;
+
+      const bgCandidate = String(sh?.bg || sh?.location || '').trim();
+      const bg = locSet.has(bgCandidate)
+        ? bgCandidate
+        : locations[idx % locations.length].id;
+
+      const rawActors = Array.isArray(sh?.actors) ? sh.actors : [fallbackChar];
+      const actorEntries = (rawActors.length > 0 ? rawActors : [fallbackChar]).slice(0, 3);
+      const actors: StageActor[] = actorEntries.map((a: any, aIdx: number, arr: any[]) => {
+        const isObj = a && typeof a === 'object';
+        const cid = String(isObj ? a.id : a || '');
+        const resolvedId = charSet.has(cid)
+          ? cid
+          : characters[(idx + aIdx) % characters.length]?.id || fallbackChar;
+        const x =
+          arr.length === 1
+            ? 960
+            : arr.length === 2
+              ? aIdx === 0
+                ? 620
+                : 1300
+              : 460 + aIdx * 500;
+        const motionCandidate = (isObj ? a.motion : sh?.motion) as MotionStyle;
+        const emoteCandidate = (isObj ? a.emote : sh?.emote) as EmoteType;
+        return {
+          id: resolvedId,
+          x: isObj && a.x !== undefined ? Math.round(clampNum(a.x, 80, 1840, x)) : x,
+          y: isObj && a.y !== undefined ? Math.round(clampNum(a.y, 300, 1060, 935)) : 935,
+          height:
+            isObj && a.height !== undefined
+              ? Math.round(clampNum(a.height, 250, 800, 580))
+              : arr.length === 1
+                ? 600
+                : 530,
+          flip_x: isObj && a.flip_x !== undefined ? Boolean(a.flip_x) : aIdx === 1,
+          motion: VALID_MOTIONS.includes(motionCandidate) ? motionCandidate : 'breathe',
+          emote: VALID_EMOTES.includes(emoteCandidate) ? emoteCandidate : 'none',
+          glow: aIdx === 0 ? 0.5 : 0.2,
+          lipsync: aIdx === 0,
+          enter_transition: 'fade',
+          exit_transition: 'fade',
+          fade_in: 0.35,
+          fade_out: 0.35,
+        };
+      });
+
+      const calloutText = typeof sh?.callout === 'string' ? sh.callout.trim() : '';
+      return {
+        start,
+        end,
+        bg,
+        camera: {
+          zoom: idx % 2 === 0 ? [1.0, 1.09] : [1.08, 1.0],
+          ease: 'linear',
+          preset: idx % 2 === 0 ? 'zoom_in' : 'zoom_out',
+        },
+        transition: idx === 0 ? 'cut' : 'whip_pan',
+        fg_parallax: 'sparkles',
+        location_tag: String(
+          sh?.location_tag || locations.find((l) => l.id === bg)?.name || '',
+        )
+          .toUpperCase()
+          .slice(0, 32),
+        actors,
+        overlays: calloutText
+          ? [
+              {
+                type: 'callout',
+                x: 960,
+                y: 185,
+                color: 'gold',
+                main: calloutText.toUpperCase().slice(0, 42),
+              },
+            ]
+          : [],
+      };
+    });
+  } else {
+    // Auto-build contiguous ~3s shots 1:1 from all planned scenes
+    const perShot = Number(
+      Math.max(1.5, effectiveDuration / Math.max(1, locations.length)).toFixed(2),
+    );
+    shots = locations.map((loc, idx) => ({
+      start: Number((idx * perShot).toFixed(2)),
+      end: Number(((idx + 1) * perShot).toFixed(2)),
+      bg: loc.id,
+      camera: {
+        zoom: idx % 2 === 0 ? [1.0, 1.09] : [1.08, 1.0],
+        ease: 'linear',
+        preset: idx % 2 === 0 ? 'zoom_in' : 'zoom_out',
+      },
+      transition: idx === 0 ? 'cut' : 'whip_pan',
+      fg_parallax: 'sparkles',
+      location_tag: loc.name.toUpperCase().slice(0, 32),
+      actors: [
+        {
+          id: characters[idx % characters.length]?.id || fallbackChar,
+          x: 960,
+          y: 935,
+          height: 590,
+          flip_x: false,
+          motion: 'breathe',
+          emote: 'none',
+          glow: 0.5,
+          lipsync: true,
+          enter_transition: 'fade',
+          exit_transition: 'fade',
+          fade_in: 0.35,
+          fade_out: 0.35,
+        },
+      ],
+      overlays: [],
+    }));
+  }
+
+  return {
+    locations,
+    characters,
+    shots,
+    scenePacingSec,
+    batchCount: Math.max(1, Math.ceil(locations.length / 9)),
   };
 }

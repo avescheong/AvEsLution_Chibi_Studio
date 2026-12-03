@@ -29,6 +29,94 @@ export function estimateSegmentDuration(text: string, wpm: number): number {
   return Number(Math.max(1.2, rawSec + pauses).toFixed(2));
 }
 
+export function computeWordWeights(words: string[]): number[] {
+  return words.map((w) => {
+    const base = Math.max(2, w.replace(/[^a-zA-Z0-9]/g, '').length);
+    const punctBoost = /[.!?]$/.test(w) ? 3.5 : /[,;:]$/.test(w) ? 1.8 : 0;
+    return base + punctBoost;
+  });
+}
+
+export function computeWordWeightSum(text: string): number {
+  const words = tokenizeWords(text);
+  if (words.length === 0) return 0;
+  return computeWordWeights(words).reduce((acc, v) => acc + v, 0);
+}
+
+export function buildChunkedSegmentCaptions(
+  segId: number,
+  text: string,
+  segStart: number,
+  segEnd: number,
+  opts: {
+    maxWords: number;
+    maxChars: number;
+    leadInSec: number;
+    minPrevEnd?: number;
+  },
+): CaptionChunk[] {
+  const words = tokenizeWords(text);
+  if (words.length === 0) return [];
+
+  const segDur = Math.max(0.15, segEnd - segStart);
+  const weights = computeWordWeights(words);
+  const weightSum = Math.max(1, weights.reduce((acc, v) => acc + v, 0));
+
+  const timedWords: CaptionWord[] = [];
+  let wCursor = segStart;
+  for (let i = 0; i < words.length; i++) {
+    const wDur = (weights[i] / weightSum) * segDur;
+    const rawStart = wCursor + opts.leadInSec;
+    const clampedStart = Number(Math.max(segStart, rawStart).toFixed(3));
+    const clampedEnd = Number(Math.min(segEnd, wCursor + wDur).toFixed(3));
+    timedWords.push({
+      w: words[i],
+      start: clampedStart,
+      end: Math.max(clampedStart + 0.04, clampedEnd),
+    });
+    wCursor += wDur;
+  }
+
+  const out: CaptionChunk[] = [];
+  let bucket: CaptionWord[] = [];
+  let bucketChars = 0;
+
+  const flushBucket = () => {
+    if (bucket.length === 0) return;
+    const chunkStart = bucket[0].start;
+    const chunkEnd = bucket[bucket.length - 1].end;
+    const prevEnd = out.length > 0 ? out[out.length - 1].end : opts.minPrevEnd ?? 0;
+    const safeStart = chunkStart < prevEnd ? prevEnd : chunkStart;
+    const safeWords = bucket.map((bw, idx) =>
+      idx === 0 && bw.start < safeStart ? { ...bw, start: safeStart } : bw,
+    );
+    out.push({
+      start: Number(safeStart.toFixed(3)),
+      end: Number(Math.max(safeStart + 0.08, chunkEnd).toFixed(3)),
+      text: safeWords.map((bw) => bw.w).join(' '),
+      words: safeWords,
+      seg_id: segId,
+    });
+    bucket = [];
+    bucketChars = 0;
+  };
+
+  for (const tw of timedWords) {
+    const nextChars = bucketChars === 0 ? tw.w.length : bucketChars + 1 + tw.w.length;
+    if (bucket.length > 0 && (bucket.length >= opts.maxWords || nextChars > opts.maxChars)) {
+      flushBucket();
+    }
+    bucket.push(tw);
+    bucketChars = bucket.length === 1 ? tw.w.length : bucketChars + 1 + tw.w.length;
+
+    if (/[.!?]$/.test(tw.w) && bucket.length >= 2) {
+      flushBucket();
+    }
+  }
+  flushBucket();
+  return out;
+}
+
 /**
  * Aligns per-scene VO segments into onset-locked karaoke captions matching
  * engine_v43/scripts/vo_stitcher.py + caption_aligner.py:
@@ -62,7 +150,6 @@ export function alignCaptionsFromSegments(
   let cursor = 0;
 
   for (const seg of segments) {
-    const words = tokenizeWords(seg.text);
     const segDur = Number(
       (
         (seg.durationSec > 0 ? seg.durationSec : estimateSegmentDuration(seg.text, options.wpm ?? 145)) *
@@ -73,69 +160,13 @@ export function alignCaptionsFromSegments(
     const segEnd = Number((cursor + segDur).toFixed(3));
     segmentTimings.push({ id: seg.id, start: segStart, end: segEnd });
 
-    if (words.length > 0) {
-      // Weight each word's duration by character length + terminal punctuation
-      const weights = words.map((w) => {
-        const base = Math.max(2, w.replace(/[^a-zA-Z0-9]/g, '').length);
-        const punctBoost = /[.!?]$/.test(w) ? 3.5 : /[,;:]$/.test(w) ? 1.8 : 0;
-        return base + punctBoost;
-      });
-      const weightSum = weights.reduce((acc, v) => acc + v, 0);
-
-      const timedWords: CaptionWord[] = [];
-      let wCursor = segStart;
-      for (let i = 0; i < words.length; i++) {
-        const wDur = (weights[i] / weightSum) * segDur;
-        const rawStart = wCursor + leadInSec;
-        const clampedStart = Number(Math.max(segStart, rawStart).toFixed(3));
-        const clampedEnd = Number(Math.min(segEnd, wCursor + wDur).toFixed(3));
-        timedWords.push({
-          w: words[i],
-          start: clampedStart,
-          end: Math.max(clampedStart + 0.04, clampedEnd),
-        });
-        wCursor += wDur;
-      }
-
-      // Group timed words into readable chunks respecting maxWords, maxChars, and sentence ends
-      let bucket: CaptionWord[] = [];
-      let bucketChars = 0;
-
-      const flushBucket = () => {
-        if (bucket.length === 0) return;
-        const chunkStart = bucket[0].start;
-        const chunkEnd = bucket[bucket.length - 1].end;
-        // Guarantee zero overlap with previous caption chunk
-        const prev = captions[captions.length - 1];
-        const safeStart = prev && chunkStart < prev.end ? prev.end : chunkStart;
-        const safeWords = bucket.map((bw, idx) =>
-          idx === 0 && bw.start < safeStart ? { ...bw, start: safeStart } : bw,
-        );
-        captions.push({
-          start: Number(safeStart.toFixed(3)),
-          end: Number(Math.max(safeStart + 0.08, chunkEnd).toFixed(3)),
-          text: safeWords.map((bw) => bw.w).join(' '),
-          words: safeWords,
-          seg_id: seg.id,
-        });
-        bucket = [];
-        bucketChars = 0;
-      };
-
-      for (const tw of timedWords) {
-        const nextChars = bucketChars === 0 ? tw.w.length : bucketChars + 1 + tw.w.length;
-        if (bucket.length > 0 && (bucket.length >= maxWords || nextChars > maxChars)) {
-          flushBucket();
-        }
-        bucket.push(tw);
-        bucketChars = bucket.length === 1 ? tw.w.length : bucketChars + 1 + tw.w.length;
-
-        if (/[.!?]$/.test(tw.w) && bucket.length >= 2) {
-          flushBucket();
-        }
-      }
-      flushBucket();
-    }
+    const segCaptions = buildChunkedSegmentCaptions(seg.id, seg.text, segStart, segEnd, {
+      maxWords,
+      maxChars,
+      leadInSec,
+      minPrevEnd: captions[captions.length - 1]?.end ?? 0,
+    });
+    captions.push(...segCaptions);
 
     cursor = segEnd + Math.max(0.1, Math.min(0.8, seg.gap_after));
   }

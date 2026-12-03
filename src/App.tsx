@@ -24,7 +24,13 @@ import {
   createBlankProjectFromPreset,
   createHerculesSampleProject,
 } from './data/sampleProjects';
-import { alignCaptionsFromSegments, tokenizeWords } from './utils/captionAligner';
+import { alignCaptionsFromSegments } from './utils/captionAligner';
+import {
+  alignCaptionsToMasterAudio,
+  analyzeAudioEnvelope,
+  parseSrtOrVttCaptions,
+} from './utils/audioSync';
+import { loadProjectsFromIdb, saveProjectsToIdb } from './utils/projectStorage';
 import {
   analyzeSmartChroma,
   cloneCharacterExpression,
@@ -40,7 +46,9 @@ import { LiveChibiPreview } from './components/LiveChibiPreview';
 import { HeroSelectionPanel } from './components/HeroSelectionPanel';
 import { Step1HeroLaunchpad } from './components/Step1HeroLaunchpad';
 import { Step2StoryBlueprint } from './components/Step2StoryBlueprint';
+import { Step3ScenePlanner } from './components/Step3ScenePlanner';
 import { Step2ArtStudio } from './components/Step2ArtStudio';
+import { Step5StagePlanner } from './components/Step5StagePlanner';
 import { Step3ProductionHub } from './components/Step3ProductionHub';
 import { Step6StageEditor } from './components/Step6StageEditor';
 import { Step6Export } from './components/Step6Export';
@@ -49,6 +57,8 @@ import {
   extractHeroDisplayName,
   type HeroIdeaSuggestion,
   type ParsedEpisodePack,
+  type ParsedScenePlanResult,
+  type ParsedStagePlacementPlan,
 } from './utils/geminiBridge';
 
 const STORAGE_KEY = 'aveslution_chibi_studio_projects_v43';
@@ -157,7 +167,7 @@ export default function App() {
   const [activeStep, setActiveStep] = useState<number>(() => {
     const params = new URLSearchParams(window.location.search);
     const s = Number(params.get('step'));
-    return s >= 1 && s <= 7 ? s : 1;
+    return s >= 1 && s <= 9 ? s : 1;
   });
   const [suggestedIdeas, setSuggestedIdeas] = useState<HeroIdeaSuggestion[]>([]);
   const [selectedIdeaTitle, setSelectedIdeaTitle] = useState<string | null>(null);
@@ -192,17 +202,43 @@ export default function App() {
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
 
-  // Persist projects to localStorage (stripping regenerated procedural blobs to avoid quota errors)
+  // Hydrate full projects (45 scenes, 36 sprites, VO audio) from IndexedDB on mount
+  const [idbReady, setIdbReady] = useState(false);
   useEffect(() => {
+    let cancelled = false;
+    loadProjectsFromIdb()
+      .then((stored) => {
+        if (cancelled) return;
+        if (stored && stored.length > 0) {
+          const hydrated = stored.map(hydrateProjectMedia);
+          setProjects(hydrated);
+          setActiveProjectId((curr) =>
+            hydrated.some((p) => p.id === curr) ? curr : hydrated[0].id,
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIdbReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist projects to IndexedDB (unlimited media) + lightweight metadata mirror in localStorage
+  useEffect(() => {
+    if (idbReady) {
+      saveProjectsToIdb(projects);
+    }
     try {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify(stripProceduralMediaForStorage(projects)),
       );
     } catch {
-      // Ignore storage quota overflow if user uploaded very large audio files
+      // IndexedDB handles large 45-scene + 36-sprite bundles cleanly even if localStorage quota is full
     }
-  }, [projects]);
+  }, [projects, idbReady]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -580,6 +616,9 @@ export default function App() {
         if (!audioDataUrl) return;
 
         let measuredDur = 0;
+        let speechStartSec: number | undefined;
+        let speechEndSec: number | undefined;
+        let pauseCenters: number[] | undefined;
         let peaks: number[] = [];
 
         try {
@@ -590,20 +629,12 @@ export default function App() {
           if (Ctx) {
             const ctx = new Ctx();
             const decoded = await ctx.decodeAudioData(arrBuf);
-            measuredDur = Number(decoded.duration.toFixed(2));
-            const chan = decoded.getChannelData(0);
-            const bars = 120;
-            const step = Math.max(1, Math.floor(chan.length / bars));
-            peaks = Array.from({ length: bars }, (_, bi) => {
-              let max = 0;
-              const start = bi * step;
-              const end = Math.min(chan.length, start + step);
-              for (let j = start; j < end; j += Math.max(1, Math.floor(step / 32))) {
-                const v = Math.abs(chan[j]);
-                if (v > max) max = v;
-              }
-              return Number(Math.min(1, max).toFixed(3));
-            });
+            const env = analyzeAudioEnvelope(decoded.getChannelData(0), decoded.sampleRate);
+            measuredDur = env.durationSec;
+            speechStartSec = env.speechStartSec;
+            speechEndSec = env.speechEndSec;
+            pauseCenters = env.pauseCenters;
+            peaks = env.peaks120;
             await ctx.close().catch(() => {});
           }
         } catch {
@@ -622,35 +653,33 @@ export default function App() {
         if (peaks.length > 0) setVoWaveform(peaks);
 
         updateActiveProject((p) => {
-          const totalWords = Math.max(
-            1,
-            p.vo.segments.reduce((acc, s) => acc + tokenizeWords(s.text).length, 0),
-          );
           const effectiveDur =
             measuredDur > 0.5
               ? measuredDur
-              : p.vo.segments.reduce((acc, s) => acc + s.durationSec + s.gap_after, 0);
+              : Math.max(
+                  1,
+                  p.vo.segments.reduce((acc, s) => acc + s.durationSec, 0),
+                );
+          const safeStart = speechStartSec ?? 0;
+          const safeEnd = speechEndSec && speechEndSec > safeStart + 0.5 ? speechEndSec : effectiveDur;
 
-          const nextSegs = p.vo.segments.map((seg, i) => {
-            const segWords = Math.max(1, tokenizeWords(seg.text).length);
-            const proportionalDur = Number(
-              Math.max(1.0, (segWords / totalWords) * effectiveDur).toFixed(2),
-            );
-            return {
-              ...seg,
-              durationSec: proportionalDur,
-              audioDataUrl: i === 0 ? audioDataUrl : seg.audioDataUrl,
-              audioFileName: i === 0 ? file.name : seg.audioFileName,
-            };
-          });
-
-          const aligned = alignCaptionsFromSegments(nextSegs, {
-            wpm: p.format.wpm,
+          const aligned = alignCaptionsToMasterAudio(p.vo.segments, {
+            totalDurationSec: effectiveDur,
+            speechStartSec: safeStart,
+            speechEndSec: safeEnd,
+            pauseCenters,
             maxWords: p.vo.maxWords,
             maxChars: p.vo.maxChars,
             leadInMs: p.vo.leadInMs,
-            silenceRemove: p.vo.silenceRemove,
+            offsetSec: 0,
+            stretch: 1,
           });
+
+          const nextSegs = aligned.updatedSegments.map((seg, i) => ({
+            ...seg,
+            audioDataUrl: i === 0 ? audioDataUrl : seg.audioDataUrl,
+            audioFileName: i === 0 ? file.name : seg.audioFileName,
+          }));
 
           return {
             ...p,
@@ -660,6 +689,11 @@ export default function App() {
               masterAudioDataUrl: audioDataUrl,
               masterAudioFileName: file.name,
               masterDurationSec: effectiveDur,
+              captionOffsetSec: 0,
+              captionStretch: 1,
+              speechStartSec: safeStart,
+              speechEndSec: safeEnd,
+              detectedPauseTimes: pauseCenters,
             },
             storyboard: {
               ...p.storyboard,
@@ -677,7 +711,9 @@ export default function App() {
         });
 
         showToast(
-          `Loaded voiceover "${file.name}"${measuredDur ? ` (${measuredDur.toFixed(1)}s)` : ''} onto Live Stage!`,
+          `Synced voiceover "${file.name}"${measuredDur ? ` (${measuredDur.toFixed(1)}s)` : ''}${
+            pauseCenters?.length ? ` · ${pauseCenters.length} speech pauses locked!` : ' onto Live Stage!'
+          }`,
         );
       };
       reader.readAsDataURL(file);
@@ -694,6 +730,11 @@ export default function App() {
         masterAudioDataUrl: undefined,
         masterAudioFileName: undefined,
         masterDurationSec: undefined,
+        captionOffsetSec: 0,
+        captionStretch: 1,
+        speechStartSec: undefined,
+        speechEndSec: undefined,
+        detectedPauseTimes: undefined,
         segments: p.vo.segments.map((s) => ({
           ...s,
           audioDataUrl: undefined,
@@ -703,8 +744,33 @@ export default function App() {
     showToast('Cleared voiceover audio from stage.');
   }, [updateActiveProject, showToast]);
 
-  const handleRealignCaptions = () => {
+  const handleRealignCaptions = useCallback(() => {
     updateActiveProject((p) => {
+      if (p.vo.masterDurationSec && p.vo.masterDurationSec > 1) {
+        const aligned = alignCaptionsToMasterAudio(p.vo.segments, {
+          totalDurationSec: p.vo.masterDurationSec,
+          speechStartSec: p.vo.speechStartSec ?? 0,
+          speechEndSec: p.vo.speechEndSec ?? p.vo.masterDurationSec,
+          pauseCenters: p.vo.detectedPauseTimes,
+          maxWords: p.vo.maxWords,
+          maxChars: p.vo.maxChars,
+          leadInMs: p.vo.leadInMs,
+          offsetSec: p.vo.captionOffsetSec ?? 0,
+          stretch: p.vo.captionStretch ?? 1,
+        });
+        return {
+          ...p,
+          vo: { ...p.vo, segments: aligned.updatedSegments },
+          storyboard: {
+            ...p.storyboard,
+            meta: {
+              ...p.storyboard.meta,
+              duration: Math.max(aligned.totalDuration, p.storyboard.shots.at(-1)?.end ?? 10),
+            },
+            captions: aligned.captions,
+          },
+        };
+      }
       const aligned = alignCaptionsFromSegments(p.vo.segments, {
         wpm: p.format.wpm,
         maxWords: p.vo.maxWords,
@@ -724,8 +790,100 @@ export default function App() {
         },
       };
     });
-    showToast('Re-aligned captions with 0 missing words & 0 overlaps.');
-  };
+    showToast('Re-aligned captions to voiceover with 0 missing words.');
+  }, [updateActiveProject, showToast]);
+
+  const handleUpdateCaptionSync = useCallback(
+    (patch: { offsetSec?: number; stretch?: number; reset?: boolean }) => {
+      updateActiveProject((p) => {
+        const nextOffset = patch.reset ? 0 : patch.offsetSec ?? p.vo.captionOffsetSec ?? 0;
+        const nextStretch = patch.reset ? 1 : patch.stretch ?? p.vo.captionStretch ?? 1;
+
+        if (p.vo.masterDurationSec && p.vo.masterDurationSec > 1) {
+          const aligned = alignCaptionsToMasterAudio(p.vo.segments, {
+            totalDurationSec: p.vo.masterDurationSec,
+            speechStartSec: p.vo.speechStartSec ?? 0,
+            speechEndSec: p.vo.speechEndSec ?? p.vo.masterDurationSec,
+            pauseCenters: p.vo.detectedPauseTimes,
+            maxWords: p.vo.maxWords,
+            maxChars: p.vo.maxChars,
+            leadInMs: p.vo.leadInMs,
+            offsetSec: nextOffset,
+            stretch: nextStretch,
+          });
+          return {
+            ...p,
+            vo: {
+              ...p.vo,
+              segments: aligned.updatedSegments,
+              captionOffsetSec: nextOffset,
+              captionStretch: nextStretch,
+            },
+            storyboard: {
+              ...p.storyboard,
+              captions: aligned.captions,
+            },
+          };
+        }
+
+        const totalEst = Math.max(
+          1,
+          p.vo.segments.reduce((acc, s) => acc + s.durationSec + s.gap_after, 0),
+        );
+        const aligned = alignCaptionsToMasterAudio(p.vo.segments, {
+          totalDurationSec: totalEst,
+          maxWords: p.vo.maxWords,
+          maxChars: p.vo.maxChars,
+          leadInMs: p.vo.leadInMs,
+          offsetSec: nextOffset,
+          stretch: nextStretch,
+        });
+        return {
+          ...p,
+          vo: {
+            ...p.vo,
+            captionOffsetSec: nextOffset,
+            captionStretch: nextStretch,
+          },
+          storyboard: {
+            ...p.storyboard,
+            captions: aligned.captions,
+          },
+        };
+      });
+    },
+    [updateActiveProject],
+  );
+
+  const handleImportSubtitleFile = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const chunks = parseSrtOrVttCaptions(String(reader.result || ''));
+        if (chunks.length === 0) {
+          showToast('No subtitle cues found in that .SRT / .VTT file.');
+          return;
+        }
+        updateActiveProject((p) => ({
+          ...p,
+          storyboard: {
+            ...p.storyboard,
+            meta: {
+              ...p.storyboard.meta,
+              duration: Math.max(
+                p.storyboard.meta.duration,
+                chunks.at(-1)?.end ?? p.storyboard.meta.duration,
+              ),
+            },
+            captions: chunks,
+          },
+        }));
+        showToast(`Imported ${chunks.length} timestamped subtitle cues from "${file.name}"!`);
+      };
+      reader.readAsText(file);
+    },
+    [updateActiveProject, showToast],
+  );
 
   const handleUpdateActorOnStage = useCallback(
     (shotIndex: number, actorIndex: number, patch: Partial<StageActor>) => {
@@ -836,8 +994,121 @@ export default function App() {
           }),
         },
       }));
-      setActiveStep(6);
+      setActiveStep(8);
       showToast('Added speech bubble — customize text & style in Stage Editor.');
+    },
+    [updateActiveProject, showToast],
+  );
+
+  const handleApplyScenePlan = useCallback(
+    (plan: ParsedScenePlanResult) => {
+      updateActiveProject((p) => {
+        const nextBible: StoryBible = {
+          ...p.storyBible,
+          scene_pacing_sec: plan.scenePacingSec,
+          locations: plan.locations,
+          characters: plan.characters,
+        };
+        const freshSets = buildSetAssetsFromBible(nextBible);
+        const freshSprites = buildSpriteAssetsFromBible(nextBible);
+
+        // Preserve any already-uploaded artwork matching the same IDs
+        for (const [id, st] of Object.entries(p.sets)) {
+          if (st.source === 'uploaded' && freshSets[id]) {
+            freshSets[id] = { ...freshSets[id], dataUrl: st.dataUrl, source: 'uploaded' };
+          }
+        }
+        for (const [id, sp] of Object.entries(p.sprites)) {
+          if (sp.source === 'uploaded' && freshSprites[id]) {
+            freshSprites[id] = {
+              ...freshSprites[id],
+              rawDataUrl: sp.rawDataUrl,
+              cleanDataUrl: sp.cleanDataUrl,
+              audit: sp.audit,
+              source: 'uploaded',
+            };
+          }
+        }
+
+        const spritePaths: Record<string, string> = {};
+        const sheet: Array<{ id: string; label: string }> = [];
+        for (const c of plan.characters) {
+          spritePaths[c.id] = `sprites/${c.id}.png`;
+          sheet.push({ id: c.id, label: c.name.toUpperCase() });
+        }
+        const customSets: Record<string, string> = {};
+        for (const loc of plan.locations) {
+          customSets[loc.id] = `sets/${loc.id}.png`;
+        }
+
+        const nextDur = Math.max(
+          p.storyboard.meta.duration,
+          plan.shots.at(-1)?.end ?? p.storyboard.meta.duration,
+        );
+
+        return {
+          ...p,
+          storyBible: nextBible,
+          sets: freshSets,
+          sprites: freshSprites,
+          storyboard: {
+            ...p.storyboard,
+            meta: {
+              ...p.storyboard.meta,
+              duration: Number(nextDur.toFixed(2)),
+            },
+            sprites: spritePaths,
+            custom_sets: customSets,
+            character_sheet: sheet,
+            shots: plan.shots,
+          },
+        };
+      });
+      setSelectedShotIndex(0);
+      setSelectedActorIndex(0);
+      setSelectedOverlayIndex(null);
+      setCurrentTime(0.2);
+      showToast(
+        `Applied ~${plan.scenePacingSec}s Scene Plan (${plan.locations.length} scenes in ${plan.batchCount}× 3×3 batches, ${plan.characters.length} cast poses)!`,
+      );
+    },
+    [updateActiveProject, showToast],
+  );
+
+  const handleApplyStagePlan = useCallback(
+    (plan: ParsedStagePlacementPlan) => {
+      updateActiveProject((p) => {
+        const nextDur = Math.max(
+          p.storyboard.meta.duration,
+          plan.shots.at(-1)?.end ?? p.storyboard.meta.duration,
+        );
+        return {
+          ...p,
+          storyboard: {
+            ...p.storyboard,
+            meta: {
+              ...p.storyboard.meta,
+              duration: Number(nextDur.toFixed(2)),
+              music_mood: plan.musicMood || p.storyboard.meta.music_mood,
+            },
+            audio_acts:
+              plan.audioActs && plan.audioActs.length > 0
+                ? plan.audioActs
+                : p.storyboard.audio_acts,
+            shots: plan.shots,
+            sfx: plan.sfx,
+            impacts: plan.impacts,
+            shakes: plan.shakes,
+          },
+        };
+      });
+      setSelectedShotIndex(0);
+      setSelectedActorIndex(0);
+      setSelectedOverlayIndex(null);
+      setCurrentTime(0.25);
+      showToast(
+        `Applied Stage Plan (${plan.summary.shotCount} shots, ${plan.summary.speechBubbles} bubbles, ${plan.summary.graphicAssets} FX/callouts).`,
+      );
     },
     [updateActiveProject, showToast],
   );
@@ -1026,7 +1297,7 @@ export default function App() {
 
       {/* Live Workspace Layout */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-7">
-        {activeStep === 6 ? (
+        {activeStep === 8 ? (
           <div className="space-y-4">
             <Step6StageEditor
               project={activeProject}
@@ -1050,14 +1321,15 @@ export default function App() {
               }
               onUploadVoiceoverFile={handleUploadVoiceoverFile}
               onClearVoiceover={handleClearVoiceover}
+              onUpdateCaptionSync={handleUpdateCaptionSync}
               voWaveform={voWaveform}
-              onNextStep={() => setActiveStep(7)}
+              onNextStep={() => setActiveStep(9)}
             />
             {workspaceControlStrip}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left/Center: 7-Step Guided Studio Workflow */}
+            {/* Left/Center: 9-Step Guided Studio Workflow */}
             <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-7 xl:col-span-7'} min-w-0`}>
               {activeStep === 1 && (
                 <Step1HeroLaunchpad
@@ -1100,22 +1372,18 @@ export default function App() {
               )}
 
               {activeStep === 3 && (
-                <Step2ArtStudio
-                  key="scenes"
-                  section="scenes"
+                <Step3ScenePlanner
                   project={activeProject}
-                  studioMode={studioMode}
-                  onUpdateSprite={handleUpdateSprite}
-                  onCloneExpression={handleCloneExpression}
-                  onUploadSetImage={handleUploadSetImage}
+                  onApplyScenePlan={handleApplyScenePlan}
+                  onUploadVoiceoverFile={handleUploadVoiceoverFile}
                   onNextStep={() => setActiveStep(4)}
                 />
               )}
 
               {activeStep === 4 && (
                 <Step2ArtStudio
-                  key="cast"
-                  section="cast"
+                  key="scenes"
+                  section="scenes"
                   project={activeProject}
                   studioMode={studioMode}
                   onUpdateSprite={handleUpdateSprite}
@@ -1126,6 +1394,35 @@ export default function App() {
               )}
 
               {activeStep === 5 && (
+                <Step2ArtStudio
+                  key="cast"
+                  section="cast"
+                  project={activeProject}
+                  studioMode={studioMode}
+                  onUpdateSprite={handleUpdateSprite}
+                  onCloneExpression={handleCloneExpression}
+                  onUploadSetImage={handleUploadSetImage}
+                  onNextStep={() => setActiveStep(6)}
+                />
+              )}
+
+              {activeStep === 6 && (
+                <Step5StagePlanner
+                  project={activeProject}
+                  selectedShotIndex={selectedShotIndex}
+                  onSelectShotIndex={(idx) => {
+                    setSelectedShotIndex(idx);
+                    setSelectedOverlayIndex(null);
+                  }}
+                  onSeekToTime={setCurrentTime}
+                  onApplyStagePlan={handleApplyStagePlan}
+                  onJumpToStep={setActiveStep}
+                  onNextStep={() => setActiveStep(7)}
+                  onOpenStageEditor={() => setActiveStep(8)}
+                />
+              )}
+
+              {activeStep === 7 && (
                 <Step3ProductionHub
                   project={activeProject}
                   studioMode={studioMode}
@@ -1140,6 +1437,9 @@ export default function App() {
                   onSelectActorIndex={setSelectedActorIndex}
                   onUpdateVo={handleUpdateVo}
                   onRealignCaptions={handleRealignCaptions}
+                  onUploadVoiceoverFile={handleUploadVoiceoverFile}
+                  onUpdateCaptionSync={handleUpdateCaptionSync}
+                  onImportSubtitleFile={handleImportSubtitleFile}
                   onSeekToTime={setCurrentTime}
                   onUpdateStoryboard={(updater) =>
                     updateActiveProject((p) => ({
@@ -1147,16 +1447,16 @@ export default function App() {
                       storyboard: updater(p.storyboard),
                     }))
                   }
-                  onNextStep={() => setActiveStep(6)}
+                  onNextStep={() => setActiveStep(8)}
                 />
               )}
 
-              {activeStep === 7 && (
+              {activeStep === 9 && (
                 <Step6Export project={activeProject} onJumpToStep={setActiveStep} />
               )}
             </div>
 
-            {/* Right: Hero Selection on Page 1, Live Stage Preview on Pages 2-5 & 7 + Quiet Workspace Preferences */}
+            {/* Right: Hero Selection on Page 1, Live Stage Preview on Pages 2-7 & 9 + Quiet Workspace Preferences */}
             <div className={`${activeStep === 1 ? 'lg:col-span-6' : 'lg:col-span-5 xl:col-span-5'} lg:sticky lg:top-20 space-y-3`}>
               {activeStep === 1 ? (
                 <HeroSelectionPanel
@@ -1181,14 +1481,14 @@ export default function App() {
                   selectedActorIndex={selectedActorIndex}
                   onSelectActorIndex={setSelectedActorIndex}
                   onUpdateActor={handleUpdateActorOnStage}
-                  showStageGuides={activeStep === 5}
+                  showStageGuides={activeStep === 6 || activeStep === 7}
                   selectedOverlayIndex={selectedOverlayIndex}
                   onSelectOverlayIndex={setSelectedOverlayIndex}
                   onUpdateOverlay={handleUpdateOverlayOnStage}
                   onRemoveOverlay={handleRemoveOverlayOnStage}
                   onRemoveActor={handleRemoveActorOnStage}
                   onQuickAddBubbleForActor={handleQuickAddBubbleForActor}
-                  onOpenStageEditor={() => setActiveStep(6)}
+                  onOpenStageEditor={() => setActiveStep(8)}
                   onUploadVoiceoverFile={handleUploadVoiceoverFile}
                   onClearVoiceover={handleClearVoiceover}
                 />

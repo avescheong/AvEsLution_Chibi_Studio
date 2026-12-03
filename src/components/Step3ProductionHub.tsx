@@ -67,6 +67,9 @@ interface Step3ProductionHubProps {
   onSelectActorIndex: (idx: number) => void;
   onUpdateVo: (patch: Partial<VoSettings>) => void;
   onRealignCaptions: () => void;
+  onUploadVoiceoverFile?: (file: File) => void;
+  onUpdateCaptionSync?: (patch: { offsetSec?: number; stretch?: number; reset?: boolean }) => void;
+  onImportSubtitleFile?: (file: File) => void;
   onSeekToTime: (t: number) => void;
   onUpdateStoryboard: (
     updater: (sb: ChibiProject['storyboard']) => ChibiProject['storyboard'],
@@ -138,6 +141,9 @@ export function Step3ProductionHub({
   onSelectActorIndex,
   onUpdateVo,
   onRealignCaptions,
+  onUploadVoiceoverFile,
+  onUpdateCaptionSync,
+  onImportSubtitleFile,
   onSeekToTime,
   onUpdateStoryboard,
   onNextStep,
@@ -150,11 +156,22 @@ export function Step3ProductionHub({
 
   // Voiceover states
   const [masterAudioUrl, setMasterAudioUrl] = useState<string | null>(
-    vo.segments[0]?.audioDataUrl || null,
+    vo.masterAudioDataUrl || vo.segments[0]?.audioDataUrl || null,
   );
   const [masterAudioName, setMasterAudioName] = useState<string | null>(
-    vo.segments[0]?.audioDataUrl ? vo.segments[0].audioFileName || 'voiceover.wav' : null,
+    vo.masterAudioFileName ||
+      (vo.segments[0]?.audioDataUrl ? vo.segments[0].audioFileName || 'voiceover.wav' : null),
   );
+  const srtInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const nextUrl = vo.masterAudioDataUrl || vo.segments[0]?.audioDataUrl || null;
+    const nextName =
+      vo.masterAudioFileName ||
+      (vo.segments[0]?.audioDataUrl ? vo.segments[0].audioFileName || 'voiceover.wav' : null);
+    setMasterAudioUrl(nextUrl);
+    setMasterAudioName(nextName);
+  }, [vo.masterAudioDataUrl, vo.masterAudioFileName, vo.segments]);
   const [isDragOverVo, setIsDragOverVo] = useState(false);
   const [showSceneEditor, setShowSceneEditor] = useState(studioMode === 'advanced');
   const [showScriptWriter, setShowScriptWriter] = useState(false);
@@ -264,7 +281,7 @@ export function Step3ProductionHub({
     onUpdateVo({ segments: vo.segments.filter((_, i) => i !== index) });
   };
 
-  const handleVoiceoverUploadFiles = (files: FileList | File[]) => {
+  const handleVoiceoverUploadFiles = async (files: FileList | File[]) => {
     const audioFiles = Array.from(files).filter(
       (f) => f.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|webm)$/i.test(f.name),
     );
@@ -276,75 +293,93 @@ export function Step3ProductionHub({
 
     if (audioFiles.length === 1) {
       const file = audioFiles[0];
+      if (onUploadVoiceoverFile) {
+        onUploadVoiceoverFile(file);
+        setMasterAudioName(file.name);
+        setStatusMsg(
+          `Uploaded "${file.name}" & synced captions to audio waveform! Use Caption Sync below if you want fine adjustments.`,
+        );
+        playUiClick('confirm');
+        return;
+      }
       const reader = new FileReader();
       reader.onload = () => {
         const audioDataUrl = String(reader.result || '');
         setMasterAudioUrl(audioDataUrl);
         setMasterAudioName(file.name);
-
-        const audio = new Audio(audioDataUrl);
-        audio.onloadedmetadata = () => {
-          const totalDur =
-            Number.isFinite(audio.duration) && audio.duration > 1 ? audio.duration : totalEstDur;
-          const totalWordCount = Math.max(1, totalWords);
-          const nextSegs = vo.segments.map((seg, i) => {
-            const segWords = Math.max(1, tokenizeWords(seg.text).length);
-            const proportionalDur = Number(
-              Math.max(1.2, (segWords / totalWordCount) * totalDur).toFixed(2),
-            );
-            return {
-              ...seg,
-              durationSec: proportionalDur,
-              audioDataUrl: i === 0 ? audioDataUrl : seg.audioDataUrl,
-              audioFileName: i === 0 ? file.name : seg.audioFileName,
-            };
-          });
-          onUpdateVo({
-            segments: nextSegs,
-            masterAudioDataUrl: audioDataUrl,
-            masterAudioFileName: file.name,
-            masterDurationSec: Number(totalDur.toFixed(2)),
-          });
-          onRealignCaptions();
-          setStatusMsg(
-            `Uploaded master voiceover "${file.name}" (${totalDur.toFixed(1)}s) & synced verbatim captions!`,
-          );
-          playUiClick('confirm');
-        };
-        audio.onerror = () => {
-          updateSegment(0, { audioDataUrl, audioFileName: file.name });
-          setStatusMsg(`Uploaded "${file.name}" as your episode voiceover.`);
-          playUiClick('confirm');
-        };
+        updateSegment(0, { audioDataUrl, audioFileName: file.name });
+        onRealignCaptions();
+        playUiClick('confirm');
       };
       reader.readAsDataURL(file);
       return;
     }
 
-    audioFiles.slice(0, vo.segments.length).forEach((file, idx) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const audioDataUrl = String(reader.result || '');
-        if (idx === 0) {
-          setMasterAudioUrl(audioDataUrl);
-          setMasterAudioName(`${audioFiles.length} scene audio clips loaded`);
-        }
-        const audio = new Audio(audioDataUrl);
-        audio.onloadedmetadata = () => {
-          const measured = Number.isFinite(audio.duration)
-            ? Number(audio.duration.toFixed(2))
-            : vo.segments[idx].durationSec;
-          updateSegment(idx, {
-            audioDataUrl,
-            audioFileName: file.name,
-            durationSec: measured,
-          });
-        };
-      };
-      reader.readAsDataURL(file);
+    // Properly await all multi-clip metadata loads before aligning captions
+    const clips = audioFiles.slice(0, vo.segments.length);
+    const loadedClips = await Promise.all(
+      clips.map(
+        (file, idx) =>
+          new Promise<{ idx: number; audioDataUrl: string; name: string; durationSec: number }>(
+            (resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const audioDataUrl = String(reader.result || '');
+                const audio = new Audio(audioDataUrl);
+                audio.onloadedmetadata = () => {
+                  const measured = Number.isFinite(audio.duration) && audio.duration > 0.2
+                    ? Number(audio.duration.toFixed(2))
+                    : vo.segments[idx].durationSec;
+                  resolve({ idx, audioDataUrl, name: file.name, durationSec: measured });
+                };
+                audio.onerror = () =>
+                  resolve({
+                    idx,
+                    audioDataUrl,
+                    name: file.name,
+                    durationSec: vo.segments[idx].durationSec,
+                  });
+              };
+              reader.onerror = () =>
+                resolve({
+                  idx,
+                  audioDataUrl: '',
+                  name: file.name,
+                  durationSec: vo.segments[idx].durationSec,
+                });
+              reader.readAsDataURL(file);
+            },
+          ),
+      ),
+    );
+
+    const nextSegs = vo.segments.map((seg, idx) => {
+      const match = loadedClips.find((c) => c.idx === idx && c.audioDataUrl);
+      return match
+        ? {
+            ...seg,
+            audioDataUrl: match.audioDataUrl,
+            audioFileName: match.name,
+            durationSec: match.durationSec,
+          }
+        : seg;
     });
-    onRealignCaptions();
-    setStatusMsg(`Loaded ${audioFiles.length} voiceover clips across scenes & synced captions!`);
+
+    if (loadedClips[0]?.audioDataUrl) {
+      setMasterAudioUrl(loadedClips[0].audioDataUrl);
+      setMasterAudioName(`${loadedClips.length} scene audio clips loaded`);
+    }
+    onUpdateVo({
+      segments: nextSegs,
+      masterAudioDataUrl: undefined,
+      masterAudioFileName: undefined,
+      masterDurationSec: undefined,
+      speechStartSec: undefined,
+      speechEndSec: undefined,
+      detectedPauseTimes: undefined,
+    });
+    setTimeout(() => onRealignCaptions(), 0);
+    setStatusMsg(`Loaded ${loadedClips.length} voiceover clips across scenes & synced captions!`);
     playUiClick('confirm');
   };
 
@@ -596,6 +631,17 @@ export function Step3ProductionHub({
           e.target.value = '';
         }}
       />
+      <input
+        ref={srtInputRef}
+        type="file"
+        accept=".srt,.vtt,text/vtt,text/plain"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f && onImportSubtitleFile) onImportSubtitleFile(f);
+          e.target.value = '';
+        }}
+      />
 
       {/* Calm Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -604,7 +650,7 @@ export function Step3ProductionHub({
             id="step3-hub-heading"
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance"
           >
-            5. Voice, Storyboard & Music
+            7. Voice, Storyboard &amp; Music
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             Copy your clean spoken voiceover script into Gemini, drop the audio back, and tune your storyboard shots & soundtrack in one place.
@@ -881,6 +927,90 @@ export function Step3ProductionHub({
                 </button>
               </div>
             </div>
+
+            {/* Caption & Voiceover Sync Fine-Tune Strip */}
+            {onUpdateCaptionSync && (
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    Caption ↔ Voiceover Sync Fine-Tune
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    {vo.speechStartSec !== undefined && vo.speechEndSec !== undefined && (
+                      <span>
+                        Speech: {vo.speechStartSec.toFixed(1)}s–{vo.speechEndSec.toFixed(1)}s ·{' '}
+                        {vo.detectedPauseTimes?.length ?? 0} pauses
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiClick('confirm');
+                        onRealignCaptions();
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                      Re-Sync to VO
+                    </button>
+                    {onImportSubtitleFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playUiClick('soft');
+                          srtInputRef.current?.click();
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" aria-hidden="true" />
+                        Import .SRT/.VTT
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                      <span>Start Offset (Earlier ← → Later)</span>
+                      <span className="font-mono font-semibold">
+                        {(vo.captionOffsetSec ?? 0) >= 0 ? '+' : ''}
+                        {(vo.captionOffsetSec ?? 0).toFixed(2)}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Caption start offset seconds"
+                      min={-2}
+                      max={2}
+                      step={0.05}
+                      value={vo.captionOffsetSec ?? 0}
+                      onChange={(e) => onUpdateCaptionSync({ offsetSec: Number(e.target.value) })}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                      <span>Timing Speed / Stretch</span>
+                      <span className="font-mono font-semibold">
+                        {(vo.captionStretch ?? 1).toFixed(2)}×
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Caption timing stretch"
+                      min={0.9}
+                      max={1.1}
+                      step={0.01}
+                      value={vo.captionStretch ?? 1}
+                      onChange={(e) => onUpdateCaptionSync({ stretch: Number(e.target.value) })}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Optional: Ask Gemini to Rewrite Script */}
             {showScriptWriter && (
