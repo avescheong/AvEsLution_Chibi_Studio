@@ -960,7 +960,7 @@ export function LiveChibiPreview({
                     onSelectOverlayIndex?.(idx);
                     setEditingBubbleIdx(idx);
                   }}
-                  className={`absolute z-25 -translate-x-1/2 -translate-y-1/2 max-w-[46%] ${
+                  className={`absolute z-25 max-w-[46%] ${
                     onUpdateOverlay && !isEditingThis ? 'cursor-grab active:cursor-grabbing' : ''
                   } ${
                     isOverlaySelected

@@ -252,7 +252,7 @@ export function StageOverlayStudio({
         type: 'prop_sticker',
         icon: def?.emojiFallback || '✨',
         propId: item.propId,
-        badge: item.badge,
+        badge: propBadge,
         x: Math.round(Math.max(160, Math.min(1760, anchorX + item.dx))),
         y: Math.round(Math.max(130, Math.min(820, anchorY + item.dy))),
         size: item.size,
@@ -1362,7 +1362,7 @@ export function StageOverlayStudio({
                 ov.type === 'speech_bubble'
                   ? `Bubble: ${ov.text}`
                   : ov.type === 'prop_sticker'
-                    ? `${propDef ? propDef.label : ov.label || 'Sticker'}`
+                    ? `${propDef ? propDef.label : ov.customSrc ? ov.label || 'Custom Sticker' : `${ov.icon} ${ov.label || 'Emoji Sticker'}`}`
                     : ov.type === 'graphic_asset'
                       ? ov.label
                       : ov.type === 'callout'
@@ -1374,7 +1374,9 @@ export function StageOverlayStudio({
                 ov.type === 'speech_bubble'
                   ? ov.style
                   : ov.type === 'prop_sticker'
-                    ? ov.badge || 'sticker'
+                    ? !ov.propId && !ov.customSrc
+                      ? 'emoji'
+                      : ov.badge || 'sticker'
                     : ov.type === 'graphic_asset'
                       ? 'art'
                       : 'fx';
