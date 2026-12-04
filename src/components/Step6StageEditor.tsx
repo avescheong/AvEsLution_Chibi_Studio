@@ -548,14 +548,20 @@ export function Step6StageEditor({
   const handleDeleteShot = () => {
     if (storyboard.shots.length <= 1) return;
     playUiClick('soft');
+    const remainingShots = storyboard.shots.filter((_, i) => i !== safeShotIdx);
+    const maxShotEnd = remainingShots.reduce((m, s) => Math.max(m, s.end), 0);
+    const nextDuration = Number(
+      Math.max(project.vo.masterDurationSec || 0, maxShotEnd).toFixed(2),
+    );
     onUpdateStoryboard((sb) => ({
       ...sb,
+      meta: { ...sb.meta, duration: nextDuration || sb.meta.duration },
       shots: sb.shots.filter((_, i) => i !== safeShotIdx),
     }));
     const nextIdx = Math.max(0, safeShotIdx - 1);
     onSelectShotIndex(nextIdx);
     onSelectOverlayIndex(null);
-    const nextShot = storyboard.shots[nextIdx];
+    const nextShot = remainingShots[nextIdx];
     if (nextShot) onTimeChange(nextShot.start + 0.05);
   };
 

@@ -1,5 +1,8 @@
-import type { ChibiProject, StoryboardShot } from '../types/studio';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { ChibiProject, SpeechBubbleOverlay, StoryboardShot } from '../types/studio';
+import { getComicPropById } from '../data/comicProps';
 import { computeActorTransitionState } from './actorTransitions';
+import { getBubblePalette } from './stageOverlays';
 
 export interface BrowserRenderProgress {
   percent: number;
@@ -32,6 +35,21 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
+function loadVectorPropImage(propId: string): Promise<HTMLImageElement | null> {
+  const def = getComicPropById(propId);
+  if (!def) return Promise.resolve(null);
+  try {
+    let markup = renderToStaticMarkup(def.renderSvg());
+    if (!markup.includes('xmlns=')) {
+      markup = markup.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+    return loadImage(dataUrl);
+  } catch {
+    return Promise.resolve(null);
+  }
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -52,6 +70,184 @@ function drawRoundedRect(
   ctx.lineTo(x, y + radius);
   ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
+}
+
+function drawComicBubbleOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  ov: SpeechBubbleOverlay,
+  cx: number,
+  cy: number,
+  maxWidth: number,
+  baseScale: number,
+) {
+  const palette = getBubblePalette(ov.color);
+  const scale = (ov.scale ?? 1) * baseScale;
+  const text = ov.text.trim();
+  if (!text) return;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (ov.rotation) {
+    ctx.rotate((ov.rotation * Math.PI) / 180);
+  }
+  ctx.scale(scale, scale);
+
+  const isShout = ov.style === 'shout';
+  const isThought = ov.style === 'thought';
+  const isWhisper = ov.style === 'whisper';
+  const isScroll = ov.style === 'scroll';
+  const isNarration = ov.style === 'narration';
+
+  const displayText = isShout ? text.toUpperCase() : text;
+  const fontSize = isShout ? 18 : isWhisper ? 16 : 18;
+  const fontFamily = isScroll
+    ? 'Georgia, serif'
+    : '"Plus Jakarta Sans", system-ui, sans-serif';
+  const fontStyle = isThought || isWhisper ? 'italic ' : '';
+  const fontWeight = isShout ? '900' : isWhisper ? '600' : '800';
+  ctx.font = `${fontStyle}${fontWeight} ${fontSize}px ${fontFamily}`;
+
+  const rawTextW = ctx.measureText(displayText).width;
+  const padX = isShout ? 34 : isScroll ? 28 : 22;
+  const boxW = Math.max(130, Math.min(maxWidth / Math.max(0.5, scale), rawTextW + padX * 2));
+  const boxH = isShout ? 58 : isThought ? 54 : 46;
+  const x = -boxW / 2;
+  const y = -boxH / 2;
+
+  if (isShout) {
+    const spikes = 16;
+    const rxOuter = boxW * 0.6;
+    const ryOuter = boxH * 0.72;
+    const rxInner = boxW * 0.48;
+    const ryInner = boxH * 0.5;
+    const traceStar = (ox: number, oy: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < spikes * 2; i++) {
+        const angle = (i * Math.PI) / spikes - Math.PI / 2;
+        const rx = i % 2 === 0 ? rxOuter : rxInner;
+        const ry = i % 2 === 0 ? ryOuter : ryInner;
+        const px = ox + Math.cos(angle) * rx;
+        const py = oy + Math.sin(angle) * ry;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+    traceStar(4, 4.5);
+    ctx.fillStyle = palette.shadow;
+    ctx.fill();
+    traceStar(0, 0);
+    ctx.fillStyle = palette.fill;
+    ctx.fill();
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'miter';
+    ctx.stroke();
+  } else if (isScroll) {
+    // Parchment body + flush wooden dowels
+    ctx.shadowColor = 'rgba(69,26,3,0.45)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    const grad = ctx.createLinearGradient(0, y, 0, y + boxH);
+    grad.addColorStop(0, '#FEF3C7');
+    grad.addColorStop(0.5, '#FDE68A');
+    grad.addColorStop(1, '#F5D08A');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, boxW, boxH);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + boxW, y);
+    ctx.moveTo(x, y + boxH);
+    ctx.lineTo(x + boxW, y + boxH);
+    ctx.stroke();
+
+    for (const dx of [x - 5, x + boxW - 5]) {
+      drawRoundedRect(ctx, dx, y - 5, 11, boxH + 10, 5.5);
+      ctx.fillStyle = '#B45309';
+      ctx.fill();
+      ctx.strokeStyle = '#451A03';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  } else if (isNarration) {
+    drawRoundedRect(ctx, x, y, boxW, boxH, 9);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = '#F59E0B';
+    ctx.fillRect(x + 2, y + 1, boxW - 4, 3.5);
+  } else if (isThought) {
+    drawRoundedRect(ctx, x + 2, y + 3, boxW, boxH, boxH / 2);
+    ctx.fillStyle = 'rgba(15,23,42,0.28)';
+    ctx.fill();
+    drawRoundedRect(ctx, x, y, boxW, boxH, boxH / 2);
+    ctx.fillStyle = palette.fill;
+    ctx.fill();
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    if (ov.tail !== 'none') {
+      const dir = ov.tail === 'bottom-right' || ov.tail === 'right' ? 1 : -1;
+      const baseX = dir > 0 ? boxW * 0.25 : -boxW * 0.25;
+      for (const [ox, oy, r] of [
+        [baseX, boxH / 2 + 8, 6],
+        [baseX + dir * 10, boxH / 2 + 18, 4.2],
+        [baseX + dir * 18, boxH / 2 + 26, 2.8],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(ox, oy, r, 0, Math.PI * 2);
+        ctx.fillStyle = palette.fill;
+        ctx.fill();
+        ctx.strokeStyle = palette.stroke;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+  } else {
+    // Classic Speech or Whisper
+    if (!isWhisper) {
+      drawRoundedRect(ctx, x + 3.5, y + 4, boxW, boxH, 18);
+      ctx.fillStyle = palette.shadow;
+      ctx.fill();
+    }
+    drawRoundedRect(ctx, x, y, boxW, boxH, 18);
+    ctx.fillStyle = palette.fill;
+    ctx.globalAlpha = isWhisper ? 0.92 : 1;
+    ctx.fill();
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = isWhisper ? 2 : 2.8;
+    if (isWhisper) ctx.setLineDash([5, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (ov.tail !== 'none') {
+      const rightSide = ov.tail === 'bottom-right' || ov.tail === 'right';
+      const tx = rightSide ? boxW * 0.24 : -boxW * 0.24;
+      const tipX = tx + (rightSide ? 14 : -14);
+      ctx.beginPath();
+      ctx.moveTo(tx - 8, y + boxH - 1);
+      ctx.quadraticCurveTo(tx, y + boxH + 10, tipX, y + boxH + 17);
+      ctx.quadraticCurveTo(tx + (rightSide ? -2 : 2), y + boxH + 12, tx + 8, y + boxH - 1);
+      ctx.closePath();
+      ctx.fillStyle = palette.fill;
+      ctx.fill();
+      ctx.strokeStyle = palette.stroke;
+      ctx.lineWidth = isWhisper ? 1.8 : 2.6;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.fillStyle = isScroll ? '#451A03' : isNarration ? '#FEF3C7' : palette.text;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(displayText, 0, 1, boxW - 22);
+  ctx.restore();
 }
 
 function getActiveShot(shots: StoryboardShot[], t: number): StoryboardShot | null {
@@ -98,12 +294,26 @@ export async function renderEpisodeInBrowser(
     currentTimeSec: 0,
     totalSec,
     stage: 'preparing',
-    message: 'Loading scenes, chibi cast sprites & voiceover audio…',
+    message: 'Loading scenes, chibi cast sprites, stickers & voiceover audio…',
   });
 
-  // Preload all scene backdrops and sprite PNGs
+  // Preload all scene backdrops, sprite PNGs, graphic assets, custom stickers, and vector prop SVGs
   const setImages = new Map<string, HTMLImageElement>();
   const spriteImages = new Map<string, HTMLImageElement>();
+  const overlayImages = new Map<string, HTMLImageElement>();
+  const vectorPropImages = new Map<string, HTMLImageElement>();
+
+  const uniqueOverlaySrcs = new Set<string>();
+  const uniquePropIds = new Set<string>();
+  for (const shot of project.storyboard.shots) {
+    for (const ov of shot.overlays || []) {
+      if (ov.type === 'graphic_asset' && ov.src) uniqueOverlaySrcs.add(ov.src);
+      if (ov.type === 'prop_sticker') {
+        if (ov.customSrc) uniqueOverlaySrcs.add(ov.customSrc);
+        if (ov.propId) uniquePropIds.add(ov.propId);
+      }
+    }
+  }
 
   await Promise.all([
     ...Object.entries(project.sets).map(async ([id, asset]) => {
@@ -118,6 +328,14 @@ export async function renderEpisodeInBrowser(
         const img = await loadImage(src);
         if (img) spriteImages.set(id, img);
       }
+    }),
+    ...Array.from(uniqueOverlaySrcs).map(async (src) => {
+      const img = await loadImage(src);
+      if (img) overlayImages.set(src, img);
+    }),
+    ...Array.from(uniquePropIds).map(async (propId) => {
+      const img = await loadVectorPropImage(propId);
+      if (img) vectorPropImages.set(propId, img);
     }),
   ]);
 
@@ -287,7 +505,18 @@ export async function renderEpisodeInBrowser(
       ctx.restore();
     }
 
-    // 4. Callout & Speech Bubble Overlays
+    // 4. Callouts, SFX Bursts, Graphic Assets, Hand-Inked Vector Stickers & Comic Speech Bubbles
+    const mapOverlayCoords = (ox: number, oy: number) => ({
+      cx:
+        options.aspect === '9:16'
+          ? Math.max(64, Math.min(width - 64, width * 0.5 + (ox - 960) * 0.44))
+          : ox * stageScaleX,
+      cy:
+        options.aspect === '9:16'
+          ? Math.max(88, Math.min(height - 160, height * 0.12 + oy * 0.7))
+          : oy * stageScaleY,
+    });
+
     for (const ov of shot.overlays || []) {
       if (ov.type === 'callout' && ov.main) {
         ctx.save();
@@ -306,39 +535,133 @@ export async function renderEpisodeInBrowser(
             ? height * 0.14
             : Math.max(24, Math.min(height - boxH - 96, ov.y * stageScaleY - boxH / 2));
         drawRoundedRect(ctx, ox, oy, boxW, boxH, 10);
-        ctx.fillStyle = ov.color === 'red' ? '#DC2626' : ov.color === 'cyan' ? '#0284C7' : '#F59E0B';
+        ctx.fillStyle =
+          ov.color === 'red'
+            ? '#DC2626'
+            : ov.color === 'cyan'
+              ? '#0284C7'
+              : ov.color === 'emerald'
+                ? '#059669'
+                : '#F59E0B';
         ctx.fill();
-        ctx.fillStyle = ov.color === 'red' || ov.color === 'cyan' ? '#FFFFFF' : '#0F172A';
+        ctx.fillStyle =
+          ov.color === 'red' || ov.color === 'cyan' || ov.color === 'emerald'
+            ? '#FFFFFF'
+            : '#0F172A';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, ox + boxW / 2, oy + boxH / 2 + 1, boxW - 24);
         ctx.restore();
-      } else if (ov.type === 'speech_bubble' && ov.text) {
+      } else if (ov.type === 'sfx_burst' && ov.text) {
+        const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
         ctx.save();
-        ctx.font = `700 ${Math.round(18 * (width / 1280))}px "Plus Jakarta Sans", system-ui, sans-serif`;
-        const text = ov.text;
-        const tw = ctx.measureText(text).width;
-        const boxW = Math.min(width - 80, tw + 34);
-        const boxH = 44;
-        const ox =
-          options.aspect === '9:16'
-            ? (width - boxW) / 2
-            : Math.max(24, Math.min(width - boxW - 24, ov.x * stageScaleX - boxW / 2));
-        const oy =
-          options.aspect === '9:16'
-            ? height * 0.23
-            : Math.max(24, Math.min(height - boxH - 110, ov.y * stageScaleY - boxH / 2));
-        drawRoundedRect(ctx, ox, oy, boxW, boxH, 14);
-        ctx.fillStyle = 'rgba(255,255,255,0.96)';
+        ctx.translate(cx, cy);
+        ctx.rotate((-6 * Math.PI) / 180);
+        ctx.font = `900 ${Math.round(20 * (width / 1280))}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        const tw = ctx.measureText(ov.text).width;
+        const bw = tw + 26;
+        const bh = 38;
+        drawRoundedRect(ctx, -bw / 2, -bh / 2, bw, bh, 8);
+        ctx.fillStyle =
+          ov.color === 'red'
+            ? '#DC2626'
+            : ov.color === 'cyan'
+              ? '#06B6D4'
+              : ov.color === 'emerald'
+                ? '#059669'
+                : '#FBBF24';
         ctx.fill();
         ctx.strokeStyle = '#0F172A';
         ctx.lineWidth = 2.5;
         ctx.stroke();
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = ov.color === 'red' || ov.color === 'emerald' ? '#FEF08A' : '#0F172A';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, ox + boxW / 2, oy + boxH / 2 + 1, boxW - 24);
+        ctx.fillText(ov.text, 0, 1);
         ctx.restore();
+      } else if (ov.type === 'graphic_asset') {
+        const img = overlayImages.get(ov.src);
+        if (img && img.naturalWidth > 0) {
+          const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
+          const drawW = ov.size * (options.aspect === '9:16' ? uniformScale * 0.85 : stageScaleX);
+          const drawH = drawW * (img.naturalHeight / img.naturalWidth);
+          ctx.save();
+          ctx.translate(cx, cy);
+          if (ov.rotation) ctx.rotate((ov.rotation * Math.PI) / 180);
+          if (ov.flip_x) ctx.scale(-1, 1);
+          ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+          ctx.restore();
+        }
+      } else if (ov.type === 'prop_sticker') {
+        const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
+        const drawSize = ov.size * (options.aspect === '9:16' ? uniformScale * 0.9 : stageScaleX);
+        const animY = ov.animation === 'float' ? Math.sin(t * 3.1) * 7 : 0;
+        const animScale = ov.animation === 'pulse' ? 1 + Math.sin(t * 5.2) * 0.08 : 1;
+        const animRot =
+          ov.animation === 'spin'
+            ? (t * 90) % 360
+            : ov.animation === 'shake'
+              ? Math.sin(t * 28) * 6
+              : 0;
+
+        ctx.save();
+        ctx.translate(cx, cy + animY);
+        ctx.rotate((((ov.rotation ?? 0) + animRot) * Math.PI) / 180);
+        ctx.scale(ov.flip_x ? -animScale : animScale, animScale);
+
+        if (ov.badge === 'comic') {
+          ctx.beginPath();
+          ctx.arc(0, 0, drawSize * 0.56, 0, Math.PI * 2);
+          ctx.fillStyle = '#FEF3C7';
+          ctx.fill();
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        } else if (ov.badge === 'glow') {
+          ctx.shadowColor = 'rgba(251, 191, 36, 0.85)';
+          ctx.shadowBlur = 18;
+        } else if (ov.badge === 'diecut') {
+          ctx.shadowColor = 'rgba(255, 255, 255, 0.96)';
+          ctx.shadowBlur = 6;
+        }
+
+        const stickerImg =
+          (ov.customSrc && overlayImages.get(ov.customSrc)) ||
+          (ov.propId && vectorPropImages.get(ov.propId)) ||
+          null;
+
+        if (stickerImg && stickerImg.naturalWidth > 0) {
+          ctx.drawImage(stickerImg, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+        } else if (ov.icon) {
+          ctx.font = `${Math.round(drawSize * 0.78)}px "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ov.icon, 0, 2);
+        }
+
+        if (ov.label) {
+          ctx.shadowColor = 'transparent';
+          ctx.font = `700 ${Math.max(11, Math.round(drawSize * 0.16))}px "Plus Jakarta Sans", system-ui, sans-serif`;
+          const lw = ctx.measureText(ov.label).width + 12;
+          drawRoundedRect(ctx, -lw / 2, drawSize * 0.48, lw, 20, 5);
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ov.label, 0, drawSize * 0.48 + 10);
+        }
+        ctx.restore();
+      } else if (ov.type === 'speech_bubble' && ov.text) {
+        const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
+        drawComicBubbleOnCanvas(
+          ctx,
+          ov,
+          cx,
+          cy,
+          width * (options.aspect === '9:16' ? 0.76 : 0.44),
+          options.aspect === '9:16' ? 0.92 : width / 1280,
+        );
       }
     }
 

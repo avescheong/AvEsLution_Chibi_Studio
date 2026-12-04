@@ -1212,11 +1212,14 @@ export function createBlankProjectFromPreset(
   const heroChar = preset.storyBible.characters[0];
   const firstLoc = preset.storyBible.locations[0];
 
+  const cleanTitle = preset.title.trim();
+  const punctuatedTitle = /[.!?]$/.test(cleanTitle) ? cleanTitle : `${cleanTitle}?`;
+
   const segments: VoSegment[] = [
     {
       id: 1,
       sceneTitle: 'Hook — The What-If Premise',
-      text: `${preset.title} ${preset.premise}`,
+      text: `${punctuatedTitle} ${preset.premise}`,
       deliveryStyle: 'Engaging documentary hook',
       gap_after: 0.45,
       durationSec: 7.5,

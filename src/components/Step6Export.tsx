@@ -508,7 +508,11 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
             </button>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Browser render creates a playable <span className="font-mono">.webm</span> video in real time with zero setup (try <strong>15s Test</strong> for a fast preview). Local 1080p MP4 uses Python + FFmpeg on your machine.
+            Browser render creates a playable <span className="font-mono">.webm</span> video in real time with zero setup
+            {durationSec > 20 ? (
+              <> (try <strong>15s Test</strong> for a fast preview)</>
+            ) : null}
+            . Local 1080p MP4 uses Python + FFmpeg on your machine.
           </p>
         </div>
 

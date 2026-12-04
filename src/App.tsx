@@ -172,6 +172,7 @@ export default function App() {
   const [suggestedIdeas, setSuggestedIdeas] = useState<HeroIdeaSuggestion[]>([]);
   const [selectedIdeaTitle, setSelectedIdeaTitle] = useState<string | null>(null);
   const [hasExplicitHeroSelection, setHasExplicitHeroSelection] = useState<boolean>(false);
+  const [stagePlannedIds, setStagePlannedIds] = useState<Record<string, boolean>>({});
   const studioMode: StudioMode = 'simple';
   const workMode: WorkMode = 'offline';
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -1171,6 +1172,7 @@ export default function App() {
           },
         };
       });
+      setStagePlannedIds((prev) => ({ ...prev, [activeProjectId]: true }));
       if (!plan.alignment?.isBatchMerge) {
         setSelectedShotIndex(0);
         setSelectedActorIndex(0);
@@ -1192,11 +1194,13 @@ export default function App() {
           : plan.alignment
             ? ` (${plan.alignment.matchedBgCount}/${plan.alignment.plannedShotCount} Scenes Planning aligned)`
             : '';
+      const fxAndCallouts =
+        plan.summary.graphicAssets + plan.summary.propStickers + plan.summary.callouts;
       showToast(
-        `Applied Stage Planning${batchNote}: ${plan.summary.shotCount} shots, ${plan.summary.speechBubbles} bubbles, ${plan.summary.graphicAssets} FX/callouts.`,
+        `Applied Stage Planning${batchNote}: ${plan.summary.shotCount} shots, ${plan.summary.speechBubbles} bubbles, ${fxAndCallouts} stickers/callouts.`,
       );
     },
-    [updateActiveProject, showToast],
+    [activeProjectId, updateActiveProject, showToast],
   );
 
   const handleSaveProjectJson = () => {
@@ -1365,18 +1369,36 @@ export default function App() {
     reader.readAsText(file);
   };
 
+  const hasRealVo =
+    Boolean(activeProject.vo.masterAudioDataUrl) ||
+    activeProject.vo.segments.some((seg) => Boolean(seg.audioDataUrl));
+  const hasUploadedSets = Object.values(activeProject.sets).some((s) => s.source === 'uploaded');
+  const hasUploadedSprites = Object.values(activeProject.sprites).some(
+    (s) => s.source === 'uploaded',
+  );
+  const hasRealScript =
+    activeProject.vo.segments.length >= 3 || hasRealVo || hasUploadedSets || hasUploadedSprites;
+  const hasScenePlan =
+    activeProject.storyboard.shots.length >= 6 || activeProject.storyBible.locations.length >= 5;
+  const hasStagePlan =
+    Boolean(stagePlannedIds[activeProject.id]) ||
+    (hasScenePlan &&
+      (hasUploadedSets || hasUploadedSprites) &&
+      (activeStep >= 8 ||
+        activeProject.storyboard.shots.some((s) => Boolean(s.overlays && s.overlays.length > 0))));
+
   const completedSteps: Partial<Record<number, boolean>> = {
-    1: hasExplicitHeroSelection || Boolean(activeProject.storyBible.story_title),
+    1: hasExplicitHeroSelection || activeStep > 1 || hasRealScript,
     2:
-      activeProject.storyBible.characters.length > 0 &&
-      activeProject.storyBible.locations.length > 0,
-    3:
-      Boolean(activeProject.vo.masterAudioDataUrl) ||
-      activeProject.vo.segments.some((seg) => Boolean(seg.audioDataUrl)),
-    4: activeProject.storyboard.shots.length >= 4,
-    5: Object.values(activeProject.sets).some((s) => s.source === 'uploaded'),
-    6: Object.values(activeProject.sprites).some((s) => s.source === 'uploaded'),
-    7: activeProject.storyboard.shots.some((s) => s.actors.length > 0),
+      hasRealScript ||
+      (activeStep > 2 &&
+        activeProject.storyBible.characters.length > 0 &&
+        activeProject.storyBible.locations.length > 0),
+    3: hasRealVo,
+    4: hasScenePlan,
+    5: hasUploadedSets,
+    6: hasUploadedSprites,
+    7: hasStagePlan,
     8: activeProject.storyboard.shots.length > 0 && activeStep > 8,
   };
 

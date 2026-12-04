@@ -1419,8 +1419,67 @@ test('Speech Bubble Studio speaker placement, VO dialogue extractor, overlay res
   assert.equal(getBubblePalette('crimson').id, 'crimson');
 });
 
+test('Parsers accept Gemini alias keys (script_beats, cast_sprites, overlay kind/bubbleStyle/propId) and punctuate starter hero titles', () => {
+  const episodeJson = JSON.stringify({
+    story_title: 'What If You Were Born as Sun Wukong',
+    characters: [{ id: 'wukong', name: 'Sun Wukong', attire: 'golden armor' }],
+    locations: [{ id: 'mtn', name: 'Flower-Fruit Mountain', lighting: 'day' }],
+    script_beats: [
+      { id: 1, title: 'Birth', spoken_vo: 'You hatch from a glowing stone boulder atop the peak.' },
+      { id: 2, title: 'Staff', spoken_vo: 'You lift the ten-thousand-pound golden pillar.' },
+    ],
+  });
+  const pack = parseEpisodePackResponse(episodeJson);
+  assert.equal(pack.segments?.length, 2);
+  assert.ok(pack.segments?.[0].text.includes('glowing stone boulder'));
 
+  const baseProject = createBlankProjectFromPreset('three_kingdoms', {
+    title: 'What If You Were Born as Sun Wukong',
+    premise: 'Step into the sandals of Sun Wukong.',
+    storyBible: pack.storyBible,
+  });
+  assert.ok(baseProject.vo.segments[0].text.startsWith('What If You Were Born as Sun Wukong? Step into'));
 
+  const scenePlanJson = JSON.stringify({
+    scenes: [
+      { id: 's1', name: 'Peak', description: 'Misty peak' },
+      { id: 's2', name: 'Palace', description: 'Undersea palace' },
+    ],
+    cast_sprites: [
+      { id: 'wukong_grin', character_id: 'wukong', label: 'Sun Wukong Grin', pose: 'confident' },
+    ],
+  });
+  const planned = parseDetailedScenePlanResponse(scenePlanJson, baseProject);
+  assert.equal(planned.locations.length, 2);
+  assert.equal(planned.characters.length, 1);
+  assert.equal(planned.characters[0].name, 'Sun Wukong Grin');
+  assert.equal(planned.characters[0].action_pose, 'confident');
 
-
-
+  const stageJson = JSON.stringify({
+    shots: [
+      {
+        bg: 's1',
+        actors: [{ id: 'wukong_grin', x: 960, y: 740 }],
+        overlays: [
+          { kind: 'speech_bubble', text: 'I AM THE MONKEY KING!', bubbleStyle: 'burst', bubblePalette: 'paper', x: 960, y: 240 },
+          { kind: 'prop_sticker', propId: 'imperial_crown', badge: 'glow', x: 960, y: 180 },
+          { kind: 'callout', text: 'FLOWER-FRUIT MOUNTAIN', x: 420, y: 180 },
+        ],
+      },
+    ],
+  });
+  const staged = parseStagePlacementPlanResponse(stageJson, baseProject);
+  assert.equal(staged.shots[0].overlays?.length, 3);
+  const bubble = staged.shots[0].overlays?.[0];
+  assert.equal(bubble?.type, 'speech_bubble');
+  if (bubble?.type === 'speech_bubble') {
+    assert.equal(bubble.style, 'shout');
+    assert.equal(bubble.color, 'cream');
+  }
+  const sticker = staged.shots[0].overlays?.[1];
+  assert.equal(sticker?.type, 'prop_sticker');
+  if (sticker?.type === 'prop_sticker') {
+    assert.equal(sticker.propId, 'imperial_crown');
+    assert.equal(sticker.badge, 'glow');
+  }
+});

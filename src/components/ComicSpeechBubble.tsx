@@ -173,23 +173,20 @@ export function ComicSpeechBubble({
   /* ------------------------------------------------------------------------ */
   if (style === 'scroll') {
     return (
-      <div
-        className={`relative inline-flex items-center justify-center select-none ${
-          compact ? 'px-6 py-2.5 min-w-[150px]' : 'px-7 py-3 min-w-[165px]'
-        }`}
-      >
-        {/* Left & Right Rolled Dowel Rods */}
+      <div className="relative inline-flex items-stretch justify-center select-none py-1">
+        {/* Left Rolled Wooden Dowel */}
         <span
           aria-hidden="true"
-          className="absolute -left-1.5 inset-y-[-4px] w-3.5 rounded-full bg-gradient-to-r from-amber-900 via-amber-600 to-amber-800 border-[1.5px] border-amber-950 shadow-md"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute -right-1.5 inset-y-[-4px] w-3.5 rounded-full bg-gradient-to-r from-amber-800 via-amber-600 to-amber-900 border-[1.5px] border-amber-950 shadow-md"
-        />
+          className="relative z-20 -mr-1 -my-1 w-3.5 shrink-0 rounded-full bg-gradient-to-r from-amber-950 via-amber-600 to-amber-900 border-[1.5px] border-amber-950 shadow-md flex flex-col justify-between items-center py-0.5"
+        >
+          <span className="w-2 h-1 rounded-full bg-amber-300/70" />
+          <span className="w-2 h-1 rounded-full bg-amber-300/70" />
+        </span>
         {/* Parchment Body */}
         <div
-          className="relative z-10 w-full rounded-[3px] border-y-2 border-amber-900/90 px-4 py-1.5 text-center shadow-[0_5px_14px_rgba(69,26,3,0.42)]"
+          className={`relative z-10 min-w-[132px] max-w-[240px] border-y-2 border-amber-900/90 text-center shadow-[0_5px_14px_rgba(69,26,3,0.42)] ${
+            compact ? 'px-4 py-1.5' : 'px-5 py-2'
+          }`}
           style={{
             background:
               'linear-gradient(180deg, #FEF3C7 0%, #FDE68A 52%, #F5D08A 100%)',
@@ -204,6 +201,14 @@ export function ComicSpeechBubble({
             )}
           </div>
         </div>
+        {/* Right Rolled Wooden Dowel */}
+        <span
+          aria-hidden="true"
+          className="relative z-20 -ml-1 -my-1 w-3.5 shrink-0 rounded-full bg-gradient-to-r from-amber-900 via-amber-600 to-amber-950 border-[1.5px] border-amber-950 shadow-md flex flex-col justify-between items-center py-0.5"
+        >
+          <span className="w-2 h-1 rounded-full bg-amber-300/70" />
+          <span className="w-2 h-1 rounded-full bg-amber-300/70" />
+        </span>
       </div>
     );
   }

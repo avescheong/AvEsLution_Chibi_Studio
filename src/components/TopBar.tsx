@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   Check,
   FolderOpen,
@@ -55,6 +56,16 @@ export function TopBar({
   justSaved = false,
   onOpenProjects,
 }: TopBarProps) {
+  const activeStepBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    activeStepBtnRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+  }, [activeStep]);
+
   return (
     <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-200/85 dark:border-slate-800/85 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       {/* Row 1: Clean Studio Command Bar */}
@@ -186,6 +197,7 @@ export function TopBar({
               return (
                 <button
                   key={item.step}
+                  ref={isActive ? activeStepBtnRef : undefined}
                   type="button"
                   onClick={() => {
                     playUiClick('step');

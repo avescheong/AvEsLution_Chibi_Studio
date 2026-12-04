@@ -1642,7 +1642,7 @@ export function Step2ArtStudio({
             <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/45 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
-                  16:9 Background Scenes Gallery ({visibleScenes.length}/{setList.length})
+                  16:9 Background Scenes Gallery ({customSceneCount}/{setList.length} uploaded)
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Click any scene card to inspect on the left or press Ctrl+V to paste directly.
@@ -1715,8 +1715,22 @@ export function Step2ArtStudio({
                               {setAsset.lighting === 'night' ? 'Twilight' : 'Daylight'}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span className="truncate">
-                              {isSelected ? 'Ctrl+V ready' : setAsset.source === 'uploaded' ? 'Custom' : 'Ready'}
+                            <span
+                              className={`truncate ${
+                                setAsset.source === 'uploaded'
+                                  ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                                  : isSelected
+                                    ? 'text-amber-700 dark:text-amber-400 font-medium'
+                                    : ''
+                              }`}
+                            >
+                              {isSelected
+                                ? setAsset.source === 'uploaded'
+                                  ? 'Uploaded · Ctrl+V ready'
+                                  : 'Placeholder · Ctrl+V ready'
+                                : setAsset.source === 'uploaded'
+                                  ? 'Uploaded'
+                                  : 'Placeholder'}
                             </span>
                           </div>
                         </div>
@@ -1775,7 +1789,7 @@ export function Step2ArtStudio({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-[15px] font-bold text-slate-950 dark:text-slate-50">
-                      Transparent Cast Sprites ({filteredSprites.length}/{spriteList.length})
+                      Transparent Cast Sprites ({customSpriteCount}/{spriteList.length} uploaded)
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       Click any sprite to select for Ctrl+V paste or open its single-sprite keyer.
@@ -1927,9 +1941,17 @@ export function Step2ArtStudio({
                             <span aria-hidden="true">·</span>
                             <span>T{sprite.config.tolerance}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400 font-sans">
-                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                              {sprite.source === 'uploaded' ? 'Custom' : 'Ready'}
+                            <span
+                              className={`inline-flex items-center gap-0.5 font-sans ${
+                                sprite.source === 'uploaded'
+                                  ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {sprite.source === 'uploaded' && (
+                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                              )}
+                              {sprite.source === 'uploaded' ? 'Uploaded' : 'Placeholder'}
                             </span>
                           </div>
 

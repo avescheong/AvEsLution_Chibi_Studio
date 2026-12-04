@@ -452,15 +452,23 @@ export function parseEpisodePackResponse(
     ? root.segments
     : Array.isArray((root as any)?.vo_script)
       ? (root as any).vo_script
-      : Array.isArray((root as any)?.script)
-        ? (root as any).script
-        : [];
+      : Array.isArray((root as any)?.script_beats)
+        ? (root as any).script_beats
+        : Array.isArray((root as any)?.beats)
+          ? (root as any).beats
+          : Array.isArray((root as any)?.vo_segments)
+            ? (root as any).vo_segments
+            : Array.isArray((root as any)?.script)
+              ? (root as any).script
+              : [];
 
   let segments: VoSegment[] | undefined;
   if (rawSegments.length > 0) {
     const cleaned: VoSegment[] = [];
     rawSegments.forEach((item: any, idx: number) => {
-      const text = sanitizeSpokenNarration(String(item?.text || item?.narration || item || ''));
+      const text = sanitizeSpokenNarration(
+        String(item?.text || item?.spoken_vo || item?.narration || item?.vo || (typeof item === 'string' ? item : '')),
+      );
       if (!text) return;
       const id = Number(item?.id) || cleaned.length + 1;
       cleaned.push({
@@ -1394,9 +1402,11 @@ const VALID_BUBBLE_TAILS: SpeechBubbleOverlay['tail'][] = [
 
 const VALID_BUBBLE_COLORS: SpeechBubbleOverlay['color'][] = [
   'white',
+  'cream',
   'gold',
   'dark',
   'crimson',
+  'sky',
 ];
 
 const VALID_BADGE_COLORS: Array<'gold' | 'red' | 'cyan' | 'emerald'> = [
@@ -2010,19 +2020,39 @@ export function parseStagePlacementPlanResponse(
     const rawOverlays = Array.isArray(sh?.overlays) ? sh.overlays : [];
     for (const ov of rawOverlays) {
       if (!ov || typeof ov !== 'object') continue;
-      const ovType = String(ov.type || '').toLowerCase();
+      const ovType = String(ov.type || ov.kind || '').toLowerCase();
 
       if (ovType === 'speech_bubble' || ovType === 'bubble') {
         const text = String(ov.text || ov.main || '').trim();
         if (!text) continue;
+        const rawStyle = String(ov.style || ov.bubbleStyle || '').toLowerCase();
+        const normalizedStyle =
+          rawStyle === 'burst' || rawStyle === 'spiky'
+            ? 'shout'
+            : rawStyle === 'classic'
+              ? 'speech'
+              : rawStyle;
+        const rawColor = String(ov.color || ov.bubblePalette || '').toLowerCase();
+        const normalizedColor =
+          rawColor === 'paper' || rawColor === 'parchment'
+            ? 'cream'
+            : rawColor === 'midnight'
+              ? 'dark'
+              : rawColor === 'cyan' || rawColor === 'teal' || rawColor === 'blue'
+                ? 'sky'
+                : rawColor;
         const bubble: SpeechBubbleOverlay = {
           type: 'speech_bubble',
           text: text.slice(0, 120),
           x: Math.round(clampNum(ov.x, 140, 1780, 960)),
           y: Math.round(clampNum(ov.y, 110, 760, 320)),
-          style: VALID_BUBBLE_STYLES.includes(ov.style) ? ov.style : 'speech',
+          style: VALID_BUBBLE_STYLES.includes(normalizedStyle as SpeechBubbleOverlay['style'])
+            ? (normalizedStyle as SpeechBubbleOverlay['style'])
+            : 'speech',
           tail: VALID_BUBBLE_TAILS.includes(ov.tail) ? ov.tail : 'bottom-left',
-          color: VALID_BUBBLE_COLORS.includes(ov.color) ? ov.color : 'white',
+          color: VALID_BUBBLE_COLORS.includes(normalizedColor as SpeechBubbleOverlay['color'])
+            ? (normalizedColor as SpeechBubbleOverlay['color'])
+            : 'white',
           scale: Number(clampNum(ov.scale, 0.6, 1.8, 1).toFixed(2)),
           at:
             ov.at !== undefined
@@ -2061,11 +2091,20 @@ export function parseStagePlacementPlanResponse(
       }
 
       if (ovType === 'prop_sticker' || ovType === 'prop' || ovType === 'sticker') {
-        const icon = String(ov.icon || ov.emoji || '').trim();
-        if (!icon) continue;
+        const propId = typeof ov.propId === 'string' && ov.propId.trim() ? ov.propId.trim() : undefined;
+        const icon = String(ov.icon || ov.emoji || (propId ? '✨' : '')).trim();
+        if (!icon && !propId) continue;
         const sticker: PropStickerOverlay = {
           type: 'prop_sticker',
           icon: icon.slice(0, 8),
+          propId,
+          badge:
+            ov.badge === 'sticker' ||
+            ov.badge === 'badge' ||
+            ov.badge === 'glow' ||
+            ov.badge === 'none'
+              ? ov.badge
+              : undefined,
           label: ov.label ? String(ov.label).slice(0, 28) : undefined,
           x: Math.round(clampNum(ov.x, 100, 1820, 480)),
           y: Math.round(clampNum(ov.y, 110, 860, 520)),
@@ -2609,7 +2648,9 @@ export function parseDetailedScenePlanResponse(
     ? root.characters
     : Array.isArray((root as any)?.cast)
       ? (root as any).cast
-      : [];
+      : Array.isArray((root as any)?.cast_sprites)
+        ? (root as any).cast_sprites
+        : [];
 
   let characters: StoryBibleCharacter[];
   if (rawChars.length > 0) {
@@ -2628,7 +2669,7 @@ export function parseDetailedScenePlanResponse(
       seenCharIds.add(id);
       return {
         id,
-        name: String(c?.name || `Character ${idx + 1}`),
+        name: String(c?.name || c?.label || `Character ${idx + 1}`),
         anatomy_or_species: String(c?.anatomy_or_species || 'historical human figure, 2D editorial chibi'),
         canonical_traits: Array.isArray(c?.canonical_traits)
           ? c.canonical_traits.map((t: unknown) => String(t)).filter(Boolean)
@@ -2637,11 +2678,11 @@ export function parseDetailedScenePlanResponse(
         attire: String(c?.attire || 'period attire'),
         signature_prop: String(c?.signature_prop || 'none'),
         sources: Array.isArray(c?.sources) ? c.sources.map((s: unknown) => String(s)) : [],
-        base_character: c?.base_character ? String(c.base_character) : undefined,
+        base_character: c?.base_character || c?.character_id ? String(c.base_character || c.character_id) : undefined,
         role: c?.role ? String(c.role) : undefined,
         expression: c?.expression ? String(c.expression) : undefined,
         emotion: c?.emotion ? String(c.emotion) : undefined,
-        action_pose: c?.action_pose ? String(c.action_pose) : undefined,
+        action_pose: c?.action_pose || c?.pose ? String(c.action_pose || c.pose) : undefined,
       };
     });
   } else {
