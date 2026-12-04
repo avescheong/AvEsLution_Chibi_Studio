@@ -1401,3 +1401,27 @@ export async function loadCleopatraWorkingSample(): Promise<ChibiProject> {
   };
 }
 
+export const SUN_WUKONG_SAMPLE_ID = 'sun-wukong-working-sample-v43';
+export const SUN_WUKONG_SAMPLE_URL = '/samples/sun_wukong_working_sample.json';
+
+export async function loadSunWukongWorkingSample(): Promise<ChibiProject> {
+  const res = await fetch(SUN_WUKONG_SAMPLE_URL);
+  if (!res.ok) {
+    throw new Error(`Could not load Sun Wukong working sample (HTTP ${res.status}).`);
+  }
+  const parsed = (await res.json()) as ChibiProject;
+  if (!parsed?.storyBible || !parsed?.storyboard) {
+    throw new Error('Sun Wukong working sample JSON is malformed.');
+  }
+  return {
+    ...parsed,
+    id: SUN_WUKONG_SAMPLE_ID,
+    name: parsed.name || 'Sun Wukong (Working Sample)',
+    track: parsed.track || 'three_kingdoms',
+    updatedAt: new Date().toISOString(),
+    sprites: parsed.sprites || buildSpriteAssetsFromBible(parsed.storyBible),
+    sets: parsed.sets || buildSetAssetsFromBible(parsed.storyBible),
+  };
+}
+
+

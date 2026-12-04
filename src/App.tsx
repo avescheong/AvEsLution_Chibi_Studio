@@ -20,11 +20,13 @@ import type {
 import {
   CLEOPATRA_SAMPLE_ID,
   CURATED_HERO_TRACKS,
+  SUN_WUKONG_SAMPLE_ID,
   buildSetAssetsFromBible,
   buildSpriteAssetsFromBible,
   createBlankProjectFromPreset,
   createHerculesSampleProject,
   loadCleopatraWorkingSample,
+  loadSunWukongWorkingSample,
 } from './data/sampleProjects';
 import { alignCaptionsFromSegments } from './utils/captionAligner';
 import {
@@ -181,7 +183,7 @@ export default function App() {
   });
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
-  const [loadingSample, setLoadingSample] = useState<boolean>(false);
+  const [loadingSampleId, setLoadingSampleId] = useState<'cleopatra' | 'wukong' | null>(null);
   const [justSaved, setJustSaved] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0.45);
   const [selectedShotIndex, setSelectedShotIndex] = useState<number>(0);
@@ -1236,14 +1238,18 @@ export default function App() {
     showToast(`Saved "${activeProject.name}" locally & downloaded .json backup.`);
   };
 
-  const handleOpenCleopatraSample = useCallback(
-    async (forceReload = false) => {
-      const existing = projects.find((p) => p.id === CLEOPATRA_SAMPLE_ID);
+  const handleOpenWorkingSample = useCallback(
+    async (sampleKey: 'cleopatra' | 'wukong', forceReload = false) => {
+      const targetId = sampleKey === 'cleopatra' ? CLEOPATRA_SAMPLE_ID : SUN_WUKONG_SAMPLE_ID;
+      const displayLabel = sampleKey === 'cleopatra' ? 'Cleopatra VII' : 'Sun Wukong';
+      const minShots = sampleKey === 'cleopatra' ? 20 : 6;
+      const existing = projects.find((p) => p.id === targetId);
+
       if (
         existing &&
         !forceReload &&
         existing.vo.masterAudioDataUrl &&
-        existing.storyboard.shots.length >= 20
+        existing.storyboard.shots.length >= minShots
       ) {
         setActiveProjectId(existing.id);
         setSelectedIdeaTitle(null);
@@ -1254,13 +1260,17 @@ export default function App() {
         setSelectedOverlayIndex(null);
         setVoWaveform([]);
         setActiveStep(8);
-        showToast('Opened Cleopatra VII working sample — press Play or explore any step!');
+        showToast(`Opened ${displayLabel} working sample — press Play or explore any step!`);
         return;
       }
 
-      setLoadingSample(true);
+      setLoadingSampleId(sampleKey);
       try {
-        const sample = hydrateProjectMedia(await loadCleopatraWorkingSample());
+        const loaded =
+          sampleKey === 'cleopatra'
+            ? await loadCleopatraWorkingSample()
+            : await loadSunWukongWorkingSample();
+        const sample = hydrateProjectMedia(loaded);
         setProjects((prev) => [sample, ...prev.filter((p) => p.id !== sample.id)]);
         setActiveProjectId(sample.id);
         setSelectedIdeaTitle(null);
@@ -1272,7 +1282,7 @@ export default function App() {
         setVoWaveform([]);
         setActiveStep(8);
         showToast(
-          `Loaded Cleopatra VII working sample (${sample.storyboard.shots.length} shots · ${Object.keys(sample.sprites).length} sprites · ${(sample.vo.masterDurationSec || sample.storyboard.meta.duration).toFixed(1)}s VO).`,
+          `Loaded ${displayLabel} working sample (${sample.storyboard.shots.length} shots · ${Object.keys(sample.sprites).length} sprites · ${(sample.vo.masterDurationSec || sample.storyboard.meta.duration).toFixed(1)}s VO).`,
         );
 
         // Extract waveform peaks in background for the timeline audio bar
@@ -1285,10 +1295,10 @@ export default function App() {
         showToast(
           err instanceof Error
             ? err.message
-            : 'Could not load the Cleopatra VII working sample.',
+            : `Could not load the ${displayLabel} working sample.`,
         );
       } finally {
-        setLoadingSample(false);
+        setLoadingSampleId(null);
       }
     },
     [projects, showToast],
@@ -1492,10 +1502,11 @@ export default function App() {
                   suggestedIdeas={suggestedIdeas}
                   selectedIdeaTitle={selectedIdeaTitle}
                   hasExplicitSelection={hasExplicitHeroSelection}
-                  loadingSample={loadingSample}
+                  loadingSampleId={loadingSampleId}
                   onSelectIdea={handleSelectHeroIdea}
                   onSelectPreset={handleSelectHeroPreset}
-                  onOpenCleopatraSample={() => handleOpenCleopatraSample(false)}
+                  onOpenCleopatraSample={() => handleOpenWorkingSample('cleopatra', false)}
+                  onOpenSunWukongSample={() => handleOpenWorkingSample('wukong', false)}
                   onProceedToBlueprint={() => setActiveStep(2)}
                 />
               ) : (
@@ -1639,7 +1650,7 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         projects={projects}
         activeProjectId={activeProject.id}
-        loadingSample={loadingSample}
+        loadingSampleId={loadingSampleId}
         onSaveJson={handleSaveProjectJson}
         onLoadJsonFile={handleLoadProjectJson}
         onSelectProject={(id) => {
@@ -1673,7 +1684,8 @@ export default function App() {
           });
         }}
         onCreateFromTrackPreset={handleCreateFromTrackPreset}
-        onOpenCleopatraSample={(forceReload) => handleOpenCleopatraSample(forceReload)}
+        onOpenCleopatraSample={(forceReload) => handleOpenWorkingSample('cleopatra', forceReload)}
+        onOpenSunWukongSample={(forceReload) => handleOpenWorkingSample('wukong', forceReload)}
         onResetHerculesDemo={() => {
           const fresh = createHerculesSampleProject();
           setProjects((prev) => [fresh, ...prev.filter((p) => p.id !== fresh.id)]);
