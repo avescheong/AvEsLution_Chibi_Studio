@@ -78,3 +78,10 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 - `server.ts` — Express server, optional Gemini API endpoints, and sealed v4.3 local render job runner with SSE progress
 - `engine_v43/` — Sealed local Python rendering modules (never exported in client handoff bundles)
 - `scripts/build-windows-offline.mjs` — Standalone Windows offline packager
+
+---
+
+## License
+
+This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
+
