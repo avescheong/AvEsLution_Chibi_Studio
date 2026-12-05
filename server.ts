@@ -11,6 +11,11 @@ import {
   alignCaptionsFromSegments,
   auditVerbatimCaptions,
 } from './src/utils/captionAligner.ts';
+import {
+  WINDOWS_OFFLINE_ZIP_NAME,
+  getPythonCandidates,
+  type PythonBinarySpec,
+} from './src/utils/windowsOfflinePackager.ts';
 import type {
   RenderJobProgress,
   StoryBible,
@@ -84,6 +89,19 @@ function checkBinary(cmd: string, args: string[]): boolean {
   }
 }
 
+let cachedPythonSpec: PythonBinarySpec | null | undefined;
+function resolvePythonBinary(): PythonBinarySpec | null {
+  if (cachedPythonSpec !== undefined) return cachedPythonSpec;
+  for (const candidate of getPythonCandidates(process.platform)) {
+    if (checkBinary(candidate.cmd, [...candidate.prefixArgs, '--version'])) {
+      cachedPythonSpec = candidate;
+      return candidate;
+    }
+  }
+  cachedPythonSpec = null;
+  return null;
+}
+
 function checkPythonDeps(
   required: Array<{ mod: string; pkg: string }> = [
     { mod: 'cairo', pkg: 'pycairo' },
@@ -93,6 +111,10 @@ function checkPythonDeps(
     { mod: 'pyphen', pkg: 'pyphen' },
   ],
 ): { ready: boolean; missing: string[] } {
+  const py = resolvePythonBinary();
+  if (!py) {
+    return { ready: false, missing: required.map((r) => r.pkg) };
+  }
   const probe = `
 import json, importlib
 mods = ${JSON.stringify(required)}
@@ -105,7 +127,7 @@ for item in mods:
 print(json.dumps(missing))
 `;
   try {
-    const res = spawnSync('python3', ['-c', probe], {
+    const res = spawnSync(py.cmd, [...py.prefixArgs, '-c', probe], {
       encoding: 'utf-8',
       timeout: 5000,
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
@@ -155,7 +177,12 @@ function runPythonScript(
   cwd?: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn('python3', [scriptPath, ...args], {
+    const py = resolvePythonBinary();
+    if (!py) {
+      resolve({ code: 1, stdout: '', stderr: 'Python 3 executable not found on PATH.' });
+      return;
+    }
+    const child = spawn(py.cmd, [...py.prefixArgs, scriptPath, ...args], {
       shell: false,
       cwd,
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
@@ -378,7 +405,7 @@ async function startServer() {
   // 1. GET /api/health
   app.get('/api/health', (_req: Request, res: Response) => {
     const geminiConfigured = Boolean(getGeminiClient());
-    const pythonReady = checkBinary('python3', ['--version']);
+    const pythonReady = Boolean(resolvePythonBinary());
     const ffmpegReady = checkBinary('ffmpeg', ['-version']);
     const engineScriptCount = countInstalledEngineScripts();
     const engineScriptsReady = engineScriptCount === CORE_ENGINE_SCRIPTS.length;
@@ -644,7 +671,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
     }
 
     const scriptPath = resolveEngineScript('reference_scout.py');
-    if (scriptPath && checkBinary('python3', ['--version'])) {
+    if (scriptPath && resolvePythonBinary()) {
       const jobId = crypto.randomUUID();
       const dir = safeJobDir(jobId)!;
       fs.mkdirSync(dir, { recursive: true });
@@ -857,6 +884,8 @@ Each segment must have spoken narration text only (zero stage directions or brac
     const shortCrf = Math.max(16, Math.min(28, Number(req.body?.shortCrf) || 22));
     const sprites = (req.body?.sprites || {}) as Record<string, string>;
     const sets = (req.body?.sets || {}) as Record<string, string>;
+    const masterAudioDataUrl =
+      typeof req.body?.masterAudioDataUrl === 'string' ? req.body.masterAudioDataUrl : '';
     const voSegments = Array.isArray(req.body?.voSegments)
       ? (req.body.voSegments as Array<{ id: number; audioDataUrl?: string; text?: string; gap_after?: number }>)
       : [];
@@ -963,11 +992,36 @@ Each segment must have spoken narration text only (zero stage directions or brac
         const finalMixPath = path.join(workDir, 'final_mix.wav');
         const envelopePath = path.join(workDir, 'vo_envelope.npy');
 
-        // Stitch attached VO segment clips via vo_stitcher.py if provided
+        // Prefer masterAudioDataUrl directly when uploaded as a unified narration track
+        if (masterAudioDataUrl.startsWith('data:')) {
+          const isWav = /^data:audio\/(wav|x-wav|wave)/i.test(masterAudioDataUrl);
+          if (isWav) {
+            writeDataUrlToFile(masterAudioDataUrl, masterVoPath);
+          } else if (checkBinary('ffmpeg', ['-version'])) {
+            const rawMasterPath = path.join(workDir, 'master_vo_input.audio');
+            if (writeDataUrlToFile(masterAudioDataUrl, rawMasterPath)) {
+              spawnSync('ffmpeg', [
+                '-y',
+                '-hide_banner',
+                '-loglevel',
+                'error',
+                '-i',
+                rawMasterPath,
+                '-ac',
+                '1',
+                '-ar',
+                '44100',
+                masterVoPath,
+              ]);
+            }
+          }
+        }
+
+        // Otherwise stitch attached VO segment clips via vo_stitcher.py if provided
         const audioSegs = voSegments.filter(
           (s) => typeof s.audioDataUrl === 'string' && s.audioDataUrl.startsWith('data:'),
         );
-        if (audioSegs.length > 0 && voStitcherPy) {
+        if (!fs.existsSync(masterVoPath) && audioSegs.length > 0 && voStitcherPy) {
           const manifestSegs = [];
           for (const seg of audioSegs) {
             const clipPath = path.join(workDir, `clip_${String(seg.id).padStart(2, '0')}.wav`);
@@ -1284,6 +1338,123 @@ Each segment must have spoken narration text only (zero stage directions or brac
       return;
     }
     res.sendFile(filePath);
+  });
+
+  // 10. Windows Offline Studio Package (.zip) — strictly confined status, download & rebuild endpoints
+  const windowsZipPath = path.resolve(ROOT_DIR, WINDOWS_OFFLINE_ZIP_NAME);
+  const windowsManifestPath = path.resolve(ROOT_DIR, 'release_windows_offline', 'PACKAGE_MANIFEST.json');
+  const buildScriptPath = path.resolve(ROOT_DIR, 'scripts', 'build-windows-offline.mjs');
+  let activeWindowsBuild: Promise<{ ok: boolean; error?: string }> | null = null;
+
+  const readWindowsPackageStatus = () => {
+    const isConfinedZip = windowsZipPath.startsWith(ROOT_DIR + path.sep);
+    const exists = isConfinedZip && fs.existsSync(windowsZipPath);
+    if (!exists) {
+      return {
+        ready: false,
+        building: Boolean(activeWindowsBuild),
+        filename: WINDOWS_OFFLINE_ZIP_NAME,
+        sizeBytes: 0,
+        sizeMb: 0,
+        fileCount: 0,
+        builtAt: null as string | null,
+        includesSamples: ['Cleopatra VII', 'Sun Wukong'],
+        includesLocalMp4Engine: fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43')),
+        canRebuild: fs.existsSync(buildScriptPath),
+      };
+    }
+    const stat = fs.statSync(windowsZipPath);
+    let manifest: Record<string, unknown> = {};
+    if (
+      windowsManifestPath.startsWith(ROOT_DIR + path.sep) &&
+      fs.existsSync(windowsManifestPath)
+    ) {
+      try {
+        manifest = JSON.parse(fs.readFileSync(windowsManifestPath, 'utf-8'));
+      } catch {
+        manifest = {};
+      }
+    }
+    return {
+      ready: true,
+      building: Boolean(activeWindowsBuild),
+      filename: WINDOWS_OFFLINE_ZIP_NAME,
+      sizeBytes: stat.size,
+      sizeMb: Number((stat.size / (1024 * 1024)).toFixed(2)),
+      fileCount: Number(manifest.fileCount || 0),
+      builtAt: typeof manifest.builtAt === 'string' ? manifest.builtAt : stat.mtime.toISOString(),
+      includesSamples: Array.isArray(manifest.includesSamples)
+        ? (manifest.includesSamples as string[])
+        : ['Cleopatra VII', 'Sun Wukong'],
+      includesLocalMp4Engine: Boolean(
+        manifest.includesLocalMp4Engine ?? fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43')),
+      ),
+      canRebuild: fs.existsSync(buildScriptPath),
+    };
+  };
+
+  app.get('/api/export/windows-offline-package/status', (_req: Request, res: Response) => {
+    res.json(readWindowsPackageStatus());
+  });
+
+  app.get('/api/export/windows-offline-package', (_req: Request, res: Response) => {
+    if (!windowsZipPath.startsWith(ROOT_DIR + path.sep) || !fs.existsSync(windowsZipPath)) {
+      res.status(404).json({
+        error: 'Windows offline package has not been built yet. Click "Build Windows Package" first.',
+      });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/zip');
+    res.download(windowsZipPath, WINDOWS_OFFLINE_ZIP_NAME);
+  });
+
+  app.post('/api/export/windows-offline-package/build', async (_req: Request, res: Response) => {
+    if (!buildScriptPath.startsWith(ROOT_DIR + path.sep) || !fs.existsSync(buildScriptPath)) {
+      res.status(404).json({ error: 'Offline packager script is not available in this runtime.' });
+      return;
+    }
+    if (!activeWindowsBuild) {
+      activeWindowsBuild = new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        const tsxBin = path.resolve(
+          ROOT_DIR,
+          'node_modules',
+          '.bin',
+          process.platform === 'win32' ? 'tsx.cmd' : 'tsx',
+        );
+        const cmd = fs.existsSync(tsxBin) ? tsxBin : 'npx';
+        const args = fs.existsSync(tsxBin)
+          ? [buildScriptPath]
+          : ['--yes', 'tsx', buildScriptPath];
+        const child = spawn(cmd, args, {
+          cwd: ROOT_DIR,
+          shell: false,
+          env: { ...process.env },
+        });
+        let stderr = '';
+        child.stderr.on('data', (chunk: Buffer) => {
+          stderr += chunk.toString();
+        });
+        child.on('close', (code) => {
+          resolve(
+            code === 0
+              ? { ok: true }
+              : { ok: false, error: stderr.trim().slice(-300) || `Packager exited with code ${code}` },
+          );
+        });
+        child.on('error', (err) => {
+          resolve({ ok: false, error: err.message });
+        });
+      }).finally(() => {
+        activeWindowsBuild = null;
+      });
+    }
+
+    const result = await activeWindowsBuild;
+    if (!result.ok) {
+      res.status(500).json({ error: result.error || 'Failed to build Windows offline package.' });
+      return;
+    }
+    res.json(readWindowsPackageStatus());
   });
 
   // Mount Vite middleware in dev or static dist/ in production

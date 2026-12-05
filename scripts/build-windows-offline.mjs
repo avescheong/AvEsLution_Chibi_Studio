@@ -1,51 +1,133 @@
 /**
- * AvEsLuTion What-If-Born Chibi Studio — Windows Offline Packager
- * Bundles dist/, server.js, runtime node_modules/, engine_v43/ (if present),
- * start_chibi_studio.bat, README_OFFLINE.txt, and a distributable .zip archive.
- * Usage: npm run build:win (or bun run build:win)
+ * AvEsLuTion What-If-Born Chibi Studio — Cross-Platform Windows Offline Packager
+ *
+ * Builds a completely self-contained Windows offline bundle requiring ONLY Node.js 18+
+ * (zero `npm install`, zero internet connection, zero secrets embedded):
+ *   - release_windows_offline/
+ *   - AvEsLuTion_Chibi_Studio_Windows_Offline.zip
+ *
+ * Usage: npm run build:win  (or: npx tsx scripts/build-windows-offline.mjs)
  */
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  WINDOWS_OFFLINE_ROOT_FOLDER,
+  WINDOWS_OFFLINE_ZIP_NAME,
+  buildDeflateZip,
+  buildSetupMp4RendererBat,
+  buildStartStudioBat,
+  buildWindowsReadmeTxt,
+  shouldIncludeInWindowsOfflinePackage,
+} from '../src/utils/windowsOfflinePackager.ts';
 
 const ROOT = process.cwd();
 const RELEASE_DIR = path.resolve(ROOT, 'release_windows_offline');
-const ZIP_PATH = path.resolve(ROOT, 'AvEsLuTion_Chibi_Studio_Windows_Offline.zip');
+const ZIP_PATH = path.resolve(ROOT, WINDOWS_OFFLINE_ZIP_NAME);
+const skipVite = process.argv.includes('--skip-vite');
 
-const rootPkg = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'package.json'), 'utf-8'));
-const runtimeDeps = {
-  '@google/genai': rootPkg.dependencies?.['@google/genai'] || '^3.6.1',
-  dotenv: rootPkg.dependencies?.dotenv || '^17.2.3',
-  express: rootPkg.dependencies?.express || '^4.21.2',
-};
+function runTool(cmd, args, cwd) {
+  execFileSync(cmd, args, {
+    stdio: 'inherit',
+    cwd,
+    env: { ...process.env, NODE_ENV: 'production' },
+  });
+}
 
-console.log('[AvEsLuTion] Building production Vite frontend...');
-execSync('npm run build', { stdio: 'inherit', cwd: ROOT });
+function resolveBin(name) {
+  const ext = process.platform === 'win32' ? '.cmd' : '';
+  const localBin = path.resolve(ROOT, 'node_modules', '.bin', `${name}${ext}`);
+  return fs.existsSync(localBin) ? localBin : name;
+}
 
+function copyFilteredDir(srcRoot, dstRoot, relPrefix = '') {
+  const items = fs.readdirSync(srcRoot, { withFileTypes: true });
+  for (const item of items) {
+    const relPosix = relPrefix ? `${relPrefix}/${item.name}` : item.name;
+    if (!shouldIncludeInWindowsOfflinePackage(relPosix)) continue;
+    const srcPath = path.join(srcRoot, item.name);
+    const dstPath = path.join(dstRoot, item.name);
+    if (item.isDirectory()) {
+      fs.mkdirSync(dstPath, { recursive: true });
+      copyFilteredDir(srcPath, dstPath, relPosix);
+    } else if (item.isFile()) {
+      fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+      fs.copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
+function collectFilesForZip(dirPath, zipPrefix, out) {
+  const items = fs.readdirSync(dirPath, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  for (const item of items) {
+    const fullPath = path.join(dirPath, item.name);
+    const entryName = `${zipPrefix}/${item.name}`;
+    if (item.isDirectory()) {
+      collectFilesForZip(fullPath, entryName, out);
+    } else if (item.isFile()) {
+      const stat = fs.statSync(fullPath);
+      out.push({
+        name: entryName,
+        data: fs.readFileSync(fullPath),
+        mtime: stat.mtime,
+      });
+    }
+  }
+}
+
+// 1. Build production Vite frontend (unless --skip-vite & dist/ already exists)
+const distDir = path.resolve(ROOT, 'dist');
+if (!skipVite || !fs.existsSync(path.join(distDir, 'index.html'))) {
+  console.log('[AvEsLuTion] Building production Vite frontend (dist/)...');
+  runTool(resolveBin('vite'), ['build'], ROOT);
+} else {
+  console.log('[AvEsLuTion] Reusing existing production dist/ build.');
+}
+
+// 2. Stage clean release directory
 console.log(`[AvEsLuTion] Staging Windows offline bundle at ${RELEASE_DIR}...`);
 fs.rmSync(RELEASE_DIR, { recursive: true, force: true });
 fs.mkdirSync(RELEASE_DIR, { recursive: true });
 
-console.log('[AvEsLuTion] Bundling Express server.ts -> release_windows_offline/server.js via esbuild...');
-execSync(
-  'npx esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=release_windows_offline/server.js',
-  { stdio: 'inherit', cwd: ROOT },
+// 3. Bundle Express server.ts + all runtime JS dependencies into a SINGLE self-contained server.cjs
+//    (Marks `vite` external since it is only dynamically imported in dev mode, never when NODE_ENV=production.)
+console.log('[AvEsLuTion] Bundling standalone offline server -> release_windows_offline/server.cjs...');
+runTool(
+  resolveBin('esbuild'),
+  [
+    'server.ts',
+    '--bundle',
+    '--platform=node',
+    '--format=cjs',
+    '--target=node18',
+    '--external:vite',
+    '--outfile=release_windows_offline/server.cjs',
+  ],
+  ROOT,
 );
 
-fs.cpSync(path.resolve(ROOT, 'dist'), path.join(RELEASE_DIR, 'dist'), { recursive: true });
-if (fs.existsSync(path.resolve(ROOT, '.env.example'))) {
-  fs.copyFileSync(path.resolve(ROOT, '.env.example'), path.join(RELEASE_DIR, '.env.example'));
+// 4. Copy filtered dist/ (excludes scratch assets/aistudio/ and any secret files)
+console.log('[AvEsLuTion] Copying offline frontend, audio SFX, comic FX, and working samples...');
+const stagedDist = path.join(RELEASE_DIR, 'dist');
+fs.mkdirSync(stagedDist, { recursive: true });
+copyFilteredDir(distDir, stagedDist);
+
+// 5. Copy .env.example ONLY (never .env or any live credentials)
+const envExample = path.resolve(ROOT, '.env.example');
+if (fs.existsSync(envExample)) {
+  fs.copyFileSync(envExample, path.join(RELEASE_DIR, '.env.example'));
 }
 
+// 6. Write minimal package.json (for convenience if a user runs `npm start`)
 const runtimePkg = {
-  name: 'aveslution-chibi-studio-offline',
+  name: 'aveslution-chibi-studio-windows-offline',
   private: true,
   version: '4.3.0',
-  type: 'module',
   scripts: {
-    start: 'node server.js',
+    start: 'node server.cjs',
   },
-  dependencies: runtimeDeps,
 };
 fs.writeFileSync(
   path.join(RELEASE_DIR, 'package.json'),
@@ -53,89 +135,61 @@ fs.writeFileSync(
   'utf-8',
 );
 
-console.log('[AvEsLuTion] Installing flat production node_modules into release_windows_offline/...');
-execSync('npm install --omit=dev --no-audit --no-fund', {
-  stdio: 'inherit',
-  cwd: RELEASE_DIR,
-});
-
+// 7. Copy local Python v4.3 rendering engine if present (excluding __pycache__ / *.pyc)
 const engineDir = path.resolve(ROOT, 'engine_v43');
+let includesLocalMp4Engine = false;
 if (fs.existsSync(engineDir)) {
-  console.log('[AvEsLuTion] Copying engine_v43/ Python engine pack...');
-  fs.cpSync(engineDir, path.join(RELEASE_DIR, 'engine_v43'), {
-    recursive: true,
-    filter: (src) => !src.includes('__pycache__') && !src.endsWith('.pyc'),
-  });
-} else {
-  console.log('[AvEsLuTion] Note: engine_v43/ not found yet — copy engine_v43/ into release folder before local rendering.');
+  console.log('[AvEsLuTion] Bundling local Python v4.3 renderer (engine_v43/)...');
+  const stagedEngine = path.join(RELEASE_DIR, 'engine_v43');
+  fs.mkdirSync(stagedEngine, { recursive: true });
+  copyFilteredDir(engineDir, stagedEngine, 'engine_v43');
+  includesLocalMp4Engine = true;
 }
 
-const batContent = `@echo off
-cd /d "%~dp0"
-title AvEsLuTion What-If-Born Chibi Studio (v4.3)
-set NODE_ENV=production
-set PYTHONDONTWRITEBYTECODE=1
-echo ==================================================================
-echo   AvEsLuTion What-If-Born Chibi Studio - Offline Local Server
-echo ==================================================================
-where node >nul 2>&1
-if errorlevel 1 (
-  echo [Error] Node.js v18+ was not found on PATH.
-  echo Please install Node.js from https://nodejs.org/ and re-run this script.
-  pause
-  exit /b 1
-)
-if not exist node_modules (
-  echo Installing production Node dependencies...
-  call npm install --omit=dev
-)
-python -c "import cairo, cv2, numpy, scipy, pyphen" >nul 2>&1
-if errorlevel 1 (
-  echo [Notice] Local Python render packages missing. Run once if using local MP4 export:
-  echo   pip install pycairo opencv-python numpy scipy pyphen
-)
-echo Starting Chibi Studio on http://localhost:3000 ...
-start "" /b cmd /c "timeout /t 2 /nobreak >nul & start \"\" http://localhost:3000"
-node server.js
-pause
-`;
-
-fs.writeFileSync(path.join(RELEASE_DIR, 'start_chibi_studio.bat'), batContent, 'utf-8');
-
-const readmeContent = `AvEsLuTion What-If-Born Chibi Studio (v4.3) — Windows Offline Package
-====================================================================
-
-1. PREREQUISITES
-   - Node.js v18 or newer (required to run the local Studio server).
-   - Optional (only needed for local v4.3 Python MP4 video rendering in Step 9: Export):
-     * Python 3 with packages: pip install pycairo opencv-python numpy scipy pyphen
-     * FFmpeg on your system PATH
-
-2. HOW TO RUN OFFLINE
-   - Double-click start_chibi_studio.bat
-   - Your browser will automatically open http://localhost:3000 once the server starts.
-   - All runtime Node dependencies are pre-bundled in node_modules/ — no internet required.
-
-3. GEMINI BRIDGE VS. DIRECT API MODE (OPTIONAL)
-   - The Studio works out of the box offline in "Gemini Bridge" mode (toggleable in the top bar).
-   - To enable "API" mode, copy .env.example to .env and set GEMINI_API_KEY.
-`;
-
-fs.writeFileSync(path.join(RELEASE_DIR, 'README_OFFLINE.txt'), readmeContent, 'utf-8');
-
-console.log(`[AvEsLuTion] Creating archive ${path.basename(ZIP_PATH)}...`);
-fs.rmSync(ZIP_PATH, { force: true });
-execFileSync(
-  'powershell',
-  [
-    '-NoProfile',
-    '-Command',
-    `Compress-Archive -Path '${RELEASE_DIR.replace(/'/g, "''")}' -DestinationPath '${ZIP_PATH.replace(/'/g, "''")}' -Force`,
-  ],
-  { stdio: 'inherit', cwd: ROOT },
+// 8. Write Windows CRLF launchers & README
+const builtAtIso = new Date().toISOString();
+fs.writeFileSync(path.join(RELEASE_DIR, 'start_chibi_studio.bat'), buildStartStudioBat(), 'utf-8');
+fs.writeFileSync(
+  path.join(RELEASE_DIR, 'setup_mp4_renderer.bat'),
+  buildSetupMp4RendererBat(),
+  'utf-8',
+);
+fs.writeFileSync(
+  path.join(RELEASE_DIR, 'README_WINDOWS_OFFLINE.txt'),
+  buildWindowsReadmeTxt({ builtAtIso, version: '4.3' }),
+  'utf-8',
 );
 
-console.log('[AvEsLuTion] Windows offline bundle ready:');
-console.log(`  Folder: ${RELEASE_DIR}`);
+// 9. Package everything into a single DEFLATE .zip archive with a clean top-level folder
+console.log(`[AvEsLuTion] Packing ${WINDOWS_OFFLINE_ZIP_NAME} (DEFLATE)...`);
+const zipEntries = [];
+collectFilesForZip(RELEASE_DIR, WINDOWS_OFFLINE_ROOT_FOLDER, zipEntries);
+
+const zipBuffer = buildDeflateZip(zipEntries);
+const tmpZipPath = `${ZIP_PATH}.tmp`;
+fs.writeFileSync(tmpZipPath, zipBuffer);
+fs.renameSync(tmpZipPath, ZIP_PATH);
+
+const manifest = {
+  filename: WINDOWS_OFFLINE_ZIP_NAME,
+  rootFolder: WINDOWS_OFFLINE_ROOT_FOLDER,
+  version: '4.3.0',
+  builtAt: builtAtIso,
+  fileCount: zipEntries.length,
+  sizeBytes: zipBuffer.length,
+  sizeMb: Number((zipBuffer.length / (1024 * 1024)).toFixed(2)),
+  requiresNodeInstallOnly: true,
+  requiresNpmInstall: false,
+  includesSamples: ['Cleopatra VII', 'Sun Wukong'],
+  includesLocalMp4Engine,
+};
+fs.writeFileSync(
+  path.join(RELEASE_DIR, 'PACKAGE_MANIFEST.json'),
+  JSON.stringify(manifest, null, 2) + '\n',
+  'utf-8',
+);
+
+console.log('[AvEsLuTion] Windows offline package ready:');
+console.log(`  Folder:   ${RELEASE_DIR}`);
 console.log(`  Launcher: ${path.join(RELEASE_DIR, 'start_chibi_studio.bat')}`);
-console.log(`  Zip: ${ZIP_PATH}`);
+console.log(`  Archive:  ${ZIP_PATH} (${manifest.sizeMb} MB, ${manifest.fileCount} files)`);

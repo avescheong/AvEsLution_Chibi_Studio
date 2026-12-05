@@ -11,8 +11,10 @@ import {
   FileJson,
   FileText,
   Film,
+  Laptop,
   Monitor,
   PlayCircle,
+  RefreshCw,
   Smartphone,
   Square,
   Terminal,
@@ -62,11 +64,32 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
   const [isStartingRender, setIsStartingRender] = useState(false);
   const [showLocalGuide, setShowLocalGuide] = useState(false);
 
+  // Windows Offline Studio Package (.zip) State
+  const [winPkgStatus, setWinPkgStatus] = useState<{
+    ready: boolean;
+    building: boolean;
+    filename: string;
+    sizeMb: number;
+    fileCount: number;
+    builtAt: string | null;
+    includesSamples: string[];
+    includesLocalMp4Engine: boolean;
+    canRebuild: boolean;
+  } | null>(null);
+  const [isBuildingWinPkg, setIsBuildingWinPkg] = useState(false);
+  const [winPkgError, setWinPkgError] = useState<string | null>(null);
+
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
       .then((data) => setHealth(data))
       .catch(() => setHealth(null));
+    fetch('/api/export/windows-offline-package/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setWinPkgStatus(data);
+      })
+      .catch(() => setWinPkgStatus(null));
   }, []);
 
   useEffect(() => {
@@ -306,6 +329,28 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
   const localMp4Ready = Boolean(
     health?.pythonReady && health?.ffmpegReady && health?.pythonDepsReady && health?.engineScriptsReady,
   );
+
+  const handleBuildWindowsOfflinePackage = async () => {
+    if (isBuildingWinPkg) return;
+    playUiClick('confirm');
+    setIsBuildingWinPkg(true);
+    setWinPkgError(null);
+    try {
+      const res = await fetch('/api/export/windows-offline-package/build', {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWinPkgError(data?.error || 'Could not build Windows offline package.');
+      } else {
+        setWinPkgStatus(data);
+      }
+    } catch (err) {
+      setWinPkgError(err instanceof Error ? err.message : 'Network error building package.');
+    } finally {
+      setIsBuildingWinPkg(false);
+    }
+  };
 
   return (
     <section aria-labelledby="step6-heading" className="space-y-6">
@@ -792,6 +837,114 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
               {copiedKey === 'handoff' ? 'Copied Notes' : 'Copy Production Notes'}
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Option 3: Standalone Windows Offline Studio Package (.zip) */}
+      <div
+        data-testid="windows-offline-package-card"
+        className="studio-card rounded-2xl p-5 sm:p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-400">
+              <Laptop className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-semibold">Option 3 · Run Studio Offline on Windows</span>
+            </div>
+            <h2 className="font-display text-lg font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
+              Windows Offline Studio Package (.zip)
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+              Download the complete Studio app to your Windows 10/11 PC — includes standalone server, both working samples (Cleopatra VII &amp; Sun Wukong), SFX &amp; Comic FX assets, and 1-click launcher with zero <span className="font-mono">npm install</span>.
+            </p>
+          </div>
+
+          {winPkgStatus?.ready && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 font-mono text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300 shrink-0">
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Ready · {winPkgStatus.sizeMb} MB
+              {winPkgStatus.fileCount > 0 ? ` · ${winPkgStatus.fileCount} files` : ''}
+            </span>
+          )}
+        </div>
+
+        {/* 3-Step Windows Quick Start */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
+            <div className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
+              01 · Extract Folder
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Right-click the downloaded <span className="font-mono text-slate-800 dark:text-slate-200">.zip</span> and choose <strong>Extract All</strong> (e.g. <span className="font-mono text-slate-800 dark:text-slate-200">C:\AvEsLuTion_Studio\</span>).
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
+            <div className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
+              02 · Double-Click Launcher
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Run <span className="font-mono text-slate-800 dark:text-slate-200">start_chibi_studio.bat</span> (only requires Node.js 18+; zero internet or <span className="font-mono">npm install</span>).
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
+            <div className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
+              03 · Create Offline
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Browser opens <span className="font-mono text-slate-800 dark:text-slate-200">localhost:3000</span> automatically. Optional <span className="font-mono text-slate-800 dark:text-slate-200">setup_mp4_renderer.bat</span> enables local 1080p MP4s.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row gap-3">
+            {winPkgStatus?.ready ? (
+              <a
+                href="/api/export/windows-offline-package"
+                download={winPkgStatus.filename}
+                data-testid="download-windows-offline-btn"
+                onClick={() => playUiClick('confirm')}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:text-slate-950 dark:hover:bg-indigo-400 shadow-sm shadow-indigo-600/20 active:scale-[0.99] transition-all whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Download Windows Offline Package (.zip)</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled={isBuildingWinPkg || winPkgStatus?.canRebuild === false}
+                data-testid="build-windows-offline-btn"
+                onClick={handleBuildWindowsOfflinePackage}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 shrink-0 ${isBuildingWinPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{isBuildingWinPkg ? 'Building Windows Package…' : 'Build Windows Offline Package (.zip)'}</span>
+              </button>
+            )}
+
+            {winPkgStatus?.ready && winPkgStatus.canRebuild && (
+              <button
+                type="button"
+                disabled={isBuildingWinPkg}
+                onClick={handleBuildWindowsOfflinePackage}
+                className="sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isBuildingWinPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{isBuildingWinPkg ? 'Rebuilding…' : 'Rebuild Package'}</span>
+              </button>
+            )}
+          </div>
+
+          {winPkgError && (
+            <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+              <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{winPkgError}</span>
+            </div>
+          )}
+
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Zero API keys or personal secrets are ever bundled — includes <span className="font-mono">.env.example</span> only, standalone <span className="font-mono">server.cjs</span>, pre-built offline UI, and <span className="font-mono">README_WINDOWS_OFFLINE.txt</span>.
+          </p>
         </div>
       </div>
     </section>

@@ -39,6 +39,14 @@ import {
   resolveVectorPropMeta,
   wrapTextToLines,
 } from './stageFrameMath';
+import {
+  buildDeflateZip,
+  buildSetupMp4RendererBat,
+  buildStartStudioBat,
+  buildWindowsReadmeTxt,
+  getPythonCandidates,
+  shouldIncludeInWindowsOfflinePackage,
+} from './windowsOfflinePackager';
 import { buildCaptionsSrt, buildProjectZipBundle, buildZipArchive, crc32 } from './zip';
 import {
   auditBridgeExportSafety,
@@ -1696,4 +1704,55 @@ test('Rebuilt Sun Wukong working sample has real narrated VO, 9 grounded Stage P
   assert.ok(presets.size >= 5, 'Expected rich camera preset variety across shots');
   assert.ok(parallaxes.size >= 5, 'Expected rich parallax atmosphere variety across shots');
 });
+
+test('Windows offline packager resolves win32/posix Python, blocks secrets/scratch assets, emits CRLF .bat launchers, and creates valid DEFLATE PKZIP', () => {
+  const winPy = getPythonCandidates('win32');
+  assert.equal(winPy[0].cmd, 'python');
+  assert.equal(winPy[1].cmd, 'py');
+  assert.deepEqual(winPy[1].prefixArgs, ['-3']);
+  const linuxPy = getPythonCandidates('linux');
+  assert.equal(linuxPy[0].cmd, 'python3');
+
+  // Strict security & cleanliness filters
+  assert.equal(shouldIncludeInWindowsOfflinePackage('.env'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('.env.local'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('.env.example'), true);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('.git/config'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('node_modules/express/index.js'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('engine_v43/scripts/__pycache__/engine.cpython-311.pyc'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('assets/aistudio/image_123.png'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('assets/sfx/boom.wav'), true);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('samples/sun_wukong_working_sample.json'), true);
+
+  // CRLF Windows launcher checks (zero npm install, runs server.cjs)
+  const startBat = buildStartStudioBat();
+  assert.ok(startBat.includes('\r\n'), 'start_chibi_studio.bat must use Windows CRLF line endings');
+  assert.ok(!/[^\r]\n/.test(startBat), 'start_chibi_studio.bat must not contain bare LF newlines');
+  assert.ok(startBat.includes('server.cjs'));
+  assert.ok(startBat.includes('NODE_ENV=production'));
+  assert.ok(!startBat.includes('npm install'));
+
+  const setupBat = buildSetupMp4RendererBat();
+  assert.ok(setupBat.includes('\r\n') && !/[^\r]\n/.test(setupBat));
+  assert.ok(setupBat.includes('pycairo'));
+
+  const readme = buildWindowsReadmeTxt({ builtAtIso: '2026-12-05T00:00:00.000Z' });
+  assert.ok(readme.includes('\r\n') && !/[^\r]\n/.test(readme));
+  assert.ok(readme.includes('start_chibi_studio.bat'));
+
+  // Pure cross-platform DEFLATE PKZIP builder verification
+  const textPayload = Buffer.from('AvEsLuTion Offline Studio '.repeat(40), 'utf8');
+  const zipBuf = buildDeflateZip([
+    { name: 'AvEsLuTion_Chibi_Studio_Windows/README.txt', data: textPayload },
+    { name: 'AvEsLuTion_Chibi_Studio_Windows/tiny.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+  ]);
+  // Local header signature PK\x03\x04 and EOCD signature PK\x05\x06
+  assert.equal(zipBuf.readUInt32LE(0), 0x04034b50);
+  assert.equal(zipBuf.readUInt32LE(zipBuf.length - 22), 0x06054b50);
+  assert.equal(zipBuf.readUInt16LE(zipBuf.length - 12), 2);
+  // Text file should have been compressed with DEFLATE (method 8)
+  assert.equal(zipBuf.readUInt16LE(8), 8);
+  assert.ok(zipBuf.length < textPayload.length, 'DEFLATE should compress repetitive text payload');
+});
+
 
