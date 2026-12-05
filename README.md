@@ -2,6 +2,9 @@
 
 A commercial-grade, 9-step visual production studio for creating **“What If You Were Born as…?”** animated Chibi documentary videos for YouTube (`16:9`) and Shorts (`9:16`), powered by a **Gemini Bridge** (zero-API-key copy-and-paste workflow) or optional **Direct Gemini API** mode, plus a sealed local **v4.3 Python/Cairo/FFmpeg** render engine.
 
+- **Product Landing Page**: [avescheong.github.io/AvEsLution_Chibi_Studio](https://avescheong.github.io/AvEsLution_Chibi_Studio/) (hosted via GitHub Pages from `Product_website/`)
+- **Aves Cheong Ecosystem Hub**: [avescheong.github.io/GitHub_Aves_Cheong](https://avescheong.github.io/GitHub_Aves_Cheong/)
+
 ---
 
 ## What’s New (Recent Studio Updates)

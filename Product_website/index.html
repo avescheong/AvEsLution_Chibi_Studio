@@ -1,0 +1,2713 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AvEsLuTion What-If-Born Chibi Studio</title>
+  <meta name="description" content="A nine-step local production studio for animated Chibi documentaries in 16:9 YouTube and 9:16 Shorts formats, with zero API keys required and local 1080p Python rendering." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-body: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+      /* Palette derived from Chibi Studio dark/light surfaces + warm imperial amber */
+      --bg-dark: #080C16;
+      --bg-dark-elevated: #0F1626;
+      --bg-dark-subtle: #141D32;
+
+      /* Adaptive editorial body surfaces (White Default + Studio Dark toggle) */
+      --surface-primary: #FFFFFF;
+      --surface-secondary: #F6F7F9;
+      --ink-primary: #0F172A;
+      --ink-muted: #475569;
+      --border-surface: rgba(15, 23, 42, 0.1);
+      --header-light-bg: rgba(255, 255, 255, 0.94);
+
+      --ink-light: #F8FAFC;
+      --ink-light-muted: #94A3B8;
+
+      --accent: #D97706;
+      --accent-hover: #B45309;
+      --accent-bright: #F59E0B;
+      --accent-bright-hover: #FBBF24;
+      --accent-tint: rgba(217, 119, 6, 0.08);
+      --accent-tint-strong: rgba(217, 119, 6, 0.15);
+
+      --border-dark: rgba(148, 163, 184, 0.18);
+
+      /* Strict 3-size body scale below hero */
+      --text-heading: clamp(1.875rem, 3.1vw, 2.625rem);
+      --text-body: 1.0625rem;
+      --text-sm: 0.875rem;
+
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --container: 1180px;
+    }
+
+    body.theme-dark {
+      --surface-primary: #0B1120;
+      --surface-secondary: #0F172A;
+      --ink-primary: #F8FAFC;
+      --ink-muted: #94A3B8;
+      --border-surface: rgba(148, 163, 184, 0.16);
+      --header-light-bg: rgba(11, 17, 32, 0.94);
+      --accent-tint: rgba(245, 158, 11, 0.12);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      font-family: var(--font-body);
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      background-color: var(--bg-dark);
+      color: var(--ink-primary);
+    }
+
+    body {
+      font-family: var(--font-body);
+      font-size: var(--text-body);
+      line-height: 1.6;
+      overflow-x: hidden;
+      background-color: var(--surface-primary);
+      color: var(--ink-primary);
+      transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--accent-bright);
+      outline-offset: 3px;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--container);
+      margin-inline: auto;
+      padding-inline: clamp(1.25rem, 4vw, 2.5rem);
+    }
+
+    /* ==================== STICKY NAVIGATION ==================== */
+    .site-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      background-color: rgba(8, 12, 22, 0.0);
+      border-bottom: 1px solid transparent;
+      color: var(--ink-light);
+      transition: background-color 220ms var(--ease-out),
+                  border-color 220ms var(--ease-out),
+                  color 220ms var(--ease-out),
+                  backdrop-filter 220ms var(--ease-out);
+    }
+
+    .site-header.is-scrolled-dark {
+      background-color: rgba(8, 12, 22, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom-color: rgba(148, 163, 184, 0.14);
+    }
+
+    .site-header.is-light {
+      background-color: var(--header-light-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom-color: var(--border-surface);
+      color: var(--ink-primary);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.25rem;
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-family: var(--font-display);
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+      border-radius: 7px;
+      overflow: hidden;
+    }
+
+    .brand-accent {
+      color: var(--accent-bright);
+      transition: color 200ms var(--ease-out);
+    }
+
+    .site-header.is-light .brand-accent {
+      color: var(--accent);
+    }
+
+    body.theme-dark .site-header.is-light .brand-accent {
+      color: var(--accent-bright);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: clamp(1rem, 1.8vw, 1.65rem);
+      list-style: none;
+    }
+
+    .nav-links a {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      opacity: 0.82;
+      white-space: nowrap;
+      transition: opacity 180ms var(--ease-out), color 180ms var(--ease-out);
+    }
+
+    .nav-links a:hover {
+      opacity: 1;
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .icon-toggle {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.82;
+      transition: opacity 180ms var(--ease-out), background-color 180ms var(--ease-out);
+    }
+
+    .icon-toggle:hover {
+      opacity: 1;
+      background-color: rgba(148, 163, 184, 0.16);
+    }
+
+    .nav-action {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--accent-bright);
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      transition: color 180ms var(--ease-out), transform 180ms var(--ease-out);
+    }
+
+    .site-header.is-light .nav-action {
+      color: var(--accent);
+    }
+
+    body.theme-dark .site-header.is-light .nav-action {
+      color: var(--accent-bright);
+    }
+
+    .nav-action:hover {
+      transform: translateX(2px);
+    }
+
+    .menu-toggle {
+      display: none;
+      width: 40px;
+      height: 40px;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+    }
+
+    .mobile-drawer {
+      display: none;
+      position: fixed;
+      inset: 68px 0 auto 0;
+      background-color: var(--bg-dark-elevated);
+      color: var(--ink-light);
+      border-bottom: 1px solid var(--border-dark);
+      padding: 1.5rem clamp(1.25rem, 4vw, 2.5rem) 2rem;
+      z-index: 49;
+    }
+
+    .mobile-drawer.is-open {
+      display: block;
+    }
+
+    .mobile-drawer.is-light {
+      background-color: var(--surface-primary);
+      color: var(--ink-primary);
+      border-bottom-color: var(--border-surface);
+    }
+
+    .mobile-drawer ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .mobile-drawer a {
+      display: block;
+      font-size: var(--text-body);
+      font-weight: 500;
+      padding-block: 0.25rem;
+    }
+
+    /* ==================== HERO SECTION (TIGHT ABOVE-THE-FOLD FRAMING) ==================== */
+    .hero {
+      position: relative;
+      background-color: var(--bg-dark);
+      background-image:
+        radial-gradient(ellipse 72% 45% at 50% 0%, rgba(217, 119, 6, 0.16), transparent 66%),
+        radial-gradient(ellipse 55% 38% at 85% 22%, rgba(96, 165, 250, 0.08), transparent 64%);
+      color: var(--ink-light);
+      padding-top: clamp(5.25rem, 7vw, 6.25rem);
+      padding-bottom: clamp(3rem, 5vw, 4.5rem);
+    }
+
+    .hero-copy {
+      max-width: 880px;
+      margin-inline: auto;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .hero h1 {
+      font-family: var(--font-display);
+      font-size: clamp(2.6rem, 5.4vw, 4.5rem);
+      font-weight: 800;
+      line-height: 0.98;
+      letter-spacing: -0.036em;
+      color: var(--ink-light);
+      max-width: 16ch;
+      text-wrap: balance;
+    }
+
+    .hero-subtitle {
+      margin-top: 1rem;
+      font-size: var(--text-body);
+      line-height: 1.55;
+      color: var(--ink-light-muted);
+      max-width: 54ch;
+    }
+
+    .primary-cta {
+      margin-top: 1.35rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      padding: 0.8rem 1.65rem;
+      border-radius: 999px;
+      background-color: var(--accent-bright);
+      color: #080C16;
+      font-size: var(--text-sm);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      transition: background-color 180ms var(--ease-out), transform 180ms var(--ease-out);
+    }
+
+    .primary-cta:hover {
+      background-color: var(--accent-bright-hover);
+      transform: translateY(-1px);
+    }
+
+    /* ==================== INTERACTIVE STAGE PREVIEW ==================== */
+    .stage-wrapper {
+      margin-top: clamp(1.75rem, 3vw, 2.35rem);
+      max-width: 980px;
+      margin-inline: auto;
+    }
+
+    .stage-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      border-bottom: 1px solid var(--border-dark);
+      margin-bottom: 0.9rem;
+    }
+
+    .episode-tabs {
+      display: flex;
+      align-items: center;
+      gap: 1.75rem;
+      overflow-x: auto;
+    }
+
+    .episode-tab {
+      position: relative;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink-light-muted);
+      padding: 0.5rem 0 0.85rem;
+      white-space: nowrap;
+      transition: color 180ms var(--ease-out);
+    }
+
+    .episode-tab:hover {
+      color: var(--ink-light);
+    }
+
+    .episode-tab[aria-selected="true"] {
+      color: var(--ink-light);
+    }
+
+    .episode-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background-color: var(--accent-bright);
+    }
+
+    .stage-toolbar .segmented-control {
+      margin-bottom: 0.5rem;
+    }
+
+    .segmented-control {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--bg-dark-elevated);
+      border: 1px solid var(--border-dark);
+      border-radius: 999px;
+      padding: 3px;
+    }
+
+    .segmented-option {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink-light-muted);
+      padding: 0.3rem 0.85rem;
+      border-radius: 999px;
+      transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+      white-space: nowrap;
+    }
+
+    .segmented-option[aria-pressed="true"] {
+      background-color: var(--accent-bright);
+      color: #080C16;
+    }
+
+    .stage-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      max-height: min(460px, 50vh);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background-color: var(--bg-dark-elevated);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.52);
+    }
+
+    .stage-image {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 22%;
+      transition: opacity 220ms var(--ease-out), transform 1200ms var(--ease-out);
+    }
+
+    .stage-frame.is-playing .stage-image {
+      transform: scale(1.045);
+    }
+
+    /* 9:16 Safe Guide Overlay */
+    .safe-guide {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 220ms var(--ease-out);
+      display: grid;
+      grid-template-columns: 1fr 31.64% 1fr;
+    }
+
+    .stage-frame.show-short-guide .safe-guide {
+      opacity: 1;
+    }
+
+    .safe-mask {
+      background-color: rgba(8, 12, 22, 0.68);
+      backdrop-filter: blur(2px);
+    }
+
+    .safe-window {
+      border-inline: 2px dashed rgba(245, 158, 11, 0.9);
+      position: relative;
+    }
+
+    /* Karaoke Caption Overlay */
+    .stage-scrim {
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 48%;
+      background: linear-gradient(to top, rgba(8, 12, 22, 0.92) 0%, rgba(8, 12, 22, 0.5) 55%, transparent 100%);
+      pointer-events: none;
+    }
+
+    .stage-captions {
+      position: absolute;
+      left: 50%;
+      bottom: clamp(0.85rem, 2.4vw, 1.45rem);
+      transform: translateX(-50%);
+      width: min(88%, 680px);
+      text-align: center;
+      pointer-events: none;
+      transition: width 220ms var(--ease-out);
+    }
+
+    .stage-frame.show-short-guide .stage-captions {
+      width: min(30%, 280px);
+    }
+
+    .caption-line {
+      font-family: var(--font-display);
+      font-size: clamp(1rem, 2vw, 1.45rem);
+      font-weight: 700;
+      line-height: 1.25;
+      color: #FFFFFF;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+    }
+
+    .caption-word {
+      display: inline-block;
+      margin-inline: 0.14em;
+      color: rgba(255, 255, 255, 0.88);
+      transition: color 140ms var(--ease-out), transform 140ms var(--ease-out);
+    }
+
+    .caption-word.is-active {
+      color: var(--accent-bright);
+      transform: scale(1.06);
+    }
+
+    /* Stage Playback Controls Bar */
+    .stage-controls {
+      margin-top: 0.85rem;
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+      padding: 0.7rem 1rem;
+      background-color: var(--bg-dark-elevated);
+      border: 1px solid var(--border-dark);
+      border-radius: var(--radius-md);
+    }
+
+    .play-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      background-color: var(--accent-bright);
+      color: #080C16;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 180ms var(--ease-out), transform 180ms var(--ease-out);
+    }
+
+    .play-btn:hover {
+      background-color: var(--accent-bright-hover);
+      transform: scale(1.04);
+    }
+
+    .stage-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .stage-meta-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .stage-scene-title {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink-light);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stage-time {
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+      white-space: nowrap;
+    }
+
+    .mute-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-light-muted);
+      flex-shrink: 0;
+      transition: color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+    }
+
+    .mute-btn:hover {
+      color: var(--ink-light);
+      background-color: rgba(148, 163, 184, 0.14);
+    }
+
+    .scrubber {
+      width: 100%;
+      height: 16px;
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .scrubber::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+
+    .scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: var(--accent-bright);
+      margin-top: -5px;
+      border: 2px solid #080C16;
+    }
+
+    .scrubber::-moz-range-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+
+    .scrubber::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: var(--accent-bright);
+      border: 2px solid #080C16;
+    }
+
+    /* ==================== SHARED EDITORIAL BANDS ==================== */
+    .band {
+      padding-block: clamp(4.5rem, 8vw, 7rem);
+      transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
+    }
+
+    .band-white {
+      background-color: var(--surface-primary);
+      color: var(--ink-primary);
+    }
+
+    .band-paper {
+      background-color: var(--surface-secondary);
+      color: var(--ink-primary);
+    }
+
+    .band-dark {
+      background-color: var(--bg-dark);
+      color: var(--ink-light);
+    }
+
+    .section-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      gap: clamp(1.5rem, 4vw, 4rem);
+      align-items: end;
+      margin-bottom: clamp(2.5rem, 5vw, 3.75rem);
+    }
+
+    h2 {
+      font-family: var(--font-display);
+      font-size: var(--text-heading);
+      font-weight: 700;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+
+    .section-lead {
+      font-size: var(--text-body);
+      color: var(--ink-muted);
+      max-width: 58ch;
+    }
+
+    .band-dark .section-lead {
+      color: var(--ink-light-muted);
+    }
+
+    h3 {
+      font-family: var(--font-display);
+      font-size: var(--text-body);
+      font-weight: 700;
+      line-height: 1.35;
+      letter-spacing: -0.015em;
+    }
+
+    /* ==================== SECTION 2: 9-STEP PIPELINE ==================== */
+    .pipeline-rail-wrap {
+      position: relative;
+      margin-bottom: clamp(2.25rem, 4.5vw, 3.25rem);
+    }
+
+    .pipeline-rail {
+      display: grid;
+      grid-template-columns: repeat(9, minmax(0, 1fr));
+      border-top: 1px solid var(--border-surface);
+      border-bottom: 1px solid var(--border-surface);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .pipeline-rail::-webkit-scrollbar {
+      display: none;
+    }
+
+    .step-tab {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.25rem;
+      padding: 1rem 0.75rem;
+      text-align: left;
+      color: var(--ink-muted);
+      transition: color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+      min-width: 108px;
+    }
+
+    .step-tab:hover {
+      color: var(--ink-primary);
+      background-color: var(--accent-tint);
+    }
+
+    .step-tab[aria-selected="true"] {
+      color: var(--ink-primary);
+      background-color: var(--accent-tint);
+    }
+
+    .step-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background-color: var(--accent);
+    }
+
+    body.theme-dark .step-tab[aria-selected="true"]::after {
+      background-color: var(--accent-bright);
+    }
+
+    .step-num {
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    body.theme-dark .step-num {
+      color: var(--accent-bright);
+    }
+
+    .step-label {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .pipeline-stage {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+      gap: clamp(2rem, 5vw, 4.5rem);
+      align-items: start;
+    }
+
+    .pipeline-detail h3 {
+      margin-bottom: 0.75rem;
+      color: var(--ink-primary);
+    }
+
+    .pipeline-detail p {
+      color: var(--ink-muted);
+      max-width: 56ch;
+      margin-bottom: 1.5rem;
+    }
+
+    .pipeline-points {
+      list-style: none;
+      border-top: 1px solid var(--border-surface);
+    }
+
+    .pipeline-points li {
+      padding-block: 0.85rem;
+      border-bottom: 1px solid var(--border-surface);
+      font-size: var(--text-body);
+      color: var(--ink-primary);
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
+    }
+
+    .pipeline-points li::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background-color: var(--accent);
+      flex-shrink: 0;
+      transform: translateY(-2px);
+    }
+
+    body.theme-dark .pipeline-points li::before {
+      background-color: var(--accent-bright);
+    }
+
+    .pipeline-pager {
+      margin-top: 1.35rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .pager-link {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--accent);
+      padding: 0.4rem 0;
+      transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+    }
+
+    body.theme-dark .pager-link {
+      color: var(--accent-bright);
+    }
+
+    .pager-link:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    .pager-count {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .pipeline-visual {
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background-color: var(--surface-secondary);
+      border: 1px solid var(--border-surface);
+    }
+
+    .pipeline-visual img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .pipeline-caption {
+      padding: 0.9rem 1.25rem;
+      border-top: 1px solid var(--border-surface);
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    /* Interactive 8-Pad Comic SFX Panel (for Step 3) */
+    .sfx-panel {
+      padding: 1.75rem;
+      background-color: var(--bg-dark);
+      color: var(--ink-light);
+    }
+
+    .sfx-panel-intro {
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+      margin-bottom: 1.25rem;
+    }
+
+    .sfx-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+
+    .sfx-pad {
+      padding: 0.95rem 0.6rem;
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-dark-elevated);
+      border: 1px solid var(--border-dark);
+      color: var(--ink-light);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      text-align: center;
+      transition: background-color 140ms var(--ease-out),
+                  border-color 140ms var(--ease-out),
+                  transform 140ms var(--ease-out);
+    }
+
+    .sfx-pad:hover {
+      border-color: var(--accent-bright);
+      background-color: var(--bg-dark-subtle);
+    }
+
+    .sfx-pad.is-triggered {
+      background-color: var(--accent-bright);
+      border-color: var(--accent-bright);
+      color: #080C16;
+      transform: scale(0.97);
+    }
+
+    .sfx-status {
+      margin-top: 1rem;
+      font-size: var(--text-sm);
+      color: var(--accent-bright);
+      min-height: 1.4em;
+    }
+
+    /* ==================== SECTION 3: CAPABILITIES ==================== */
+    .capabilities-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+      gap: clamp(2.5rem, 6vw, 5rem);
+      align-items: start;
+    }
+
+    .capabilities-sticky {
+      position: sticky;
+      top: 96px;
+    }
+
+    .capabilities-sticky h2 {
+      margin-bottom: 1.1rem;
+    }
+
+    .capabilities-sticky p {
+      color: var(--ink-muted);
+      margin-bottom: 2rem;
+      max-width: 48ch;
+    }
+
+    .capabilities-photo {
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid var(--border-surface);
+      box-shadow: 0 20px 44px rgba(15, 23, 42, 0.08);
+    }
+
+    .capabilities-photo img {
+      width: 100%;
+      aspect-ratio: 3 / 2;
+      object-fit: cover;
+    }
+
+    .feature-rows {
+      border-top: 1px solid var(--border-surface);
+    }
+
+    .feature-row {
+      padding-block: 1.65rem;
+      border-bottom: 1px solid var(--border-surface);
+    }
+
+    .feature-row h3 {
+      color: var(--ink-primary);
+      margin-bottom: 0.45rem;
+    }
+
+    .feature-row p {
+      color: var(--ink-muted);
+      max-width: 58ch;
+    }
+
+
+    /* ==================== BOLD INNOVATION: LIVE EPISODE PLANNER ==================== */
+    .planner-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: clamp(2rem, 5vw, 4.25rem);
+      align-items: start;
+    }
+
+    .planner-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .field-label {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .hero-input {
+      width: 100%;
+      padding: 0.8rem 1rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-surface);
+      background-color: var(--surface-primary);
+      color: var(--ink-primary);
+      font-family: var(--font-body);
+      font-size: var(--text-body);
+      transition: border-color 180ms var(--ease-out);
+    }
+
+    .hero-input:focus {
+      border-color: var(--accent);
+      outline: none;
+    }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.9rem;
+      margin-top: 0.15rem;
+    }
+
+    .preset-link {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--ink-muted);
+      border-bottom: 1px solid var(--border-surface);
+      padding-bottom: 1px;
+      transition: color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+    }
+
+    .preset-link:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .light-segmented {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      background-color: var(--surface-primary);
+      border: 1px solid var(--border-surface);
+      border-radius: 999px;
+      padding: 3px;
+      width: fit-content;
+      max-width: 100%;
+    }
+
+    .light-seg-opt {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink-muted);
+      padding: 0.35rem 0.85rem;
+      border-radius: 999px;
+      transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+      white-space: nowrap;
+    }
+
+    .light-seg-opt:hover {
+      color: var(--ink-primary);
+    }
+
+    .light-seg-opt[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    body.theme-dark .light-seg-opt[aria-pressed="true"] {
+      background-color: var(--accent-bright);
+      color: #080C16;
+    }
+
+    .planner-output {
+      background-color: var(--bg-dark);
+      color: var(--ink-light);
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-dark);
+      overflow: hidden;
+    }
+
+    .planner-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-bottom: 1px solid var(--border-dark);
+    }
+
+    .metric-cell {
+      padding: 1.05rem 1rem;
+      border-right: 1px solid var(--border-dark);
+    }
+
+    .metric-cell:last-child {
+      border-right: none;
+    }
+
+    .metric-val {
+      display: block;
+      font-family: var(--font-display);
+      font-size: var(--text-body);
+      font-weight: 700;
+      color: var(--accent-bright);
+    }
+
+    .metric-key {
+      display: block;
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+      margin-top: 0.15rem;
+    }
+
+    .prompt-box {
+      padding: 1.35rem 1.5rem;
+    }
+
+    .prompt-preview {
+      font-size: var(--text-sm);
+      line-height: 1.65;
+      color: #E2E8F0;
+      white-space: pre-wrap;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .prompt-footer {
+      padding: 1rem 1.5rem;
+      border-top: 1px solid var(--border-dark);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      background-color: var(--bg-dark-elevated);
+    }
+
+    .prompt-hint {
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+    }
+
+    .prompt-footer .primary-cta {
+      margin-top: 0;
+    }
+
+    /* ==================== SECTION 4: MODES COMPARISON ==================== */
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .modes-table {
+      width: 100%;
+      min-width: 720px;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    .modes-table th,
+    .modes-table td {
+      padding: 1.15rem 1.25rem;
+      border-bottom: 1px solid var(--border-surface);
+      vertical-align: top;
+      font-size: var(--text-sm);
+      line-height: 1.55;
+    }
+
+    .modes-table thead th {
+      font-family: var(--font-display);
+      font-size: var(--text-body);
+      font-weight: 700;
+      color: var(--ink-primary);
+      border-bottom: 2px solid var(--border-surface);
+      padding-top: 0.5rem;
+    }
+
+    .modes-table tbody th {
+      font-weight: 600;
+      color: var(--ink-primary);
+      width: 21%;
+    }
+
+    .modes-table td {
+      color: var(--ink-muted);
+      width: 26.3%;
+    }
+
+    .modes-table .col-featured {
+      background-color: var(--accent-tint);
+      color: var(--ink-primary);
+    }
+
+    .modes-table thead .col-featured {
+      color: var(--accent-hover);
+      border-bottom-color: var(--accent);
+    }
+
+    body.theme-dark .modes-table thead .col-featured {
+      color: var(--accent-bright);
+      border-bottom-color: var(--accent-bright);
+    }
+
+    /* ==================== SECTION 5: CLOSING CTA & INSTALL ==================== */
+    .install-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      gap: clamp(2.5rem, 5vw, 4.5rem);
+      align-items: center;
+    }
+
+    .install-copy h2 {
+      color: var(--ink-light);
+      margin-bottom: 1rem;
+    }
+
+    .install-copy p {
+      color: var(--ink-light-muted);
+      max-width: 50ch;
+    }
+
+    .install-note {
+      margin-top: 0.85rem;
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+      max-width: 50ch;
+    }
+
+    .install-commands {
+      background-color: var(--bg-dark-elevated);
+      border: 1px solid var(--border-dark);
+      border-radius: var(--radius-md);
+      padding: 1.5rem 1.75rem;
+    }
+
+    .command-row {
+      padding-block: 0.9rem;
+      border-bottom: 1px solid var(--border-dark);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .command-row:first-child {
+      padding-top: 0;
+    }
+
+    .command-row:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .command-label {
+      display: block;
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+      margin-bottom: 0.2rem;
+    }
+
+    .command-code {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink-light);
+      word-break: break-word;
+    }
+
+    .copy-mini {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--accent-bright);
+      padding: 0.35rem 0.65rem;
+      border-radius: var(--radius-sm);
+      flex-shrink: 0;
+      transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+    }
+
+    .copy-mini:hover {
+      background-color: rgba(245, 158, 11, 0.14);
+    }
+
+    /* ==================== FOOTER ==================== */
+    .site-footer {
+      background-color: var(--bg-dark);
+      color: var(--ink-light-muted);
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      padding-block: 2.25rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.25rem 2rem;
+    }
+
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+    }
+
+    .footer-brand strong {
+      color: var(--ink-light);
+      font-weight: 600;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1.5rem;
+      list-style: none;
+    }
+
+    .footer-links a {
+      font-size: var(--text-sm);
+      color: var(--ink-light-muted);
+      transition: color 180ms var(--ease-out);
+    }
+
+    .footer-links a:hover {
+      color: var(--ink-light);
+    }
+
+    /* In-page Toast */
+    .toast {
+      position: fixed;
+      bottom: 1.5rem;
+      right: 1.5rem;
+      z-index: 60;
+      background-color: var(--bg-dark-elevated);
+      color: var(--ink-light);
+      border: 1px solid var(--accent-bright);
+      padding: 0.75rem 1.2rem;
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ==================== RESPONSIVE ==================== */
+    @media (max-width: 960px) {
+      .section-header,
+      .pipeline-stage,
+      .capabilities-grid,
+      .planner-grid,
+      .install-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .capabilities-sticky {
+        position: static;
+      }
+
+      .pipeline-rail {
+        grid-template-columns: repeat(9, minmax(112px, 1fr));
+      }
+
+      .pipeline-rail-wrap::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 36px;
+        pointer-events: none;
+        background: linear-gradient(to left, var(--surface-primary), transparent);
+      }
+    }
+
+    @media (max-width: 768px) {
+      .nav-links,
+      .nav-action {
+        display: none;
+      }
+
+      .menu-toggle {
+        display: inline-flex;
+      }
+
+      .stage-toolbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .stage-toolbar .segmented-control {
+        margin-bottom: 0.75rem;
+      }
+
+      .sfx-grid,
+      .planner-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .metric-cell:nth-child(2) {
+        border-right: none;
+      }
+
+      .metric-cell:nth-child(1),
+      .metric-cell:nth-child(2) {
+        border-bottom: 1px solid var(--border-dark);
+      }
+
+      .stage-controls {
+        flex-wrap: wrap;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a href="#top" class="brand-link" aria-label="AvEsLuTion Chibi Studio Home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="7" fill="#0f172a" />
+            <path d="M7 19.5L13.4 7.5C13.7 6.95 14.48 6.98 14.74 7.55L18.1 14.9C16.2 14.15 13.7 14.35 11.4 15.8L9.5 19.5H7Z" fill="#ffffff" />
+            <path d="M12.9 18.6C14.7 16.9 17.5 16.4 21 17.6L19.4 20.5C17.1 19.6 15.0 19.6 12.9 20.5V18.6Z" fill="#60a5fa" />
+          </svg>
+        </span>
+        <span>AvEsLuTion <span class="brand-accent">Chibi Studio</span></span>
+      </a>
+
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="#stage">Stage preview</a></li>
+          <li><a href="#workflow">Workflow</a></li>
+          <li><a href="#capabilities">Capabilities</a></li>
+          <li><a href="#planner">Episode planner</a></li>
+          <li><a href="#modes">Modes</a></li>
+          <li><a href="https://avescheong.github.io/GitHub_Aves_Cheong/" target="_blank" rel="noopener noreferrer">Aves Hub &#8599;</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-right">
+        <button type="button" class="icon-toggle" id="themeToggle" aria-label="Switch between light and dark studio theme" title="Toggle light or dark theme">
+          <svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a href="#install" class="nav-action">Get started &rarr;</a>
+        <button type="button" class="menu-toggle" id="menuToggle" aria-label="Toggle navigation menu" aria-expanded="false">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="3" y1="7" x2="21" y2="7"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="17" x2="21" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <ul>
+      <li><a href="#stage">Stage preview</a></li>
+      <li><a href="#workflow">Workflow</a></li>
+      <li><a href="#capabilities">Capabilities</a></li>
+      <li><a href="#planner">Episode planner</a></li>
+      <li><a href="#modes">Modes</a></li>
+      <li><a href="#install">Get started</a></li>
+      <li><a href="https://avescheong.github.io/GitHub_Aves_Cheong/" target="_blank" rel="noopener noreferrer">Aves Cheong Hub &#8599;</a></li>
+    </ul>
+  </div>
+
+  <main id="top">
+    <!-- ==================== HERO + LIVE STAGE ==================== -->
+    <section class="hero" id="stage">
+      <div class="container">
+        <div class="hero-copy">
+          <h1>Turn legends into animated stories.</h1>
+          <p class="hero-subtitle">Direct 16:9 YouTube documentaries and 9:16 Shorts in nine guided steps, with zero API keys required and local Python rendering.</p>
+          <a href="#install" class="primary-cta">Start producing locally</a>
+        </div>
+
+        <div class="stage-wrapper" id="stageWrapper" tabindex="0" aria-label="Interactive Chibi Studio live stage preview. Press Space to play or pause.">
+          <div class="stage-toolbar">
+            <div class="episode-tabs" role="tablist" aria-label="Sample episodes">
+              <button type="button" class="episode-tab" role="tab" aria-selected="true" data-episode="cleopatra">Cleopatra VII</button>
+              <button type="button" class="episode-tab" role="tab" aria-selected="false" data-episode="musashi">Miyamoto Musashi</button>
+              <button type="button" class="episode-tab" role="tab" aria-selected="false" data-episode="zhuge">Zhuge Liang</button>
+            </div>
+
+            <div class="segmented-control" role="group" aria-label="Preview aspect ratio">
+              <button type="button" class="segmented-option" aria-pressed="true" data-aspect="16:9">16:9 YouTube</button>
+              <button type="button" class="segmented-option" aria-pressed="false" data-aspect="9:16">9:16 Short guide</button>
+            </div>
+          </div>
+
+          <div class="stage-frame" id="stageFrame">
+            <img
+              id="stageImage"
+              class="stage-image"
+              src="assets/cleopatra_scene.jpg"
+              alt="Chibi Queen Cleopatra VII overlooking ancient Alexandria harbor and the Pharos Lighthouse at golden hour"
+            />
+            <div class="safe-guide" aria-hidden="true">
+              <div class="safe-mask"></div>
+              <div class="safe-window"></div>
+              <div class="safe-mask"></div>
+            </div>
+            <div class="stage-scrim" aria-hidden="true"></div>
+            <div class="stage-captions" aria-live="polite">
+              <div class="caption-line" id="captionLine"></div>
+            </div>
+          </div>
+
+          <div class="stage-controls">
+            <button type="button" class="play-btn" id="stagePlayBtn" aria-label="Play stage caption preview">
+              <svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="6,4 20,12 6,20"></polygon>
+              </svg>
+            </button>
+            <div class="stage-meta">
+              <div class="stage-meta-top">
+                <span class="stage-scene-title" id="stageSceneTitle">Shot 1 of 36 · Alexandria Harbor, 51 BCE</span>
+                <span class="stage-time tabular" id="stageTime">0:00 / 0:12</span>
+              </div>
+              <input
+                type="range"
+                id="stageScrubber"
+                class="scrubber"
+                min="0"
+                max="100"
+                value="0"
+                step="1"
+                aria-label="Scrub stage caption timeline"
+              />
+            </div>
+            <button type="button" class="mute-btn" id="stageMuteBtn" aria-label="Mute stage audio cues" aria-pressed="false" title="Toggle beat audio cues">
+              <svg id="muteIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 9-STEP PRODUCTION PIPELINE ==================== -->
+    <section class="band band-white" id="workflow">
+      <div class="container">
+        <div class="section-header">
+          <h2>Nine steps from idea to render</h2>
+          <p class="section-lead">Follow a clear linear rail from scouting historical legends to exporting verified 1080p episodes, with live completion checks and IndexedDB autosave at every stage.</p>
+        </div>
+
+        <div class="pipeline-rail-wrap">
+          <div class="pipeline-rail" id="pipelineRail" role="tablist" aria-label="Nine-step production workflow">
+            <button type="button" class="step-tab" role="tab" aria-selected="true" data-step="0">
+              <span class="step-num tabular">1</span>
+              <span class="step-label">Hero</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="1">
+              <span class="step-num tabular">2</span>
+              <span class="step-label">Story</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="2">
+              <span class="step-num tabular">3</span>
+              <span class="step-label">Voice &amp; SFX</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="3">
+              <span class="step-num tabular">4</span>
+              <span class="step-label">Scene plan</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="4">
+              <span class="step-num tabular">5</span>
+              <span class="step-label">Scenes</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="5">
+              <span class="step-num tabular">6</span>
+              <span class="step-label">Cast</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="6">
+              <span class="step-num tabular">7</span>
+              <span class="step-label">Stage plan</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="7">
+              <span class="step-num tabular">8</span>
+              <span class="step-label">Editor</span>
+            </button>
+            <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="8">
+              <span class="step-num tabular">9</span>
+              <span class="step-label">Export</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pipeline-stage" id="pipelineStage">
+          <div class="pipeline-detail">
+            <h3 id="stepTitle">Pick a curated legend or scout twenty fresh ideas</h3>
+            <p id="stepSummary"></p>
+            <ul class="pipeline-points" id="stepPoints"></ul>
+            <div class="pipeline-pager">
+              <button type="button" class="pager-link" id="prevStepBtn" disabled>&larr; Previous step</button>
+              <span class="pager-count tabular" id="stepCounter">Step 1 of 9</span>
+              <button type="button" class="pager-link" id="nextStepBtn">Next step &rarr;</button>
+            </div>
+          </div>
+
+          <div class="pipeline-visual" id="stepVisual"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== BUILT FOR VISUAL STORYTELLING ==================== -->
+    <section class="band band-paper" id="capabilities">
+      <div class="container">
+        <div class="capabilities-grid">
+          <div class="capabilities-sticky">
+            <h2>Built for visual storytelling</h2>
+            <p>Every tool runs in your browser and on your own computer without subscriptions or cloud lock-in. Large multi-batch scene sheets, transparent cast sprites, and voiceover tracks stay persisted locally in IndexedDB with one-click JSON project backups.</p>
+            <div class="capabilities-photo">
+              <img
+                src="assets/studio_desk.jpg"
+                alt="Dark architectural animator light table illuminated with warm amber key light and storyboard frames"
+              />
+            </div>
+          </div>
+
+          <div class="feature-rows">
+            <article class="feature-row">
+              <h3>Zero-drift cast consistency</h3>
+              <p>Generate bulk Smart Chroma Green and Magenta character sheets, auto-slice each pose in the browser with eye-zone alpha protection, fine-tune despill and feathering, and clone expressions without losing character identity across 45 shots.</p>
+            </article>
+
+            <article class="feature-row">
+              <h3>Acoustic pause-locked karaoke captions</h3>
+              <p>Upload single or multi-clip voiceover audio and automatically align word-level karaoke timing using envelope pause detection. Import existing SRT or VTT files and adjust start offset or timing stretch with zero missing words.</p>
+            </article>
+
+            <article class="feature-row">
+              <h3>Dual-format framing from one timeline</h3>
+              <p>Drag and resize chibi actors directly on the live canvas, trigger anime emotes and comic speech bubbles, and toggle the 9:16 safe guide so every 16:9 documentary shot frames cleanly for vertical YouTube Shorts.</p>
+            </article>
+
+            <article class="feature-row">
+              <h3>Five automated pre-flight quality gates</h3>
+              <p>Before rendering, the studio verifies cast alpha cleanliness, verbatim caption integrity, IP-safe prompt phrasing, shot asset resolution, and sealed skill pack structure so broken frames never reach final export.</p>
+            </article>
+
+            <article class="feature-row">
+              <h3>Open asset ownership and local 1080p rendering</h3>
+              <p>Export a complete episode zip containing sets/, transparent PNG sprites/, vo/ audio, captions.srt, storyboard.json, and README_HOW_TO_USE.txt for CapCut, Premiere, or DaVinci Resolve, or render 1080p MP4 and 9:16 Shorts locally via Cairo and FFmpeg.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== LIVE EPISODE BLUEPRINT & PROMPT GENERATOR ==================== -->
+    <section class="band band-white" id="planner">
+      <div class="container">
+        <div class="section-header">
+          <h2>Plan your own episode</h2>
+          <p class="section-lead">Test the Gemini Bridge workflow right now. Enter any historical or mythological figure to calculate exact 3x3 scene batches, word count, and a ready-to-paste Step 2 Episode Pack prompt.</p>
+        </div>
+
+        <div class="planner-grid">
+          <div class="planner-controls">
+            <div class="field-group">
+              <label for="plannerHeroInput" class="field-label">Historical or mythological hero</label>
+              <input type="text" id="plannerHeroInput" class="hero-input" value="Nikola Tesla" maxlength="60" placeholder="e.g. Nikola Tesla, Ada Lovelace, Sun Wukong" />
+              <div class="preset-row" aria-label="Quick legend presets">
+                <button type="button" class="preset-link" data-preset="Nikola Tesla">Nikola Tesla</button>
+                <button type="button" class="preset-link" data-preset="Ada Lovelace">Ada Lovelace</button>
+                <button type="button" class="preset-link" data-preset="Sun Wukong">Sun Wukong</button>
+                <button type="button" class="preset-link" data-preset="Leonardo da Vinci">Leonardo da Vinci</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">Target runtime</span>
+              <div class="light-segmented" role="group" aria-label="Target runtime">
+                <button type="button" class="light-seg-opt" data-runtime="60" aria-pressed="false">60s</button>
+                <button type="button" class="light-seg-opt" data-runtime="90" aria-pressed="false">90s</button>
+                <button type="button" class="light-seg-opt" data-runtime="120" aria-pressed="true">2 min</button>
+                <button type="button" class="light-seg-opt" data-runtime="180" aria-pressed="false">3 min</button>
+                <button type="button" class="light-seg-opt" data-runtime="300" aria-pressed="false">5 min</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">Visual cut pacing</span>
+              <div class="light-segmented" role="group" aria-label="Visual cut pacing">
+                <button type="button" class="light-seg-opt" data-pacing="2" aria-pressed="false">2s fast</button>
+                <button type="button" class="light-seg-opt" data-pacing="3" aria-pressed="false">3s punchy</button>
+                <button type="button" class="light-seg-opt" data-pacing="4" aria-pressed="true">4s balanced</button>
+                <button type="button" class="light-seg-opt" data-pacing="5" aria-pressed="false">5s calm</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">Delivery aspect ratio</span>
+              <div class="light-segmented" role="group" aria-label="Delivery aspect ratio">
+                <button type="button" class="light-seg-opt" data-format="YouTube + Short" aria-pressed="true">YouTube + Short</button>
+                <button type="button" class="light-seg-opt" data-format="16:9 YouTube" aria-pressed="false">16:9 YouTube</button>
+                <button type="button" class="light-seg-opt" data-format="9:16 Short" aria-pressed="false">9:16 Short</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="planner-output" aria-live="polite">
+            <div class="planner-metrics">
+              <div class="metric-cell">
+                <span class="metric-val tabular" id="metricWords">290w</span>
+                <span class="metric-key">Spoken script</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-val tabular" id="metricScenes">27</span>
+                <span class="metric-key">Locked scenes</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-val tabular" id="metricBatches">3 sheets</span>
+                <span class="metric-key">3x3 batches</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-val tabular" id="metricPoses">18 poses</span>
+                <span class="metric-key">Chibi cast</span>
+              </div>
+            </div>
+
+            <div class="prompt-box">
+              <div class="prompt-preview" id="plannerPromptPreview"></div>
+            </div>
+
+            <div class="prompt-footer">
+              <span class="prompt-hint">Paste into Gemini, then drop the JSON reply into Step 2.</span>
+              <button type="button" class="primary-cta" id="copyBridgePromptBtn">Copy Gemini Bridge prompt</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== OPERATING MODES COMPARISON ==================== -->
+    <section class="band band-paper" id="modes">
+      <div class="container">
+        <div class="section-header">
+          <h2>Choose how you run the studio</h2>
+          <p class="section-lead">Start immediately with zero API keys through Gemini Bridge, connect your own key for direct server calls, or package a standalone Windows offline build.</p>
+        </div>
+
+        <div class="table-scroll">
+          <table class="modes-table">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col" class="col-featured">Gemini Bridge (default)</th>
+                <th scope="col">Direct Gemini API</th>
+                <th scope="col">Windows offline bundle</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">API key requirement</th>
+                <td class="col-featured">Zero API keys needed. Copy structured prompts to Gemini and paste JSON replies back.</td>
+                <td>Personal GEMINI_API_KEY configured locally in your project .env file.</td>
+                <td>Zero keys required in Bridge mode, with optional local .env key support.</td>
+              </tr>
+              <tr>
+                <th scope="row">Production pipeline</th>
+                <td class="col-featured">Full 9-step workspace, bulk sheet slicer, Smart Chroma alpha keying, and VAD caption sync.</td>
+                <td>Full 9-step workspace plus server-side script generation and Gemini TTS voiceovers.</td>
+                <td>Complete 9-step workspace packaged locally via the Windows offline build script.</td>
+              </tr>
+              <tr>
+                <th scope="row">Video and asset export</th>
+                <td class="col-featured">Free browser WebM render, complete editor .zip package, and local 1080p MP4 render.</td>
+                <td>Free browser WebM render, complete editor .zip package, and local 1080p MP4 render.</td>
+                <td>Local 1080p 30 FPS MP4 and 9:16 Short rendering via sealed Python v4.3 and FFmpeg.</td>
+              </tr>
+              <tr>
+                <th scope="row">Storage and privacy</th>
+                <td class="col-featured">Browser IndexedDB autosave with one-click JSON project backups and Projects drawer.</td>
+                <td>Local Express server on port 3000 with credentials kept strictly on your machine.</td>
+                <td>Self-contained local files on disk with zero cloud lock-in or recurring fees.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CLOSING CTA & LOCAL QUICK START ==================== -->
+    <section class="band band-dark" id="install">
+      <div class="container">
+        <div class="install-grid">
+          <div class="install-copy">
+            <h2>Ready to direct your first episode?</h2>
+            <p>Install dependencies with Node.js 18 or newer and open http://localhost:3000 in your browser. Everything from storyboarding to browser WebM export and episode zip packaging works out of the box.</p>
+            <p class="install-note">Python 3 and FFmpeg are optional and only needed when you want one-click local 1080p MP4 and 9:16 Short rendering.</p>
+            <button type="button" class="primary-cta" id="copyAllCmdsBtn">Copy quick-start commands</button>
+            <p class="install-note" style="margin-top: 1.15rem;">Part of the <a href="https://avescheong.github.io/GitHub_Aves_Cheong/" target="_blank" rel="noopener noreferrer" style="color: var(--accent-bright); text-decoration: underline; text-underline-offset: 3px;">Aves Cheong Ecosystem Hub &#8599;</a> &middot; <a href="https://github.com/avescheong/AvEsLution_Chibi_Studio" target="_blank" rel="noopener noreferrer" style="color: var(--accent-bright); text-decoration: underline; text-underline-offset: 3px;">GitHub Repository &#8599;</a></p>
+          </div>
+
+          <div class="install-commands" aria-label="Local setup commands">
+            <div class="command-row">
+              <div>
+                <span class="command-label">1. Install dependencies and launch the local studio</span>
+                <span class="command-code">npm install &amp;&amp; npm run dev</span>
+              </div>
+              <button type="button" class="copy-mini" data-copy="npm install && npm run dev">Copy</button>
+            </div>
+
+            <div class="command-row">
+              <div>
+                <span class="command-label">2. Optional: enable local 1080p MP4 rendering (Python 3 + FFmpeg)</span>
+                <span class="command-code">pip install pycairo opencv-python numpy scipy pyphen</span>
+              </div>
+              <button type="button" class="copy-mini" data-copy="pip install pycairo opencv-python numpy scipy pyphen">Copy</button>
+            </div>
+
+            <div class="command-row">
+              <div>
+                <span class="command-label">3. Optional: package standalone Windows offline bundle</span>
+                <span class="command-code">npm run build:win</span>
+              </div>
+              <button type="button" class="copy-mini" data-copy="npm run build:win">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="7" fill="#0f172a" />
+            <path d="M7 19.5L13.4 7.5C13.7 6.95 14.48 6.98 14.74 7.55L18.1 14.9C16.2 14.15 13.7 14.35 11.4 15.8L9.5 19.5H7Z" fill="#ffffff" />
+            <path d="M12.9 18.6C14.7 16.9 17.5 16.4 21 17.6L19.4 20.5C17.1 19.6 15.0 19.6 12.9 20.5V18.6Z" fill="#60a5fa" />
+          </svg>
+        </span>
+        <span><strong>AvEsLuTion What-If-Born Chibi Studio v4.3</strong> &middot; Local-first animated documentary studio</span>
+      </div>
+
+      <ul class="footer-links">
+        <li><a href="#stage">Stage preview</a></li>
+        <li><a href="#workflow">Workflow</a></li>
+        <li><a href="#capabilities">Capabilities</a></li>
+        <li><a href="#planner">Episode planner</a></li>
+        <li><a href="#modes">Modes</a></li>
+        <li><a href="https://avescheong.github.io/GitHub_Aves_Cheong/" target="_blank" rel="noopener noreferrer">Aves Cheong Hub</a></li>
+        <li><a href="https://avescheong.github.io/AvEsLution_Voice/" target="_blank" rel="noopener noreferrer">AvEsLuTion Voice</a></li>
+        <li><a href="https://github.com/avescheong/AvEsLution_Chibi_Studio" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ==================== DATA ==================== */
+      const EPISODES = {
+        cleopatra: {
+          image: 'assets/cleopatra_scene.jpg',
+          alt: 'Chibi Queen Cleopatra VII overlooking ancient Alexandria harbor and the Pharos Lighthouse at golden hour',
+          durationSec: 12,
+          lines: [
+            { start: 0, end: 4, shot: 'Shot 1 of 36 · Alexandria Harbor, 51 BCE', text: 'What if you were born as Cleopatra the Seventh?' },
+            { start: 4, end: 8, shot: 'Shot 2 of 36 · Great Library Polyglot Study', text: 'Fluent in nine languages and the sharpest mind in Alexandria.' },
+            { start: 8, end: 12, shot: 'Shot 6 of 36 · Eastern Desert Exile', text: 'Exiled into the desert, you smuggle yourself right to Caesar.' }
+          ]
+        },
+        musashi: {
+          image: 'assets/musashi_scene.jpg',
+          alt: 'Chibi Miyamoto Musashi holding a carved wooden oar on a sunlit rocky coastal beach at sunrise',
+          durationSec: 12,
+          lines: [
+            { start: 0, end: 4, shot: 'Shot 1 of 27 · Ganryu Island Shore, 1612', text: 'What if you were born as Miyamoto Musashi?' },
+            { start: 4, end: 8, shot: 'Shot 4 of 27 · Kyoto Duel Courtyard', text: 'Undefeated across sixty-one duels from youth to legend.' },
+            { start: 8, end: 12, shot: 'Shot 9 of 27 · Sunrise Wooden Boat', text: 'You arrive at dawn with a wooden oar carved on the boat.' }
+          ]
+        },
+        zhuge: {
+          image: 'assets/zhuge_scene.jpg',
+          alt: 'Chibi Zhuge Liang holding a white feathered fan on a riverboat gliding through misty jade river cliffs',
+          durationSec: 12,
+          lines: [
+            { start: 0, end: 4, shot: 'Shot 1 of 27 · Misty Yangtze River, 208 CE', text: 'What if you were born as Zhuge Liang?' },
+            { start: 4, end: 8, shot: 'Shot 5 of 27 · River Camp War Tent', text: 'Your commander demands one hundred thousand arrows in three days.' },
+            { start: 8, end: 12, shot: 'Shot 12 of 27 · Straw Boats in Dawn Fog', text: 'You sail straw-clad boats into dense river fog and borrow them.' }
+          ]
+        }
+      };
+
+      const PIPELINE_STEPS = [
+        {
+          title: 'Pick a curated legend or scout twenty fresh ideas',
+          summary: 'Set your aspect ratio (YouTube plus Short, 16:9, or 9:16) and target runtime from 60 seconds to 5 minutes. Open the complete Cleopatra VII working sample, pick a catalog legend, or scout twenty new historical figures in Gemini.',
+          points: [
+            'Built-in catalog featuring Hercules, Odysseus, Zhuge Liang, Miyamoto Musashi, Cleopatra VII, and Nikola Tesla',
+            'One-click Cleopatra VII sample preloads 36 scenes, 30 transparent cast sprites, and 139.4s synced audio',
+            'Custom hero input supports any historical, scientific, or mythological biography'
+          ],
+          visualType: 'image',
+          image: 'assets/studio_step1.jpg',
+          alt: 'AvEsLuTion Chibi Studio Step 1 Hero Catalog and format picker interface',
+          captionLeft: 'Actual studio interface: Step 1 Hero Catalog and Cleopatra sample loader',
+          captionRight: '60s to 5 min'
+        },
+        {
+          title: 'Build your cast, starter scenes, and script in one pack',
+          summary: 'Copy a single Episode Pack prompt into Gemini and paste the structured JSON reply back. The studio populates your cast list, starter locations, and clean spoken narration script while auto-fixing trademarked phrases.',
+          points: [
+            'Single-prompt Episode Pack keeps cast attire, traits, and tone aligned from the start',
+            'IP-Safe Prompt Guard automatically rewrites restricted terms before artwork generation',
+            'Inspect and edit every character pose or narration beat before recording audio'
+          ],
+          visualType: 'image',
+          image: 'assets/zhuge_scene.jpg',
+          alt: 'Zhuge Liang story blueprint scene preview',
+          captionLeft: 'Step 2 output: Cast roster, story bible, and clean narration script',
+          captionRight: 'IP-Safe Guard'
+        },
+        {
+          title: 'Lock voiceover timing, music, and comic sound effects',
+          summary: 'Upload single or multi-clip voiceover audio for automatic acoustic pause-span caption sync, audition four built-in scores, or stamp eight playable Comic SFX pads directly onto your timeline. Test the live Web Audio SFX synthesizer on the right.',
+          points: [
+            'Acoustic VAD pause detection aligns karaoke captions with offset and stretch fine-tuning',
+            'Supports MP3, WAV, M4A, and OGG uploads plus SRT and VTT subtitle import',
+            'Includes four built-in background scores and eight synthesized comic sound effects'
+          ],
+          visualType: 'sfx',
+          captionLeft: 'Interactive Web Audio preview: Click any pad to audition',
+          captionRight: '8 Comic SFX pads'
+        },
+        {
+          title: 'Break your locked voiceover into crisp visual beats',
+          summary: 'Divide your locked voiceover duration into 2-second to 5-second visual cuts (9 to 45 scenes across 1 to 5 clean 3x3 batches) so every spoken sentence lands on a purposeful background change.',
+          points: [
+            'Choose cut pacing from 2s ultra-fast Shorts rhythm to 5s calm documentary flow',
+            'Organizes 9, 18, 27, 36, or 45 shots into clean 3x3 generation batches',
+            'Locks shot timestamps 1-to-1 against your uploaded narration audio'
+          ],
+          visualType: 'image',
+          image: 'assets/studio_step4.jpg',
+          alt: 'AvEsLuTion Chibi Studio Step 4 Scenes Planning interface',
+          captionLeft: 'Actual studio interface: Step 4 Scenes Planning and 3x3 batch pacing',
+          captionRight: '9 to 45 scenes'
+        },
+        {
+          title: 'Bulk-generate and auto-slice 16:9 background sheets',
+          summary: 'Generate cohesive 16:9 background sets in bulk using All-in-One grids, Exact 2x2 sheets, or 3x3 multi-batches. Upload one contact sheet to auto-slice into every scene slot, or press Ctrl+V to paste directly onto any card.',
+          points: [
+            'Client-side contact-sheet slicer splits 2x2 and 3x3 sheets into crisp 16:9 frames',
+            'Instant Ctrl+V clipboard paste replaces individual scenes without file dialogs',
+            'Persists full multi-batch galleries automatically in browser IndexedDB'
+          ],
+          visualType: 'image',
+          image: 'assets/studio_step5.jpg',
+          alt: 'AvEsLuTion Chibi Studio Step 5 36-scene background gallery interface',
+          captionLeft: 'Actual studio interface: Step 5 36-scene gallery and Ctrl+V slots',
+          captionRight: 'Ctrl+V ready'
+        },
+        {
+          title: 'Key transparent cast sprites with eye-zone protection',
+          summary: 'Generate bulk character sheets on Smart Chroma Green (#00FF00) or Magenta (#FF00FF), auto-slice poses in the browser, and key out backgrounds cleanly with eye-zone protection and Zero-Drift Expression Cloning.',
+          points: [
+            'Smart Chroma automatically picks Green or Magenta to avoid clashing with character attire',
+            'Fine-tune chroma threshold, despill, edge erosion, and feathering on a dark checkerboard',
+            'Zero-Drift Expression Cloning generates matching emotions while keeping outfit details locked'
+          ],
+          visualType: 'image',
+          image: 'assets/musashi_scene.jpg',
+          alt: 'Consistent chibi Miyamoto Musashi character artwork preview',
+          captionLeft: 'Step 6 output: Clean transparent PNG cast sprites with locked identity',
+          captionRight: 'Eye-zone safe'
+        },
+        {
+          title: 'Choreograph actors, bubbles, camera moves, and SFX',
+          summary: 'Send your locked Scene Plan, voiceover timing, and asset manifest to Gemini in full-episode or 9-shot batches to stage character positions, scales, speech bubbles, callouts, props, camera motion, and sound cues automatically.',
+          points: [
+            'Locks shot choreography 1-to-1 to your Step 4 scene timing and Step 6 cast poses',
+            'Supports full-episode generation or 9-shot batch merging for long documentaries',
+            'Click any planned shot to jump straight into that frame inside the Live Stage Editor'
+          ],
+          visualType: 'image',
+          image: 'assets/studio_step7.jpg',
+          alt: 'AvEsLuTion Chibi Studio Step 7 AI Stage Plan interface',
+          captionLeft: 'Actual studio interface: Step 7 AI Stage Choreography and shot batches',
+          captionRight: '1-to-1 shot lock'
+        },
+        {
+          title: 'Direct every frame on the live stage and multi-track timeline',
+          summary: 'Drag and resize chibi actors directly on the Live Stage Canvas, toggle the 9:16 Safe Guide, snap comic speech bubbles and prop kits to active speakers, and trim or split shots on the zoomable multi-track timeline.',
+          points: [
+            'Real-time actor movement presets including breathe, hop, bounce, float, walk, and sway',
+            'Anime emotes, die-cut stickers, one-click scene prop kits, and comic speech bubbles',
+            'Zoomable visual multi-track timeline covering shots, cast, captions, music, and SFX'
+          ],
+          visualType: 'image',
+          image: 'assets/studio_editor.jpg',
+          alt: 'AvEsLuTion Chibi Studio Step 8 Live Stage Canvas and Final Editor interface',
+          captionLeft: 'Actual studio interface: Step 8 Live Stage Canvas and actor controls',
+          captionRight: 'Step 8 of 9'
+        },
+        {
+          title: 'Pass five automated quality gates and render locally',
+          summary: 'Verify episode readiness across five automated checks, render a playable 16:9 or 9:16 video in the browser, download an open asset package for external editors, or run the sealed local Python engine for 1080p MP4 output.',
+          points: [
+            'Five gates verify Sealed Skill Pack, 100% Cast Alpha QA, 0-Missing-Words Captions, IP-Safe Guard, and Shot Assets',
+            'Episode .zip exports sets/, sprites/ PNGs, vo/ audio, captions.srt, storyboard.json, and README_HOW_TO_USE.txt',
+            'One-click local 1080p MP4 plus 9:16 Short render via Python Cairo and FFmpeg'
+          ],
+          visualType: 'image',
+          image: 'assets/studio_export.jpg',
+          alt: 'AvEsLuTion Chibi Studio Step 9 Pre-Flight QA and Export interface',
+          captionLeft: 'Actual studio interface: Step 9 Episode readiness and export panel',
+          captionRight: 'Step 9 of 9'
+        }
+      ];
+
+      const SFX_PADS = [
+        { id: 'boom', label: 'Boom' },
+        { id: 'clang', label: 'Clang' },
+        { id: 'whoosh', label: 'Whoosh' },
+        { id: 'pop', label: 'Pop' },
+        { id: 'boing', label: 'Boing' },
+        { id: 'chime', label: 'Chime' },
+        { id: 'scratch', label: 'Scratch' },
+        { id: 'dun', label: 'Dramatic Dun' }
+      ];
+
+      /* ==================== STATE ==================== */
+      let currentEpisodeKey = 'cleopatra';
+      let currentStepIndex = 0;
+      let isPlaying = false;
+      let isMuted = false;
+      let currentTime = 0;
+      let lastLineIdx = 0;
+      let lastFrameTs = null;
+      let rafId = null;
+      let audioCtx = null;
+      let toastTimer = null;
+
+      /* ==================== DOM REFS ==================== */
+      const siteHeader = document.getElementById('siteHeader');
+      const heroEl = document.getElementById('stage');
+      const menuToggle = document.getElementById('menuToggle');
+      const mobileDrawer = document.getElementById('mobileDrawer');
+      const themeToggle = document.getElementById('themeToggle');
+      const themeIcon = document.getElementById('themeIcon');
+
+      const stageWrapper = document.getElementById('stageWrapper');
+      const stageFrame = document.getElementById('stageFrame');
+      const stageImage = document.getElementById('stageImage');
+      const stageSceneTitle = document.getElementById('stageSceneTitle');
+      const stageTime = document.getElementById('stageTime');
+      const stageScrubber = document.getElementById('stageScrubber');
+      const stagePlayBtn = document.getElementById('stagePlayBtn');
+      const playIcon = document.getElementById('playIcon');
+      const stageMuteBtn = document.getElementById('stageMuteBtn');
+      const muteIcon = document.getElementById('muteIcon');
+      const captionLine = document.getElementById('captionLine');
+
+      const pipelineRail = document.getElementById('pipelineRail');
+      const stepTitle = document.getElementById('stepTitle');
+      const stepSummary = document.getElementById('stepSummary');
+      const stepPoints = document.getElementById('stepPoints');
+      const stepVisual = document.getElementById('stepVisual');
+      const prevStepBtn = document.getElementById('prevStepBtn');
+      const nextStepBtn = document.getElementById('nextStepBtn');
+      const stepCounter = document.getElementById('stepCounter');
+      const toastEl = document.getElementById('toast');
+
+      /* ==================== THEME SWITCH (WHITE DEFAULT + DARK MODE) ==================== */
+      function applyTheme(dark) {
+        document.body.classList.toggle('theme-dark', dark);
+        if (dark) {
+          themeIcon.innerHTML =
+            '<circle cx="12" cy="12" r="5"></circle>' +
+            '<line x1="12" y1="1" x2="12" y2="3"></line>' +
+            '<line x1="12" y1="21" x2="12" y2="23"></line>' +
+            '<line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>' +
+            '<line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>' +
+            '<line x1="1" y1="12" x2="3" y2="12"></line>' +
+            '<line x1="21" y1="12" x2="23" y2="12"></line>' +
+            '<line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>' +
+            '<line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>';
+        } else {
+          themeIcon.innerHTML = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>';
+        }
+        try {
+          localStorage.setItem('aveslution_chibi_theme', dark ? 'dark' : 'light');
+        } catch (e) {}
+      }
+
+      try {
+        if (localStorage.getItem('aveslution_chibi_theme') === 'dark') {
+          applyTheme(true);
+        }
+      } catch (e) {}
+
+      themeToggle.addEventListener('click', function () {
+        applyTheme(!document.body.classList.contains('theme-dark'));
+      });
+
+      /* ==================== HEADER SCROLL ADAPTATION ==================== */
+      function updateHeaderSurface() {
+        const heroBottom = heroEl.getBoundingClientRect().bottom;
+        const y = window.scrollY;
+        const isLightZone = heroBottom <= 76;
+
+        siteHeader.classList.toggle('is-light', isLightZone);
+        siteHeader.classList.toggle('is-scrolled-dark', !isLightZone && y > 16);
+        mobileDrawer.classList.toggle('is-light', isLightZone);
+      }
+
+      window.addEventListener('scroll', updateHeaderSurface, { passive: true });
+      window.addEventListener('resize', updateHeaderSurface, { passive: true });
+      updateHeaderSurface();
+
+      menuToggle.addEventListener('click', function () {
+        const open = mobileDrawer.classList.toggle('is-open');
+        menuToggle.setAttribute('aria-expanded', String(open));
+      });
+
+      mobileDrawer.querySelectorAll('a').forEach(function (link) {
+        link.addEventListener('click', function () {
+          mobileDrawer.classList.remove('is-open');
+          menuToggle.setAttribute('aria-expanded', 'false');
+        });
+      });
+
+      /* ==================== WEB AUDIO ENGINE ==================== */
+      function getAudioContext() {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        return audioCtx;
+      }
+
+      function playSoftBeatCue() {
+        if (isMuted) return;
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(528, now);
+        osc.frequency.exponentialRampToValueAtTime(660, now + 0.08);
+        g.gain.setValueAtTime(0.06, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.17);
+      }
+
+      function playComicSfx(id) {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+
+        const gain = ctx.createGain();
+        gain.connect(ctx.destination);
+
+        if (id === 'boom') {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(140, now);
+          osc.frequency.exponentialRampToValueAtTime(34, now + 0.38);
+          gain.gain.setValueAtTime(0.42, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.connect(gain);
+          osc.start(now);
+          osc.stop(now + 0.43);
+        } else if (id === 'clang') {
+          [520, 785, 1180].forEach(function (freq) {
+            const osc = ctx.createOscillator();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            osc.connect(gain);
+            osc.start(now);
+            osc.stop(now + 0.35);
+          });
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        } else if (id === 'whoosh') {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(640, now + 0.14);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.32);
+          gain.gain.setValueAtTime(0.02, now);
+          gain.gain.linearRampToValueAtTime(0.24, now + 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.33);
+          osc.connect(gain);
+          osc.start(now);
+          osc.stop(now + 0.34);
+        } else if (id === 'pop') {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(260, now);
+          osc.frequency.exponentialRampToValueAtTime(740, now + 0.08);
+          gain.gain.setValueAtTime(0.32, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.connect(gain);
+          osc.start(now);
+          osc.stop(now + 0.12);
+        } else if (id === 'boing') {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(190, now);
+          osc.frequency.exponentialRampToValueAtTime(480, now + 0.18);
+          osc.frequency.exponentialRampToValueAtTime(240, now + 0.36);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          osc.connect(gain);
+          osc.start(now);
+          osc.stop(now + 0.39);
+        } else if (id === 'chime') {
+          [880, 1318.5, 1760].forEach(function (freq, i) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.05);
+            g.gain.setValueAtTime(0.16, now + i * 0.05);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(now + i * 0.05);
+            osc.stop(now + 0.56);
+          });
+        } else if (id === 'scratch') {
+          const osc = ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(620, now);
+          osc.frequency.linearRampToValueAtTime(180, now + 0.16);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.connect(gain);
+          osc.start(now);
+          osc.stop(now + 0.19);
+        } else {
+          [146.8, 110].forEach(function (freq, i) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, now + i * 0.22);
+            g.gain.setValueAtTime(0.16, now + i * 0.22);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.22 + 0.45);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(now + i * 0.22);
+            osc.stop(now + i * 0.22 + 0.46);
+          });
+        }
+      }
+
+      /* ==================== HERO STAGE PREVIEW ==================== */
+      function formatTime(sec) {
+        const whole = Math.floor(sec);
+        const mins = Math.floor(whole / 60);
+        const rem = whole % 60;
+        return mins + ':' + (rem < 10 ? '0' + rem : rem);
+      }
+
+      function renderCaptions(timeSec, allowCue) {
+        const ep = EPISODES[currentEpisodeKey];
+        let activeIdx = 0;
+        for (let i = 0; i < ep.lines.length; i++) {
+          if (timeSec >= ep.lines[i].start && timeSec < ep.lines[i].end) {
+            activeIdx = i;
+            break;
+          }
+        }
+        if (timeSec >= ep.durationSec) {
+          activeIdx = ep.lines.length - 1;
+        }
+
+        if (allowCue && activeIdx !== lastLineIdx) {
+          playSoftBeatCue();
+        }
+        lastLineIdx = activeIdx;
+
+        const activeLine = ep.lines[activeIdx];
+        stageSceneTitle.textContent = activeLine.shot;
+
+        const words = activeLine.text.split(' ');
+        const spanDur = Math.max(0.1, activeLine.end - activeLine.start);
+        const progress = Math.min(0.999, Math.max(0, (timeSec - activeLine.start) / spanDur));
+        const activeWordIndex = Math.floor(progress * words.length);
+
+        captionLine.innerHTML = words
+          .map(function (w, idx) {
+            const cls = idx === activeWordIndex ? 'caption-word is-active' : 'caption-word';
+            return '<span class="' + cls + '">' + w + '</span>';
+          })
+          .join(' ');
+      }
+
+      function syncStageUI(allowCue) {
+        const ep = EPISODES[currentEpisodeKey];
+        const pct = Math.min(100, Math.max(0, (currentTime / ep.durationSec) * 100));
+        stageScrubber.value = String(Math.round(pct));
+        stageTime.textContent = formatTime(currentTime) + ' / ' + formatTime(ep.durationSec);
+        renderCaptions(currentTime, Boolean(allowCue));
+      }
+
+      function stopPlayback() {
+        isPlaying = false;
+        lastFrameTs = null;
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        stageFrame.classList.remove('is-playing');
+        stagePlayBtn.setAttribute('aria-label', 'Play stage caption preview');
+        playIcon.innerHTML = '<polygon points="6,4 20,12 6,20"></polygon>';
+      }
+
+      function tickPlayback(ts) {
+        if (!isPlaying) return;
+        if (lastFrameTs === null) lastFrameTs = ts;
+        const dt = (ts - lastFrameTs) / 1000;
+        lastFrameTs = ts;
+
+        const ep = EPISODES[currentEpisodeKey];
+        currentTime += dt;
+        if (currentTime >= ep.durationSec) {
+          currentTime = 0;
+        }
+        syncStageUI(true);
+        rafId = requestAnimationFrame(tickPlayback);
+      }
+
+      function togglePlayback() {
+        if (isPlaying) {
+          stopPlayback();
+        } else {
+          isPlaying = true;
+          lastFrameTs = null;
+          playSoftBeatCue();
+          stageFrame.classList.add('is-playing');
+          stagePlayBtn.setAttribute('aria-label', 'Pause stage caption preview');
+          playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
+          rafId = requestAnimationFrame(tickPlayback);
+        }
+      }
+
+      stagePlayBtn.addEventListener('click', togglePlayback);
+
+      stageWrapper.addEventListener('keydown', function (e) {
+        if (e.code === 'Space' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') {
+          e.preventDefault();
+          togglePlayback();
+        }
+      });
+
+      stageMuteBtn.addEventListener('click', function () {
+        isMuted = !isMuted;
+        stageMuteBtn.setAttribute('aria-pressed', String(isMuted));
+        stageMuteBtn.setAttribute('aria-label', isMuted ? 'Unmute stage audio cues' : 'Mute stage audio cues');
+        muteIcon.innerHTML = isMuted
+          ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line>'
+          : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>';
+      });
+
+      stageScrubber.addEventListener('input', function () {
+        const ep = EPISODES[currentEpisodeKey];
+        currentTime = (Number(stageScrubber.value) / 100) * ep.durationSec;
+        syncStageUI(false);
+      });
+
+      document.querySelectorAll('.episode-tab').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          const key = tab.getAttribute('data-episode');
+          if (!EPISODES[key]) return;
+          currentEpisodeKey = key;
+          currentTime = 0;
+          lastLineIdx = 0;
+
+          document.querySelectorAll('.episode-tab').forEach(function (t) {
+            t.setAttribute('aria-selected', String(t === tab));
+          });
+
+          const ep = EPISODES[key];
+          stageImage.style.opacity = '0.35';
+          setTimeout(function () {
+            stageImage.src = ep.image;
+            stageImage.alt = ep.alt;
+            stageImage.style.opacity = '1';
+          }, 110);
+
+          syncStageUI(false);
+        });
+      });
+
+      document.querySelectorAll('.segmented-option').forEach(function (opt) {
+        opt.addEventListener('click', function () {
+          const aspect = opt.getAttribute('data-aspect');
+          document.querySelectorAll('.segmented-option').forEach(function (o) {
+            o.setAttribute('aria-pressed', String(o === opt));
+          });
+          stageFrame.classList.toggle('show-short-guide', aspect === '9:16');
+        });
+      });
+
+      syncStageUI(false);
+
+      /* ==================== 9-STEP PIPELINE EXPLORER ==================== */
+      const stepTabs = Array.from(document.querySelectorAll('.step-tab'));
+
+      function selectStep(index, scrollTab) {
+        const clamped = Math.max(0, Math.min(PIPELINE_STEPS.length - 1, index));
+        currentStepIndex = clamped;
+        const step = PIPELINE_STEPS[clamped];
+
+        stepTabs.forEach(function (t, i) {
+          t.setAttribute('aria-selected', String(i === clamped));
+        });
+
+        if (scrollTab && stepTabs[clamped] && stepTabs[clamped].scrollIntoView) {
+          stepTabs[clamped].scrollIntoView({ inline: 'center', behavior: 'smooth', block: 'nearest' });
+        }
+
+        stepTitle.textContent = step.title;
+        stepSummary.textContent = step.summary;
+        stepPoints.innerHTML = step.points
+          .map(function (pt) {
+            return '<li>' + pt + '</li>';
+          })
+          .join('');
+
+        stepCounter.textContent = 'Step ' + (clamped + 1) + ' of ' + PIPELINE_STEPS.length;
+        prevStepBtn.disabled = clamped === 0;
+        nextStepBtn.disabled = clamped === PIPELINE_STEPS.length - 1;
+
+        if (step.visualType === 'sfx') {
+          const padsHtml = SFX_PADS.map(function (pad) {
+            return '<button type="button" class="sfx-pad" data-sfx="' + pad.id + '">' + pad.label + '</button>';
+          }).join('');
+
+          stepVisual.innerHTML =
+            '<div class="sfx-panel">' +
+            '<p class="sfx-panel-intro">Audition the eight synthesized Web Audio comic sound pads included in Step 3.</p>' +
+            '<div class="sfx-grid">' + padsHtml + '</div>' +
+            '<div class="sfx-status" id="sfxStatus" aria-live="polite">Click any sound pad to preview</div>' +
+            '</div>' +
+            '<div class="pipeline-caption"><span>' + step.captionLeft + '</span><span class="tabular">' + step.captionRight + '</span></div>';
+
+          stepVisual.querySelectorAll('.sfx-pad').forEach(function (padBtn) {
+            padBtn.addEventListener('click', function () {
+              const sfxId = padBtn.getAttribute('data-sfx');
+              playComicSfx(sfxId);
+              padBtn.classList.add('is-triggered');
+              const status = document.getElementById('sfxStatus');
+              if (status) {
+                status.textContent = 'Playing synthesized SFX: ' + padBtn.textContent;
+              }
+              setTimeout(function () {
+                padBtn.classList.remove('is-triggered');
+              }, 220);
+            });
+          });
+        } else {
+          stepVisual.innerHTML =
+            '<img src="' + step.image + '" alt="' + step.alt + '" />' +
+            '<div class="pipeline-caption"><span>' + step.captionLeft + '</span><span class="tabular">' + step.captionRight + '</span></div>';
+        }
+      }
+
+      stepTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          selectStep(Number(tab.getAttribute('data-step')), true);
+        });
+      });
+
+      pipelineRail.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const next = (currentStepIndex + 1) % PIPELINE_STEPS.length;
+          selectStep(next, true);
+          stepTabs[next].focus();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const prev = (currentStepIndex - 1 + PIPELINE_STEPS.length) % PIPELINE_STEPS.length;
+          selectStep(prev, true);
+          stepTabs[prev].focus();
+        }
+      });
+
+      prevStepBtn.addEventListener('click', function () {
+        selectStep(currentStepIndex - 1, true);
+      });
+
+      nextStepBtn.addEventListener('click', function () {
+        selectStep(currentStepIndex + 1, true);
+      });
+
+      selectStep(0, false);
+
+      /* ==================== CLIPBOARD & TOAST ==================== */
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.classList.add('is-visible');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toastEl.classList.remove('is-visible');
+        }, 2600);
+      }
+
+      function flashButtonCopied(btn, originalText) {
+        if (!btn) return;
+        btn.textContent = 'Copied';
+        setTimeout(function () {
+          btn.textContent = originalText;
+        }, 1600);
+      }
+
+      function copyText(text, label, btn) {
+        const orig = btn ? btn.textContent : '';
+        const onSuccess = function () {
+          showToast(label || 'Copied to clipboard');
+          flashButtonCopied(btn, orig);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(onSuccess, function () {
+            fallbackCopy(text, label, btn, orig);
+          });
+        } else {
+          fallbackCopy(text, label, btn, orig);
+        }
+      }
+
+      function fallbackCopy(text, label, btn, orig) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(label || 'Copied to clipboard');
+          flashButtonCopied(btn, orig);
+        } catch (e) {
+          showToast('Select the command text to copy');
+        }
+        document.body.removeChild(ta);
+      }
+
+      document.querySelectorAll('.copy-mini').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const cmd = btn.getAttribute('data-copy') || '';
+          copyText(cmd, 'Copied command: ' + cmd, btn);
+        });
+      });
+
+
+      /* ==================== LIVE EPISODE BLUEPRINT & PROMPT GENERATOR ==================== */
+      const plannerHeroInput = document.getElementById('plannerHeroInput');
+      const metricWords = document.getElementById('metricWords');
+      const metricScenes = document.getElementById('metricScenes');
+      const metricBatches = document.getElementById('metricBatches');
+      const metricPoses = document.getElementById('metricPoses');
+      const plannerPromptPreview = document.getElementById('plannerPromptPreview');
+      const copyBridgePromptBtn = document.getElementById('copyBridgePromptBtn');
+
+      let plannerState = {
+        hero: 'Nikola Tesla',
+        runtimeSec: 120,
+        pacingSec: 4,
+        format: 'YouTube + Short'
+      };
+
+      function buildBridgePrompt(st) {
+        const cleanHero = (st.hero || '').trim() || 'Nikola Tesla';
+        const words = Math.round((st.runtimeSec * 145) / 60);
+        const rawScenes = Math.round(st.runtimeSec / st.pacingSec);
+        const batches = Math.max(1, Math.min(5, Math.round(rawScenes / 9)));
+        const scenes = batches * 9;
+        const poses = Math.min(36, Math.max(12, batches * 6));
+
+        metricWords.textContent = words + 'w';
+        metricScenes.textContent = String(scenes);
+        metricBatches.textContent = batches + (batches === 1 ? ' sheet' : ' sheets');
+        metricPoses.textContent = poses + ' poses';
+
+        const promptText =
+          'Create an AvEsLuTion Chibi Studio v4.3 Episode Pack JSON for:\n' +
+          'Title: "What If You Were Born as ' + cleanHero + '?"\n' +
+          'Format: ' + st.format + ' | Target Runtime: ' + st.runtimeSec + 's (~' + words + ' spoken words at 145 WPM)\n' +
+          'Visual Plan: ' + scenes + ' scenes across ' + batches + ' clean 3x3 background contact sheets (' + st.pacingSec + 's cuts) and ' + poses + ' Cute Chibi 2.2H cast poses on Smart Chroma Green (#00FF00).\n\n' +
+          'Rules:\n' +
+          '1. Write clean spoken narration with zero stage tags or trademarked terms (IP-Safe Guard).\n' +
+          '2. Lock canonical traits, attire, headgear, and signature prop across every character expression.\n' +
+          '3. Return strictly valid JSON with keys: { "story_title", "characters", "locations", "beats" }.';
+
+        plannerPromptPreview.textContent = promptText;
+        return promptText;
+      }
+
+      let latestBridgePrompt = buildBridgePrompt(plannerState);
+
+      plannerHeroInput.addEventListener('input', function () {
+        plannerState.hero = plannerHeroInput.value;
+        latestBridgePrompt = buildBridgePrompt(plannerState);
+      });
+
+      document.querySelectorAll('.preset-link').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const val = btn.getAttribute('data-preset') || 'Nikola Tesla';
+          plannerHeroInput.value = val;
+          plannerState.hero = val;
+          latestBridgePrompt = buildBridgePrompt(plannerState);
+        });
+      });
+
+      document.querySelectorAll('[data-runtime]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          plannerState.runtimeSec = Number(btn.getAttribute('data-runtime'));
+          document.querySelectorAll('[data-runtime]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b === btn));
+          });
+          latestBridgePrompt = buildBridgePrompt(plannerState);
+        });
+      });
+
+      document.querySelectorAll('[data-pacing]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          plannerState.pacingSec = Number(btn.getAttribute('data-pacing'));
+          document.querySelectorAll('[data-pacing]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b === btn));
+          });
+          latestBridgePrompt = buildBridgePrompt(plannerState);
+        });
+      });
+
+      document.querySelectorAll('[data-format]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          plannerState.format = btn.getAttribute('data-format') || 'YouTube + Short';
+          document.querySelectorAll('[data-format]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b === btn));
+          });
+          latestBridgePrompt = buildBridgePrompt(plannerState);
+        });
+      });
+
+      copyBridgePromptBtn.addEventListener('click', function (e) {
+        latestBridgePrompt = buildBridgePrompt(plannerState);
+        copyText(latestBridgePrompt, 'Copied Episode Pack prompt for ' + ((plannerState.hero || '').trim() || 'Nikola Tesla'), e.currentTarget);
+      });
+
+      document.getElementById('copyAllCmdsBtn').addEventListener('click', function (e) {
+        const cmd = 'npm install && npm run dev';
+        copyText(cmd, 'Copied quick-start command: ' + cmd, e.currentTarget);
+      });
+    })();
+  </script>
+</body>
+</html>
