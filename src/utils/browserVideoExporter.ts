@@ -1,8 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ChibiProject, SpeechBubbleOverlay, StoryboardShot } from '../types/studio';
+import type {
+  ChibiProject,
+  ParallaxType,
+  SfxType,
+  SpeechBubbleOverlay,
+  StageActor,
+  StoryboardShot,
+} from '../types/studio';
 import { getComicPropById } from '../data/comicProps';
 import { computeActorTransitionState } from './actorTransitions';
 import { getBubblePalette } from './stageOverlays';
+import {
+  computeActorMotionState,
+  computeImpactFlash,
+  computeOverlayTimingState,
+  computeShakeOffset,
+  computeShotCameraTransform,
+  wrapTextToLines,
+} from './stageFrameMath';
+import { synthesizeStudioSfx } from './sfx';
 
 export interface BrowserRenderProgress {
   percent: number;
@@ -72,6 +88,219 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawForegroundParallax(
+  ctx: CanvasRenderingContext2D,
+  mode: ParallaxType | undefined,
+  t: number,
+  width: number,
+  height: number,
+) {
+  if (!mode || mode === 'none') return;
+  ctx.save();
+
+  if (mode === 'speedlines') {
+    const cx = width / 2;
+    const cy = height / 2;
+    const maxR = Math.hypot(width, height) * 0.65;
+    for (let i = 0; i < 18; i++) {
+      const deg = i * 20 + ((t * 48) % 20);
+      const rad = (deg * Math.PI) / 180;
+      const innerR = maxR * (0.48 + ((i * 7) % 5) * 0.04);
+      const grad = ctx.createLinearGradient(
+        cx + Math.cos(rad) * innerR,
+        cy + Math.sin(rad) * innerR,
+        cx + Math.cos(rad) * maxR,
+        cy + Math.sin(rad) * maxR,
+      );
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+      grad.addColorStop(1, 'rgba(255,255,255,0.68)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = i % 3 === 0 ? 3 : 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(rad) * innerR, cy + Math.sin(rad) * innerR);
+      ctx.lineTo(cx + Math.cos(rad) * maxR, cy + Math.sin(rad) * maxR);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  const count = mode === 'clouds' ? 7 : 12;
+  for (let i = 0; i < count; i++) {
+    const speedX = mode === 'embers' || mode === 'petals' ? 9 : mode === 'clouds' ? 5 : 4;
+    const pxFrac = (((i * 17 + t * speedX) % 100) + 100) % 100;
+    const pyFrac =
+      mode === 'embers' || mode === 'bubbles'
+        ? (((i * 21 - t * 14) % 100) + 100) % 100
+        : (((i * 23 + t * 8) % 100) + 100) % 100;
+    const x = (pxFrac / 100) * width;
+    const y = (pyFrac / 100) * height;
+
+    if (mode === 'clouds') {
+      const rw = width * (0.09 + (i % 3) * 0.03);
+      const rh = height * 0.045;
+      const g = ctx.createRadialGradient(x, y, 4, x, y, rw);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rw, rh, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (mode === 'petals') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * 1.4 + i);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(249, 168, 212, 0.82)' : 'rgba(254, 205, 211, 0.78)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (mode === 'bubbles') {
+      const r = 6 + (i % 4) * 3;
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.18)';
+      ctx.strokeStyle = 'rgba(165, 243, 252, 0.78)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (mode === 'embers' || mode === 'sparks') {
+      const r = 2.6 + (i % 3) * 1.4;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 191, 36, 0.88)' : 'rgba(249, 115, 22, 0.85)';
+      ctx.shadowColor = 'rgba(251, 146, 60, 0.9)';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    } else if (mode === 'sparkles') {
+      const r = 3.5 + Math.sin(t * 4 + i) * 1.5;
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 1.8);
+      ctx.lineTo(x + r * 0.55, y - r * 0.55);
+      ctx.lineTo(x + r * 1.8, y);
+      ctx.lineTo(x + r * 0.55, y + r * 0.55);
+      ctx.lineTo(x, y + r * 1.8);
+      ctx.lineTo(x - r * 0.55, y + r * 0.55);
+      ctx.lineTo(x - r * 1.8, y);
+      ctx.lineTo(x - r * 0.55, y - r * 0.55);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5 + (i % 2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawActorEmoteBadge(
+  ctx: CanvasRenderingContext2D,
+  emote: StageActor['emote'],
+  x: number,
+  y: number,
+  scale: number,
+) {
+  if (!emote || emote === 'none') return;
+  const bgMap: Record<string, string> = {
+    anger: '#DC2626',
+    sweat: '#0EA5E9',
+    sparkle: '#FBBF24',
+    shock: '#FACC15',
+    question: '#4F46E5',
+    heart: '#F43F5E',
+  };
+  const bg = bgMap[emote];
+  if (!bg) return;
+
+  const r = Math.max(14, 19 * scale);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (emote === 'sparkle') {
+    const s = r * 0.62;
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.moveTo(0, -s);
+    ctx.quadraticCurveTo(s * 0.16, -s * 0.16, s, 0);
+    ctx.quadraticCurveTo(s * 0.16, s * 0.16, 0, s);
+    ctx.quadraticCurveTo(-s * 0.16, s * 0.16, -s, 0);
+    ctx.quadraticCurveTo(-s * 0.16, -s * 0.16, 0, -s);
+    ctx.closePath();
+    ctx.fill();
+  } else if (emote === 'shock') {
+    // Crisp jagged lightning bolt
+    const s = r * 0.62;
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.18, -s);
+    ctx.lineTo(-s * 0.52, s * 0.08);
+    ctx.lineTo(s * 0.04, s * 0.08);
+    ctx.lineTo(-s * 0.22, s);
+    ctx.lineTo(s * 0.52, -s * 0.12);
+    ctx.lineTo(-s * 0.04, -s * 0.12);
+    ctx.closePath();
+    ctx.fill();
+  } else if (emote === 'anger') {
+    // Classic 4-corner comic anger vein
+    const a = r * 0.2;
+    const b = r * 0.56;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = Math.max(2, r * 0.16);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const [sx, sy] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * b, sy * a);
+      ctx.quadraticCurveTo(sx * a, sy * a, sx * a, sy * b);
+      ctx.stroke();
+    }
+  } else if (emote === 'sweat') {
+    // Crisp anime water drop with white sheen
+    const s = r * 0.58;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(0, -s);
+    ctx.bezierCurveTo(s * 0.72, 0, s * 0.72, s * 0.92, 0, s * 0.92);
+    ctx.bezierCurveTo(-s * 0.72, s * 0.92, -s * 0.72, 0, 0, -s);
+    ctx.closePath();
+    ctx.fill();
+  } else if (emote === 'heart') {
+    const s = r * 0.55;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(0, s * 0.85);
+    ctx.bezierCurveTo(-s * 1.25, s * 0.1, -s * 1.05, -s * 0.9, 0, -s * 0.25);
+    ctx.bezierCurveTo(s * 1.05, -s * 0.9, s * 1.25, s * 0.1, 0, s * 0.85);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${Math.round(r * 1.15)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', 0, 1);
+  }
+  ctx.restore();
+}
+
 function drawComicBubbleOnCanvas(
   ctx: CanvasRenderingContext2D,
   ov: SpeechBubbleOverlay,
@@ -79,16 +308,18 @@ function drawComicBubbleOnCanvas(
   cy: number,
   maxWidth: number,
   baseScale: number,
+  animTransform: { scale: number; dy: number; rotDeg: number },
 ) {
   const palette = getBubblePalette(ov.color);
-  const scale = (ov.scale ?? 1) * baseScale;
+  const scale = (ov.scale ?? 1) * baseScale * animTransform.scale;
   const text = ov.text.trim();
-  if (!text) return;
+  if (!text || scale <= 0.05) return;
 
   ctx.save();
-  ctx.translate(cx, cy);
-  if (ov.rotation) {
-    ctx.rotate((ov.rotation * Math.PI) / 180);
+  ctx.translate(cx, cy + animTransform.dy);
+  const totalRot = (ov.rotation ?? 0) + animTransform.rotDeg;
+  if (totalRot) {
+    ctx.rotate((totalRot * Math.PI) / 180);
   }
   ctx.scale(scale, scale);
 
@@ -100,6 +331,7 @@ function drawComicBubbleOnCanvas(
 
   const displayText = isShout ? text.toUpperCase() : text;
   const fontSize = isShout ? 18 : isWhisper ? 16 : 18;
+  const lineHeight = Math.round(fontSize * 1.24);
   const fontFamily = isScroll
     ? 'Georgia, serif'
     : '"Plus Jakarta Sans", system-ui, sans-serif';
@@ -107,19 +339,23 @@ function drawComicBubbleOnCanvas(
   const fontWeight = isShout ? '900' : isWhisper ? '600' : '800';
   ctx.font = `${fontStyle}${fontWeight} ${fontSize}px ${fontFamily}`;
 
-  const rawTextW = ctx.measureText(displayText).width;
-  const padX = isShout ? 34 : isScroll ? 28 : 22;
-  const boxW = Math.max(130, Math.min(maxWidth / Math.max(0.5, scale), rawTextW + padX * 2));
-  const boxH = isShout ? 58 : isThought ? 54 : 46;
+  const padX = isShout ? 36 : isScroll ? 28 : 22;
+  const maxInnerW = Math.max(120, maxWidth / Math.max(0.55, scale) - padX * 2);
+  const lines = wrapTextToLines(displayText, maxInnerW, (s) => ctx.measureText(s).width, 3);
+  const widestLine = lines.reduce((acc, l) => Math.max(acc, ctx.measureText(l).width), 0);
+  const boxW = Math.max(136, Math.min(maxInnerW + padX * 2, widestLine + padX * 2));
+  const textBlockH = lines.length * lineHeight;
+  const padY = isShout ? 20 : isThought ? 18 : 14;
+  const boxH = Math.max(isShout ? 58 : 46, textBlockH + padY * 2);
   const x = -boxW / 2;
   const y = -boxH / 2;
 
   if (isShout) {
     const spikes = 16;
-    const rxOuter = boxW * 0.6;
-    const ryOuter = boxH * 0.72;
-    const rxInner = boxW * 0.48;
-    const ryInner = boxH * 0.5;
+    const rxOuter = boxW * 0.62;
+    const ryOuter = boxH * 0.74;
+    const rxInner = boxW * 0.49;
+    const ryInner = boxH * 0.52;
     const traceStar = (ox: number, oy: number) => {
       ctx.beginPath();
       for (let i = 0; i < spikes * 2; i++) {
@@ -144,7 +380,6 @@ function drawComicBubbleOnCanvas(
     ctx.lineJoin = 'miter';
     ctx.stroke();
   } else if (isScroll) {
-    // Parchment body + flush wooden dowels
     ctx.shadowColor = 'rgba(69,26,3,0.45)';
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 4;
@@ -209,7 +444,6 @@ function drawComicBubbleOnCanvas(
       }
     }
   } else {
-    // Classic Speech or Whisper
     if (!isWhisper) {
       drawRoundedRect(ctx, x + 3.5, y + 4, boxW, boxH, 18);
       ctx.fillStyle = palette.shadow;
@@ -246,7 +480,10 @@ function drawComicBubbleOnCanvas(
   ctx.fillStyle = isScroll ? '#451A03' : isNarration ? '#FEF3C7' : palette.text;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(displayText, 0, 1, boxW - 22);
+  const startY = -((lines.length - 1) * lineHeight) / 2;
+  lines.forEach((line, li) => {
+    ctx.fillText(line, 0, startY + li * lineHeight + 1, boxW - 24);
+  });
   ctx.restore();
 }
 
@@ -260,7 +497,10 @@ function getActiveShot(shots: StoryboardShot[], t: number): StoryboardShot | nul
 
 /**
  * Renders the complete episode (16:9 HD or 9:16 Vertical Short) directly in the browser
- * using HTML5 Canvas + Web Audio API + MediaRecorder — 100% free with zero local setup required.
+ * using HTML5 Canvas + Web Audio API + MediaRecorder — with full visual & audio parity
+ * for Stage Planning (camera pan/easing, transitions, parallax, all 10 actor motions,
+ * emotes, glow, silhouette, comic bubbles, vector stickers, graphic FX, impacts, shakes,
+ * multi-line karaoke captions, master VO, and timed SFX).
  */
 export async function renderEpisodeInBrowser(
   project: ChibiProject,
@@ -294,7 +534,7 @@ export async function renderEpisodeInBrowser(
     currentTimeSec: 0,
     totalSec,
     stage: 'preparing',
-    message: 'Loading scenes, chibi cast sprites, stickers & voiceover audio…',
+    message: 'Loading scenes, chibi cast sprites, stickers, SFX & voiceover audio…',
   });
 
   // Preload all scene backdrops, sprite PNGs, graphic assets, custom stickers, and vector prop SVGs
@@ -349,39 +589,106 @@ export async function renderEpisodeInBrowser(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Could not initialize 2D canvas renderer.');
 
-  const videoStream = canvas.captureStream(30);
+  // Reusable offscreen canvas for clean actor silhouette rendering
+  const silCanvas = document.createElement('canvas');
+  const silCtx = silCanvas.getContext('2d');
+
+  // Pre-render static documentary vignette + bottom caption scrim ONCE for smooth 25-30fps real-time encoding
+  const overlayLayerCanvas = document.createElement('canvas');
+  overlayLayerCanvas.width = width;
+  overlayLayerCanvas.height = height;
+  const ovLayerCtx = overlayLayerCanvas.getContext('2d');
+  if (ovLayerCtx) {
+    const vigAlpha = Math.min(0.62, (project.storyboard.meta.vignette ?? 0.14) * 2.5);
+    if (vigAlpha > 0.02) {
+      const rad = ovLayerCtx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.34,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.72,
+      );
+      rad.addColorStop(0, 'rgba(0,0,0,0)');
+      rad.addColorStop(1, `rgba(0,0,0,${vigAlpha.toFixed(3)})`);
+      ovLayerCtx.fillStyle = rad;
+      ovLayerCtx.fillRect(0, 0, width, height);
+    }
+    const scrim = ovLayerCtx.createLinearGradient(0, height * 0.72, 0, height);
+    scrim.addColorStop(0, 'rgba(0,0,0,0)');
+    scrim.addColorStop(1, 'rgba(0,0,0,0.62)');
+    ovLayerCtx.fillStyle = scrim;
+    ovLayerCtx.fillRect(0, height * 0.72, width, height * 0.28);
+  }
+
+  const videoStream = canvas.captureStream(25);
   const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
 
-  // Mix master voiceover audio into the recording stream if present
+  // Mix master voiceover + all timed Stage Planning SFX into the recording stream
   let audioCtx: AudioContext | null = null;
-  let audioSource: AudioBufferSourceNode | null = null;
+  let audioDest: MediaStreamAudioDestinationNode | null = null;
+  let masterVoBuffer: AudioBuffer | null = null;
+  const sfxBuffers = new Map<SfxType, AudioBuffer>();
+  const scheduledSources: AudioBufferSourceNode[] = [];
 
-  if (project.vo.masterAudioDataUrl) {
+  const activeSfxCues = (project.storyboard.sfx || []).filter(
+    (c) => c.t >= 0 && c.t < totalSec,
+  );
+  const needsAudio = Boolean(project.vo.masterAudioDataUrl) || activeSfxCues.length > 0;
+
+  if (needsAudio) {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       audioCtx = new AudioCtx();
-      const resp = await fetch(project.vo.masterAudioDataUrl);
-      const arrBuf = await resp.arrayBuffer();
-      const decoded = await audioCtx.decodeAudioData(arrBuf);
-      const dest = audioCtx.createMediaStreamDestination();
-      audioSource = audioCtx.createBufferSource();
-      audioSource.buffer = decoded;
-      audioSource.connect(dest);
-      combinedTracks.push(...dest.stream.getAudioTracks());
+      audioDest = audioCtx.createMediaStreamDestination();
+
+      if (project.vo.masterAudioDataUrl) {
+        try {
+          const resp = await fetch(project.vo.masterAudioDataUrl);
+          const arrBuf = await resp.arrayBuffer();
+          masterVoBuffer = await audioCtx.decodeAudioData(arrBuf);
+        } catch {
+          masterVoBuffer = null;
+        }
+      }
+
+      // Preload studio WAV SFX assets in parallel
+      const uniqueSfxTypes = Array.from(new Set(activeSfxCues.map((c) => c.type)));
+      await Promise.all(
+        uniqueSfxTypes.map(async (sfxType) => {
+          if (!audioCtx) return;
+          try {
+            const resp = await fetch(`/assets/sfx/${sfxType}.wav`);
+            if (!resp.ok) return;
+            const buf = await resp.arrayBuffer();
+            const decoded = await audioCtx.decodeAudioData(buf);
+            sfxBuffers.set(sfxType, decoded);
+          } catch {
+            // Synth fallback will fire automatically during scheduling
+          }
+        }),
+      );
+
+      if (masterVoBuffer || activeSfxCues.length > 0) {
+        combinedTracks.push(...audioDest.stream.getAudioTracks());
+      }
     } catch {
-      // Proceed with video-only render if audio decode fails in browser
       if (audioCtx) {
         audioCtx.close().catch(() => {});
         audioCtx = null;
+        audioDest = null;
       }
     }
   }
 
   const stream = new MediaStream(combinedTracks);
+  // Prefer VP8+Opus first: encodes smoothly in real time on both laptops & CPU environments without VP9 frame-drop backpressure
   const preferredMimeTypes = [
-    'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
-    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8',
     'video/webm',
   ];
   const mimeType =
@@ -389,13 +696,18 @@ export async function renderEpisodeInBrowser(
 
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: options.aspect === '9:16' ? 4_500_000 : 5_500_000,
+    videoBitsPerSecond: options.aspect === '9:16' ? 2_800_000 : 3_200_000,
   });
 
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (evt) => {
     if (evt.data && evt.data.size > 0) chunks.push(evt.data);
   };
+
+  const hasVoiceover = Boolean(project.vo.masterAudioDataUrl);
+  const stageScaleX = width / 1920;
+  const stageScaleY = height / 1080;
+  const uniformScale = options.aspect === '9:16' ? height / 1380 : stageScaleY;
 
   const drawFrame = (t: number) => {
     ctx.fillStyle = '#070B14';
@@ -405,16 +717,26 @@ export async function renderEpisodeInBrowser(
     if (!shot) return;
 
     const shotDur = Math.max(0.1, shot.end - shot.start);
-    const localProgress = Math.max(0, Math.min(1, (t - shot.start) / shotDur));
-    const zoomRange = shot.camera?.zoom || [1.0, 1.06];
-    const zoom = zoomRange[0] + (zoomRange[1] - zoomRange[0]) * localProgress;
+    const shotT = Math.max(0, t - shot.start);
+    const localProgress = Math.max(0, Math.min(1, shotT / shotDur));
+    const cam = computeShotCameraTransform(shot, shotT, shotDur);
+    const shake = computeShakeOffset(project.storyboard.shakes, t);
+    const impact = computeImpactFlash(project.storyboard.impacts, t);
 
-    // 1. Background Scene (cover fit with subtle Ken Burns zoom)
+    ctx.save();
+    if (shake.active) {
+      ctx.translate(shake.dx * stageScaleX * 0.85, shake.dy * stageScaleY * 0.85);
+    }
+
+    // 1. Background Scene with full camera zoom + pan_x/pan_y + easing + whip/punch transition
     const bgImg = setImages.get(shot.bg);
     if (bgImg && bgImg.naturalWidth > 0) {
       ctx.save();
-      ctx.translate(width / 2, height / 2);
-      ctx.scale(zoom, zoom);
+      ctx.translate(
+        width / 2 + cam.panX * stageScaleX,
+        height / 2 + cam.panY * stageScaleY,
+      );
+      ctx.scale(cam.zoom, cam.zoom);
       const scale = Math.max(width / bgImg.naturalWidth, height / bgImg.naturalHeight);
       const dw = bgImg.naturalWidth * scale;
       const dh = bgImg.naturalHeight * scale;
@@ -428,63 +750,90 @@ export async function renderEpisodeInBrowser(
       ctx.fillRect(0, 0, width, height);
     }
 
-    // Subtle cinematic bottom scrim for caption readability
-    const scrim = ctx.createLinearGradient(0, height * 0.72, 0, height);
-    scrim.addColorStop(0, 'rgba(0,0,0,0)');
-    scrim.addColorStop(1, 'rgba(0,0,0,0.62)');
-    ctx.fillStyle = scrim;
-    ctx.fillRect(0, height * 0.72, width, height * 0.28);
+    // Blit pre-rendered documentary vignette + cinematic bottom scrim
+    ctx.drawImage(overlayLayerCanvas, 0, 0);
 
-    // 2. Chibi Cast Sprites
-    const stageScaleX = width / 1920;
-    const stageScaleY = height / 1080;
-    const uniformScale = options.aspect === '9:16' ? height / 1380 : stageScaleY;
+    // 2. Foreground Parallax Atmosphere
+    drawForegroundParallax(ctx, shot.fg_parallax, t, width, height);
 
+    // 3. Chibi Cast Sprites (all 10 motions, enter/exit transitions, glow, silhouette, emotes)
     for (const actor of shot.actors || []) {
       const spImg = spriteImages.get(actor.id);
       if (!spImg || spImg.naturalWidth <= 0) continue;
 
-      const trans = computeActorTransitionState(actor, t - shot.start, shotDur);
+      const trans = computeActorTransitionState(actor, shotT, shotDur);
       const opacity = trans.opacity;
       if (opacity <= 0.01) continue;
 
-      const motion = actor.motion || 'breathe';
-      let bobY = 0;
-      if (motion === 'hop' || actor.bounce) {
-        bobY = -Math.abs(Math.sin(t * 5.2)) * 18 * uniformScale;
-      } else if (motion === 'float') {
-        bobY = Math.sin(t * 2.6) * 14 * uniformScale;
-      } else if (motion === 'breathe') {
-        bobY = Math.sin(t * 3.1) * 4 * uniformScale;
-      }
-
+      const motion = computeActorMotionState(actor, t, localProgress, hasVoiceover);
       const drawH = (actor.height || 600) * uniformScale * trans.scale;
       const aspectRatio = spImg.naturalWidth / spImg.naturalHeight;
       const drawW = drawH * aspectRatio;
 
       const cx =
         options.aspect === '9:16'
-          ? width * 0.5 + (actor.x - 960) * 0.42 + trans.translateX * uniformScale
-          : actor.x * stageScaleX + trans.translateX * stageScaleX;
+          ? width * 0.5 +
+            (actor.x - 960) * 0.42 +
+            (trans.translateX + motion.translateX) * uniformScale
+          : (actor.x + trans.translateX + motion.translateX) * stageScaleX;
       const bottomY =
         options.aspect === '9:16'
-          ? height * 0.78 + (actor.y - 940) * 0.45 + bobY + trans.translateY * uniformScale
-          : actor.y * stageScaleY + bobY + trans.translateY * stageScaleY;
+          ? height * 0.78 +
+            (actor.y - 940) * 0.45 +
+            (trans.translateY + motion.translateY) * uniformScale
+          : (actor.y + trans.translateY + motion.translateY) * stageScaleY;
 
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, opacity));
       ctx.translate(cx, bottomY - drawH / 2);
-      if (actor.rotation) {
-        ctx.rotate((actor.rotation * Math.PI) / 180);
+
+      const totalRot = (actor.rotation ?? 0) + motion.rotateDeg;
+      if (totalRot) {
+        ctx.rotate((totalRot * Math.PI) / 180);
       }
-      if (actor.flip_x) {
-        ctx.scale(-1, 1);
+      ctx.scale(actor.flip_x ? -1 : 1, motion.scaleY);
+
+      if (actor.glow && actor.glow > 0) {
+        ctx.shadowColor = `rgba(251, 191, 36, ${Math.min(1, actor.glow).toFixed(2)})`;
+        ctx.shadowBlur = Math.round(actor.glow * 18);
+      } else {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 5;
       }
-      ctx.drawImage(spImg, -drawW / 2, -drawH / 2, drawW, drawH);
+
+      if (actor.silhouette && silCtx) {
+        const sw = Math.max(1, Math.round(drawW));
+        const sh = Math.max(1, Math.round(drawH));
+        if (silCanvas.width !== sw || silCanvas.height !== sh) {
+          silCanvas.width = sw;
+          silCanvas.height = sh;
+        }
+        silCtx.clearRect(0, 0, sw, sh);
+        silCtx.globalCompositeOperation = 'source-over';
+        silCtx.drawImage(spImg, 0, 0, sw, sh);
+        silCtx.globalCompositeOperation = 'source-in';
+        silCtx.fillStyle = '#090D16';
+        silCtx.fillRect(0, 0, sw, sh);
+        silCtx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(silCanvas, -drawW / 2, -drawH / 2, drawW, drawH);
+      } else {
+        ctx.drawImage(spImg, -drawW / 2, -drawH / 2, drawW, drawH);
+      }
       ctx.restore();
+
+      if (actor.emote && actor.emote !== 'none' && opacity > 0.35) {
+        drawActorEmoteBadge(
+          ctx,
+          actor.emote,
+          cx + drawW * 0.34,
+          bottomY - drawH * 0.92,
+          uniformScale / 0.66,
+        );
+      }
     }
 
-    // 3. Location Tag (top-left)
+    // 4. Location Tag (top-left)
     if (shot.location_tag) {
       const tag = shot.location_tag.toUpperCase();
       ctx.save();
@@ -505,7 +854,7 @@ export async function renderEpisodeInBrowser(
       ctx.restore();
     }
 
-    // 4. Callouts, SFX Bursts, Graphic Assets, Hand-Inked Vector Stickers & Comic Speech Bubbles
+    // 5. Callouts, SFX Bursts, Graphic Assets, Hand-Inked Vector Stickers & Comic Speech Bubbles
     const mapOverlayCoords = (ox: number, oy: number) => ({
       cx:
         options.aspect === '9:16'
@@ -518,6 +867,9 @@ export async function renderEpisodeInBrowser(
     });
 
     for (const ov of shot.overlays || []) {
+      const timing = computeOverlayTimingState(ov, shotT);
+      if (!timing.visible) continue;
+
       if (ov.type === 'callout' && ov.main) {
         ctx.save();
         ctx.font = `800 ${Math.round(24 * (width / 1280))}px "Plus Jakarta Sans", system-ui, sans-serif`;
@@ -544,6 +896,9 @@ export async function renderEpisodeInBrowser(
                 ? '#059669'
                 : '#F59E0B';
         ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
         ctx.fillStyle =
           ov.color === 'red' || ov.color === 'cyan' || ov.color === 'emerald'
             ? '#FFFFFF'
@@ -556,6 +911,7 @@ export async function renderEpisodeInBrowser(
         const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
         ctx.save();
         ctx.translate(cx, cy);
+        ctx.scale(timing.popScale, timing.popScale);
         ctx.rotate((-6 * Math.PI) / 180);
         ctx.font = `900 ${Math.round(20 * (width / 1280))}px "Plus Jakarta Sans", system-ui, sans-serif`;
         const tw = ctx.measureText(ov.text).width;
@@ -585,10 +941,26 @@ export async function renderEpisodeInBrowser(
           const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
           const drawW = ov.size * (options.aspect === '9:16' ? uniformScale * 0.85 : stageScaleX);
           const drawH = drawW * (img.naturalHeight / img.naturalWidth);
+          const animScale =
+            ov.animation === 'pop'
+              ? timing.popScale
+              : ov.animation === 'pulse'
+                ? 1 + Math.sin(t * 5) * 0.09
+                : 1;
+          const animY = ov.animation === 'float' ? Math.sin(t * 3) * 7 : 0;
+          const animRot =
+            ov.animation === 'spin'
+              ? (t * 90) % 360
+              : ov.animation === 'shake'
+                ? Math.sin(t * 28) * 7
+                : 0;
+
           ctx.save();
-          ctx.translate(cx, cy);
-          if (ov.rotation) ctx.rotate((ov.rotation * Math.PI) / 180);
-          if (ov.flip_x) ctx.scale(-1, 1);
+          ctx.translate(cx, cy + animY);
+          ctx.rotate((((ov.rotation ?? 0) + animRot) * Math.PI) / 180);
+          ctx.scale(ov.flip_x ? -animScale : animScale, animScale);
+          ctx.shadowColor = 'rgba(0,0,0,0.42)';
+          ctx.shadowBlur = 14;
           ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
           ctx.restore();
         }
@@ -596,7 +968,10 @@ export async function renderEpisodeInBrowser(
         const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
         const drawSize = ov.size * (options.aspect === '9:16' ? uniformScale * 0.9 : stageScaleX);
         const animY = ov.animation === 'float' ? Math.sin(t * 3.1) * 7 : 0;
-        const animScale = ov.animation === 'pulse' ? 1 + Math.sin(t * 5.2) * 0.08 : 1;
+        const animScale =
+          ov.animation === 'pulse'
+            ? (1 + Math.sin(t * 5.2) * 0.08) * Math.min(1, timing.popScale)
+            : Math.min(1, timing.popScale);
         const animRot =
           ov.animation === 'spin'
             ? (t * 90) % 360
@@ -612,17 +987,17 @@ export async function renderEpisodeInBrowser(
         if (ov.badge === 'comic') {
           ctx.beginPath();
           ctx.arc(0, 0, drawSize * 0.56, 0, Math.PI * 2);
-          ctx.fillStyle = '#FEF3C7';
+          ctx.fillStyle = '#FCD34D';
           ctx.fill();
           ctx.strokeStyle = '#0F172A';
           ctx.lineWidth = 3;
           ctx.stroke();
         } else if (ov.badge === 'glow') {
-          ctx.shadowColor = 'rgba(251, 191, 36, 0.85)';
-          ctx.shadowBlur = 18;
+          ctx.shadowColor = 'rgba(251, 191, 36, 0.92)';
+          ctx.shadowBlur = 20;
         } else if (ov.badge === 'diecut') {
-          ctx.shadowColor = 'rgba(255, 255, 255, 0.96)';
-          ctx.shadowBlur = 6;
+          ctx.shadowColor = 'rgba(255, 255, 255, 0.98)';
+          ctx.shadowBlur = 7;
         }
 
         const stickerImg =
@@ -654,59 +1029,123 @@ export async function renderEpisodeInBrowser(
         ctx.restore();
       } else if (ov.type === 'speech_bubble' && ov.text) {
         const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
+        const bAnim = ov.animation || 'pop';
+        const animTransform = {
+          scale: bAnim === 'pop' ? timing.popScale : 1,
+          dy: bAnim === 'float' ? Math.sin(t * 3) * 6 : 0,
+          rotDeg: bAnim === 'shake' ? Math.sin(t * 28) * 4.5 : 0,
+        };
         drawComicBubbleOnCanvas(
           ctx,
           ov,
           cx,
           cy,
-          width * (options.aspect === '9:16' ? 0.76 : 0.44),
+          width * (options.aspect === '9:16' ? 0.78 : 0.44),
           options.aspect === '9:16' ? 0.92 : width / 1280,
+          animTransform,
         );
       }
     }
 
-    // 5. Synchronized Karaoke Captions
+    // 6. Impact Flash / Chromatic Frame Accent
+    if (impact && impact.intensity > 0.02) {
+      if (impact.style === 'flash') {
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.36 * impact.intensity).toFixed(3)})`;
+        ctx.fillRect(0, 0, width, height);
+      } else if (impact.style === 'chromatic') {
+        ctx.fillStyle = `rgba(34, 211, 238, ${(0.12 * impact.intensity).toFixed(3)})`;
+        ctx.fillRect(0, 0, width, height);
+        ctx.strokeStyle = `rgba(244, 63, 94, ${(0.7 * impact.intensity).toFixed(3)})`;
+        ctx.lineWidth = 10;
+        ctx.strokeRect(5, 5, width - 10, height - 10);
+      }
+    }
+
+    ctx.restore();
+
+    // 7. Synchronized Multi-Line Karaoke Captions (never clipped in 16:9 or 9:16)
     const captions = project.storyboard.captions || [];
     const activeCap =
-      captions.find((c) => t >= c.start && t < c.end) ||
-      captions.find((c) => t >= c.start && t <= c.end + 0.05);
+      project.storyboard.meta.captions_mode === 'off'
+        ? undefined
+        : captions.find((c) => t >= c.start && t < c.end) ||
+          captions.find((c) => t >= c.start && t <= c.end + 0.06);
 
     if (activeCap) {
       const words = activeCap.words?.length
         ? activeCap.words
         : [{ w: activeCap.text, start: activeCap.start, end: activeCap.end }];
       ctx.save();
-      const fontSize = options.aspect === '9:16' ? 30 : 32;
+      const fontSize = options.aspect === '9:16' ? 28 : 30;
+      const lineHeight = Math.round(fontSize * 1.3);
       ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
       const spaceW = ctx.measureText(' ').width;
-      const wordWidths = words.map((item) => ctx.measureText(item.w).width);
-      const totalTextW =
-        wordWidths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, words.length - 1);
-      const padX = 24;
-      const boxW = Math.min(width - 48, totalTextW + padX * 2);
-      const boxH = fontSize + 26;
-      const boxX = (width - boxW) / 2;
-      const boxY = height - boxH - (options.aspect === '9:16' ? 110 : 36);
+      const maxLineW = width - (options.aspect === '9:16' ? 84 : 120);
 
-      drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 12);
-      ctx.fillStyle = 'rgba(7, 11, 20, 0.86)';
-      ctx.fill();
-
-      let curX = (width - Math.min(totalTextW, boxW - padX * 2)) / 2;
-      const textY = boxY + boxH / 2 + 1;
-      ctx.textBaseline = 'middle';
-      const activeIdx = words.findIndex((item) => t >= item.start && t < item.end);
+      // Wrap timed words into balanced lines preserving exact word indices
+      const wordLines: Array<Array<{ w: string; start: number; end: number; idx: number; width: number }>> = [];
+      let curLine: Array<{ w: string; start: number; end: number; idx: number; width: number }> = [];
+      let curW = 0;
 
       words.forEach((item, idx) => {
-        const isCurrent =
-          activeIdx !== -1 ? idx === activeIdx : t >= item.start && t <= item.end + 0.05;
-        ctx.fillStyle = isCurrent ? '#FBBF24' : '#F8FAFC';
-        ctx.fillText(item.w, curX, textY);
-        curX += wordWidths[idx] + spaceW;
+        const wWidth = ctx.measureText(item.w).width;
+        const addW = curLine.length > 0 ? spaceW + wWidth : wWidth;
+        if (curLine.length > 0 && curW + addW > maxLineW) {
+          wordLines.push(curLine);
+          curLine = [{ ...item, idx, width: wWidth }];
+          curW = wWidth;
+        } else {
+          curLine.push({ ...item, idx, width: wWidth });
+          curW += addW;
+        }
+      });
+      if (curLine.length > 0) wordLines.push(curLine);
+
+      const lineWidths = wordLines.map(
+        (ln) => ln.reduce((s, w) => s + w.width, 0) + spaceW * Math.max(0, ln.length - 1),
+      );
+      const maxMeasuredLineW = Math.max(...lineWidths, 80);
+      const padX = 24;
+      const padY = 12;
+      const boxW = Math.min(width - 40, maxMeasuredLineW + padX * 2);
+      const boxH = wordLines.length * lineHeight + padY * 2;
+      const boxX = (width - boxW) / 2;
+      const boxY = height - boxH - (options.aspect === '9:16' ? 105 : 34);
+
+      drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 12);
+      ctx.fillStyle = 'rgba(7, 11, 20, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.textBaseline = 'middle';
+      const activeIdx = words.findIndex((item) => t >= item.start && t < item.end);
+      const isKaraoke = project.storyboard.meta.captions_mode !== 'clean';
+
+      wordLines.forEach((ln, lIdx) => {
+        const lw = lineWidths[lIdx];
+        let curX = (width - lw) / 2;
+        const textY = boxY + padY + lineHeight * (lIdx + 0.5);
+        ln.forEach((item) => {
+          const isCurrent =
+            isKaraoke &&
+            (activeIdx !== -1
+              ? item.idx === activeIdx
+              : t >= item.start && t <= item.end + 0.06);
+          ctx.fillStyle = isCurrent ? '#FBBF24' : '#F8FAFC';
+          ctx.fillText(item.w, curX, textY);
+          curX += item.width + spaceW;
+        });
       });
       ctx.restore();
     }
   };
+
+  // Ensure AudioContext is resumed BEFORE starting MediaRecorder so first frames & VO never clip
+  if (audioCtx && audioCtx.state === 'suspended') {
+    await audioCtx.resume().catch(() => {});
+  }
 
   return await new Promise<BrowserRenderResult>((resolve, reject) => {
     let rafId = 0;
@@ -715,11 +1154,13 @@ export async function renderEpisodeInBrowser(
 
     const cleanup = () => {
       if (rafId) cancelAnimationFrame(rafId);
-      try {
-        audioSource?.stop();
-      } catch {
-        // ignore if already stopped
-      }
+      scheduledSources.forEach((src) => {
+        try {
+          src.stop();
+        } catch {
+          // ignore if already stopped
+        }
+      });
       audioCtx?.close().catch(() => {});
       videoStream.getTracks().forEach((tr) => tr.stop());
     };
@@ -782,17 +1223,48 @@ export async function renderEpisodeInBrowser(
     drawFrame(0);
     recorder.start(250);
     startWallMs = performance.now();
-    if (audioSource && audioCtx) {
-      audioCtx.resume().catch(() => {});
-      audioSource.start(0, 0, totalSec);
+
+    // Schedule synchronized Master VO + all Stage Planning SFX cues on the same AudioContext clock
+    if (audioCtx && audioDest) {
+      const audioStart = audioCtx.currentTime + 0.04;
+      if (masterVoBuffer) {
+        const voSrc = audioCtx.createBufferSource();
+        voSrc.buffer = masterVoBuffer;
+        voSrc.connect(audioDest);
+        voSrc.start(audioStart, 0, totalSec);
+        scheduledSources.push(voSrc);
+      }
+
+      for (const cue of activeSfxCues) {
+        const cueGain = audioCtx.createGain();
+        cueGain.gain.setValueAtTime(Math.max(0.08, Math.min(1, cue.gain || 0.7)) * 0.52, audioStart + cue.t);
+        cueGain.connect(audioDest);
+
+        const sfxBuf = sfxBuffers.get(cue.type);
+        if (sfxBuf) {
+          const sfxSrc = audioCtx.createBufferSource();
+          sfxSrc.buffer = sfxBuf;
+          sfxSrc.connect(cueGain);
+          sfxSrc.start(audioStart + cue.t);
+          scheduledSources.push(sfxSrc);
+        } else {
+          synthesizeStudioSfx(audioCtx, audioStart + cue.t, cueGain, cue.type);
+        }
+      }
     }
 
     let lastProgressReport = 0;
-    const tick = () => {
+    let lastDrawnMs = 0;
+    const renderTick = () => {
       if (finished) return;
-      const elapsedSec = (performance.now() - startWallMs) / 1000;
+      const now = performance.now();
+      const elapsedSec = (now - startWallMs) / 1000;
       if (elapsedSec >= totalSec) {
-        drawFrame(totalSec);
+        try {
+          drawFrame(totalSec);
+        } catch {
+          // ignore final frame error
+        }
         options.onProgress?.({
           percent: 98,
           currentTimeSec: totalSec,
@@ -804,8 +1276,14 @@ export async function renderEpisodeInBrowser(
         return;
       }
 
-      drawFrame(elapsedSec);
-      const now = performance.now();
+      if (now - lastDrawnMs >= 32) {
+        lastDrawnMs = now;
+        try {
+          drawFrame(elapsedSec);
+        } catch {
+          // keep recording alive even if an individual overlay fails
+        }
+      }
       if (now - lastProgressReport > 140) {
         lastProgressReport = now;
         const pct = Math.min(97, Math.max(3, Math.round((elapsedSec / totalSec) * 100)));
@@ -817,9 +1295,9 @@ export async function renderEpisodeInBrowser(
           message: `Rendering ${options.aspect} video · ${elapsedSec.toFixed(1)}s / ${totalSec.toFixed(1)}s`,
         });
       }
-      rafId = requestAnimationFrame(tick);
+      rafId = requestAnimationFrame(renderTick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(renderTick);
   });
 }

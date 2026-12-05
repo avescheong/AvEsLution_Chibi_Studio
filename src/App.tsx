@@ -1243,12 +1243,14 @@ export default function App() {
       const targetId = sampleKey === 'cleopatra' ? CLEOPATRA_SAMPLE_ID : SUN_WUKONG_SAMPLE_ID;
       const displayLabel = sampleKey === 'cleopatra' ? 'Cleopatra VII' : 'Sun Wukong';
       const minShots = sampleKey === 'cleopatra' ? 20 : 6;
+      const minDuration = sampleKey === 'cleopatra' ? 60 : 25;
       const existing = projects.find((p) => p.id === targetId);
 
       if (
         existing &&
         !forceReload &&
         existing.vo.masterAudioDataUrl &&
+        (existing.vo.masterDurationSec || 0) >= minDuration &&
         existing.storyboard.shots.length >= minShots
       ) {
         setActiveProjectId(existing.id);

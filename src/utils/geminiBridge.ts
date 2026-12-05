@@ -32,6 +32,11 @@ import {
 } from '../data/studioAssets';
 import { estimateSegmentDuration } from './captionAligner';
 import { analyzeSmartChroma, compileScoutPrompts } from './chromaGuard';
+import {
+  normalizePropStickerBadge,
+  resolveVectorPropMeta,
+  STAGE_VECTOR_PROP_META,
+} from './stageFrameMath';
 
 export const GEMINI_APP_URL = 'https://gemini.google.com/app';
 
@@ -1733,9 +1738,9 @@ export function buildStagePlacementPlanPrompt(
     `      ],`,
     `      "overlays": [`,
     `        { "type": "callout", "main": "2-4 WORD HOOK", "x": 960, "y": 175, "color": "gold" },`,
-    `        { "type": "speech_bubble", "text": "WAIT—WHAT?!", "x": 980, "y": 330, "style": "shout", "tail": "bottom-left", "color": "gold", "scale": 1.0 },`,
+    `        { "type": "speech_bubble", "text": "WAIT—WHAT?!", "x": 980, "y": 330, "style": "shout", "tail": "bottom-left", "color": "gold", "scale": 1.0, "animation": "pop" },`,
     `        { "type": "graphic_asset", "assetId": "fx_shock_lines", "x": 790, "y": 390, "size": 160, "animation": "shake" },`,
-    `        { "type": "prop_sticker", "icon": "👑", "x": 450, "y": 540, "size": 120, "rotation": -10, "animation": "float" }`,
+    `        { "type": "prop_sticker", "propId": "imperial_crown", "icon": "👑", "badge": "diecut", "x": 450, "y": 540, "size": 120, "rotation": -10, "animation": "float" }`,
     `      ]`,
     `    }`,
     `  ],`,
@@ -1801,8 +1806,8 @@ export function buildStagePlacementPlanPrompt(
     `4. BUILT-IN STUDIO ASSETS AVAILABLE FOR OVERLAYS & MOTION:`,
     `- Graphic Callout PNGs ("type": "graphic_asset"): ${calloutList}`,
     `- Comic FX SVG Icons ("type": "graphic_asset"): ${comicFxList}`,
-    `- Speech Bubbles ("type": "speech_bubble"): style = ${bubbleStyles} | tail = bottom-left | bottom-right | left | right | none | color = white | gold | dark | crimson`,
-    `- Emoji Prop Stickers ("type": "prop_sticker"): any clean emoji icon e.g. ⚔️, 🛡️, 👑, 🔥, 💰, 📜, 💡, 💀, 🏆, ⚡, ❤️ (size 90–180, animation: none|float|pulse|spin|shake)`,
+    `- Speech Bubbles ("type": "speech_bubble"): style = ${bubbleStyles} | tail = bottom-left | bottom-right | left | right | none | color = white | gold | dark | crimson | cream | sky | animation = pop | float | shake | none`,
+    `- Hand-Inked Vector Prop Stickers ("type": "prop_sticker"): use propId from [${STAGE_VECTOR_PROP_META.map((p) => p.id).join(', ')}] + badge = diecut | comic | glow | clean (size 90–160, animation: none|float|pulse|spin|shake)`,
     `- Top Banner Callout ("type": "callout"): punchy 2–4 word documentary stamp at y=160–220 (color: gold|red|cyan|emerald)`,
     `- Actor Motion ("motion"): ${VALID_MOTIONS.join(' | ')}`,
     `- Actor Enter / Exit Transition ("enter_transition" / "exit_transition"): ${VALID_ACTOR_TRANSITIONS.join(' | ')} with "fade_in" / "fade_out" in seconds (default 0.35s; set "fade_in": 0 if the SAME character stays standing across consecutive shots so they never blink!)`,
@@ -1987,9 +1992,16 @@ export function parseStagePlacementPlanResponse(
       });
     actorPlacements += actors.length;
 
-    // Camera
-    const camRaw = sh?.camera && typeof sh.camera === 'object' ? sh.camera : {};
-    const presetKey = String(camRaw.preset || plannedRef?.camera?.preset || '') as CameraPreset;
+    // Camera (accepts either { preset: "..." } object or shorthand string preset)
+    const camRaw =
+      typeof sh?.camera === 'string'
+        ? { preset: sh.camera }
+        : sh?.camera && typeof sh.camera === 'object'
+          ? sh.camera
+          : {};
+    const presetKey = String(camRaw.preset || plannedRef?.camera?.preset || '')
+      .trim()
+      .toLowerCase() as CameraPreset;
     const presetSpec = VALID_CAMERA_PRESETS[presetKey] || VALID_CAMERA_PRESETS.zoom_in;
     const zoomArr: [number, number] =
       Array.isArray(camRaw.zoom) && camRaw.zoom.length >= 2
@@ -2041,6 +2053,11 @@ export function parseStagePlacementPlanResponse(
               : rawColor === 'cyan' || rawColor === 'teal' || rawColor === 'blue'
                 ? 'sky'
                 : rawColor;
+        const rawAnim = String(ov.animation || '').trim().toLowerCase();
+        const bubbleAnim: SpeechBubbleOverlay['animation'] =
+          rawAnim === 'none' || rawAnim === 'pop' || rawAnim === 'float' || rawAnim === 'shake'
+            ? rawAnim
+            : 'pop';
         const bubble: SpeechBubbleOverlay = {
           type: 'speech_bubble',
           text: text.slice(0, 120),
@@ -2054,6 +2071,12 @@ export function parseStagePlacementPlanResponse(
             ? (normalizedColor as SpeechBubbleOverlay['color'])
             : 'white',
           scale: Number(clampNum(ov.scale, 0.6, 1.8, 1).toFixed(2)),
+          rotation:
+            ov.rotation !== undefined
+              ? Math.round(clampNum(ov.rotation, -30, 30, 0))
+              : undefined,
+          animation: bubbleAnim,
+          speakerId: ov.speakerId ? resolveActorId(ov.speakerId) : undefined,
           at:
             ov.at !== undefined
               ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2))
@@ -2091,20 +2114,15 @@ export function parseStagePlacementPlanResponse(
       }
 
       if (ovType === 'prop_sticker' || ovType === 'prop' || ovType === 'sticker') {
-        const propId = typeof ov.propId === 'string' && ov.propId.trim() ? ov.propId.trim() : undefined;
-        const icon = String(ov.icon || ov.emoji || (propId ? '✨' : '')).trim();
+        const resolvedProp = resolveVectorPropMeta(ov.propId, ov.icon ?? ov.emoji, ov.label);
+        const propId = resolvedProp?.id;
+        const icon = String(ov.icon || ov.emoji || resolvedProp?.emojiFallback || '').trim();
         if (!icon && !propId) continue;
         const sticker: PropStickerOverlay = {
           type: 'prop_sticker',
-          icon: icon.slice(0, 8),
+          icon: (icon || resolvedProp?.emojiFallback || '✨').slice(0, 8),
           propId,
-          badge:
-            ov.badge === 'sticker' ||
-            ov.badge === 'badge' ||
-            ov.badge === 'glow' ||
-            ov.badge === 'none'
-              ? ov.badge
-              : undefined,
+          badge: normalizePropStickerBadge(ov.badge, Boolean(propId)),
           label: ov.label ? String(ov.label).slice(0, 28) : undefined,
           x: Math.round(clampNum(ov.x, 100, 1820, 480)),
           y: Math.round(clampNum(ov.y, 110, 860, 520)),
@@ -2113,12 +2131,13 @@ export function parseStagePlacementPlanResponse(
             ov.rotation !== undefined ? Math.round(clampNum(ov.rotation, -180, 180, 0)) : undefined,
           flip_x: Boolean(ov.flip_x ?? ov.flipX),
           animation:
+            ov.animation === 'none' ||
             ov.animation === 'float' ||
             ov.animation === 'pulse' ||
             ov.animation === 'spin' ||
             ov.animation === 'shake'
               ? ov.animation
-              : 'float',
+              : resolvedProp?.defaultAnim || 'float',
           at:
             ov.at !== undefined
               ? Number(clampNum(ov.at, 0, Math.max(0.5, end - start), 0).toFixed(2))
@@ -2444,6 +2463,305 @@ export function parseStagePlacementPlanResponse(
     },
     alignment,
   };
+}
+
+/**
+ * Deterministic, scene-aware 1-click Stage Choreographer.
+ * Inspects every locked Scenes Planning shot, its scene lighting/name, cast variants, and
+ * matched VO narration window to produce grounded actor staging, facing flips, varied
+ * camera presets, whip/punch transitions, atmosphere-matched parallax, comic bubbles,
+ * hand-inked vector stickers, graphic FX/callouts, SFX, impacts, and shakes — then passes
+ * the payload through `parseStagePlacementPlanResponse` for 1-to-1 Scene Plan alignment.
+ */
+export function buildSmartAutoStagePlan(
+  project: ChibiProject,
+  options?: StagePlanBatchOptions,
+): ParsedStagePlacementPlan {
+  const plannedShots = project.storyboard.shots;
+  const fallbackChar =
+    project.storyBible.characters[0]?.id || Object.keys(project.sprites)[0] || 'hero';
+  const cameraCycle: CameraPreset[] = [
+    'dramatic_push',
+    'pan_right',
+    'zoom_in',
+    'ken_burns',
+    'zoom_out',
+    'tilt_up',
+    'pan_left',
+  ];
+  const transitionCycle: TransitionType[] = [
+    'cut',
+    'whip_right',
+    'zoom_punch',
+    'whip_left',
+    'cut',
+    'whip_right',
+  ];
+
+  const inferParallax = (text: string): ParallaxType => {
+    const s = text.toLowerCase();
+    if (/sea|ocean|underwater|coral|dragon|water|river|palace/.test(s)) return 'bubbles';
+    if (/cloud|sky|heaven|flight|soar|celestial|somersault|mountain|peak/.test(s)) return 'clouds';
+    if (/battle|fight|clash|rage|fury|army|war|storm|explode|lightning|furnace|fire|peach/.test(s))
+      return /fire|furnace|lava|ember|burn/.test(s) ? 'embers' : 'speedlines';
+    if (/flower|fruit|garden|blossom|spring|birth|stone|forest/.test(s)) return 'petals';
+    if (/magic|treasure|crown|golden|throne|star|hero|legend/.test(s)) return 'sparkles';
+    return 'dust';
+  };
+
+  const inferTone = (text: string) => {
+    const s = text.toLowerCase();
+    return {
+      isAction: /battle|fight|clash|smite|strike|boom|shatter|explode|staff|army|rebel|attack/.test(s),
+      isShock: /shock|gasp|alarm|panic|steal|stole|wait|what|impossible|beware|trap|betray/.test(s),
+      isFlying: /cloud|soar|fly|flight|leap|sky|somersault|leap/.test(s),
+      isRoyal: /king|queen|emperor|throne|crown|palace|court|heaven|immortal|peach/.test(s),
+      isAnger: /rage|angry|fury|furious|mad|wrath|defy|banish/.test(s),
+    };
+  };
+
+  const extractShortQuote = (spoken: string, tone: ReturnType<typeof inferTone>, idx: number): string => {
+    const clean = spoken.replace(/["'“”]/g, '').trim();
+    if (clean) {
+      const words = clean.split(/\s+/).filter(Boolean);
+      if (words.length <= 5) return clean.toUpperCase();
+      // Pull a punchy 3–4 word highlight from the spoken beat
+      const punctSplit = clean.split(/[.!?,—–]/).map((p) => p.trim()).filter((p) => p.length >= 4);
+      const shortClause = punctSplit.find((p) => p.split(/\s+/).length <= 5);
+      if (shortClause) return shortClause.toUpperCase().slice(0, 34);
+    }
+    if (tone.isAction) return 'STAND BACK!';
+    if (tone.isShock) return 'WAIT—WHAT?!';
+    if (tone.isAnger) return 'ENOUGH!';
+    if (tone.isRoyal) return 'BOW DOWN!';
+    return idx === 0 ? 'LEGEND BEGINS!' : 'WATCH THIS!';
+  };
+
+  const sfx: Array<{ t: number; type: SfxType; gain: number }> = [];
+  const impacts: Array<{ t: number; style: ImpactStyle }> = [];
+  const shakes: Array<{ t: number; frames: number; amp: number }> = [];
+  let prevPrimaryId = '';
+
+  const builtShots = plannedShots.map((shot, idx) => {
+    const sceneName =
+      project.storyBible.locations.find((l) => l.id === shot.bg)?.name ||
+      project.sets[shot.bg]?.name ||
+      shot.bg;
+    const spoken = getSpokenTextForWindow(
+      project,
+      shot.start,
+      shot.end,
+      idx === plannedShots.length - 1,
+    );
+    const contextText = `${shot.location_tag || ''} ${sceneName} ${shot.notes || ''} ${spoken}`;
+    const tone = inferTone(contextText);
+    const parallax = inferParallax(contextText);
+    const dur = Math.max(0.8, shot.end - shot.start);
+
+    const baseActors =
+      shot.actors && shot.actors.length > 0
+        ? shot.actors
+        : [{ id: fallbackChar, x: 960, y: 935, height: 610, flip_x: false, motion: 'breathe' as MotionStyle }];
+
+    const primaryId = baseActors[0]?.id || fallbackChar;
+    const isSameLead = primaryId === prevPrimaryId && idx > 0;
+    prevPrimaryId = primaryId;
+
+    const stagedActors = baseActors.slice(0, 3).map((actor, aIdx, arr) => {
+      const isLead = aIdx === 0;
+      const defaultX =
+        arr.length === 1
+          ? idx % 2 === 0
+            ? 880
+            : 1020
+          : arr.length === 2
+            ? aIdx === 0
+              ? 610
+              : 1320
+            : 430 + aIdx * 520;
+      const y = tone.isFlying && isLead ? 790 : 935;
+      const height = arr.length === 1 ? 630 : isLead ? 585 : 555;
+      const flip_x = arr.length >= 2 ? aIdx === 1 : false;
+      const motion: MotionStyle = tone.isFlying && isLead
+        ? 'float'
+        : tone.isAction && isLead
+          ? 'hop'
+          : tone.isShock && !isLead
+            ? 'shiver'
+            : tone.isAnger
+              ? 'bounce'
+              : isLead
+                ? idx % 3 === 0
+                  ? 'hop'
+                  : 'breathe'
+                : 'breathe';
+      const emote: EmoteType = tone.isAnger
+        ? 'anger'
+        : tone.isShock && !isLead
+          ? 'shock'
+          : tone.isAction && isLead
+            ? 'sparkle'
+            : idx === 0
+              ? 'sparkle'
+              : 'none';
+
+      return {
+        id: actor.id,
+        x: defaultX,
+        y,
+        height,
+        flip_x,
+        motion,
+        emote,
+        glow: isLead ? 0.55 : 0.25,
+        lipsync: isLead,
+        enter_transition: isSameLead && isLead ? 'none' : aIdx === 1 ? 'slide_right' : 'fade_pop',
+        exit_transition: 'fade',
+        fade_in: isSameLead && isLead ? 0 : Math.min(0.32, Number((dur * 0.14).toFixed(2))),
+        fade_out: Math.min(0.28, Number((dur * 0.12).toFixed(2))),
+      };
+    });
+
+    const overlays: Array<Record<string, unknown>> = [];
+    const leadActor = stagedActors[0];
+    const secondActor = stagedActors[1];
+
+    // Add crisp top hook callout on shot 0 and climax/final beats
+    if (idx === 0 || idx === plannedShots.length - 1 || (tone.isAction && idx % 2 === 1)) {
+      const hookText =
+        idx === 0
+          ? (shot.location_tag || sceneName).toUpperCase().slice(0, 26)
+          : idx === plannedShots.length - 1
+            ? 'LEGEND UNLEASHED'
+            : (shot.location_tag || 'EPIC CLASH').toUpperCase().slice(0, 26);
+      overlays.push({
+        type: 'callout',
+        main: hookText,
+        x: 960,
+        y: 155,
+        color: tone.isAction ? 'red' : 'gold',
+      });
+    }
+
+    // Place a well-positioned speech bubble on alternating/expressive shots
+    const shouldAddBubble =
+      idx === 0 || tone.isAction || tone.isShock || tone.isAnger || idx % 2 === 1;
+    if (shouldAddBubble) {
+      const speaker = tone.isShock && secondActor ? secondActor : leadActor;
+      const bubbleOnRight = speaker.x <= 960;
+      overlays.push({
+        type: 'speech_bubble',
+        text: extractShortQuote(spoken, tone, idx),
+        x: bubbleOnRight ? Math.min(1440, speaker.x + 310) : Math.max(480, speaker.x - 310),
+        y: tone.isFlying ? 275 : 320,
+        style: tone.isAction || tone.isAnger ? 'shout' : tone.isRoyal ? 'scroll' : 'speech',
+        tail: bubbleOnRight ? 'bottom-left' : 'bottom-right',
+        color: tone.isAction ? 'gold' : tone.isAnger ? 'crimson' : tone.isRoyal ? 'cream' : 'white',
+        scale: 1.0,
+        animation: tone.isAction || tone.isShock ? 'shake' : 'pop',
+        speakerId: speaker.id,
+        at: Number(Math.min(0.35, dur * 0.12).toFixed(2)),
+      });
+    }
+
+    // Add a hand-inked vector sticker on every shot (non-overlapping side)
+    const propId = tone.isAction
+      ? 'explosion_boom'
+      : tone.isAnger
+        ? 'anger_vein'
+        : tone.isShock
+          ? 'comic_alert'
+          : tone.isRoyal
+            ? 'imperial_crown'
+            : tone.isFlying
+              ? 'lightning_bolt'
+              : 'sparkle_star';
+    const stickerX = leadActor.x >= 900 ? 410 : 1510;
+    overlays.push({
+      type: 'prop_sticker',
+      propId,
+      badge: tone.isAction || tone.isRoyal ? 'glow' : 'diecut',
+      x: stickerX,
+      y: 440,
+      size: 118,
+      rotation: idx % 2 === 0 ? -10 : 10,
+      animation: tone.isAction || tone.isShock ? 'shake' : 'float',
+      at: Number(Math.min(0.45, dur * 0.18).toFixed(2)),
+    });
+
+    // Add Studio Graphic Callout/FX on high-energy shots
+    if (tone.isAction) {
+      overlays.push({
+        type: 'graphic_asset',
+        assetId: idx % 2 === 0 ? 'callout_pow' : 'callout_boom',
+        x: secondActor ? 960 : 1380,
+        y: 260,
+        size: 250,
+        animation: 'pop',
+        at: Number(Math.min(0.65, dur * 0.25).toFixed(2)),
+      });
+    } else if (tone.isShock) {
+      overlays.push({
+        type: 'graphic_asset',
+        assetId: 'fx_shock_lines',
+        x: (secondActor || leadActor).x,
+        y: 350,
+        size: 165,
+        animation: 'shake',
+        at: Number(Math.min(0.4, dur * 0.18).toFixed(2)),
+      });
+    }
+
+    // Synced SFX + Impacts + Shakes
+    const hitT = Number((shot.start + Math.min(0.6, dur * 0.22)).toFixed(2));
+    if (idx > 0 && transitionCycle[idx % transitionCycle.length] !== 'cut') {
+      sfx.push({ t: Number(shot.start.toFixed(2)), type: 'whoosh', gain: 0.62 });
+    }
+    if (tone.isAction) {
+      sfx.push({ t: hitT, type: idx % 2 === 0 ? 'boom' : 'vine_boom', gain: 0.85 });
+      impacts.push({ t: hitT, style: 'flash' });
+      shakes.push({ t: hitT, frames: 9, amp: 15 });
+    } else if (tone.isShock) {
+      sfx.push({ t: hitT, type: 'gasp', gain: 0.78 });
+      impacts.push({ t: hitT, style: 'chromatic' });
+      shakes.push({ t: hitT, frames: 7, amp: 12 });
+    } else if (tone.isRoyal || idx === 0) {
+      sfx.push({ t: hitT, type: 'sparkle_ting', gain: 0.72 });
+    } else {
+      sfx.push({ t: hitT, type: 'pop', gain: 0.68 });
+    }
+
+    return {
+      shot_number: idx + 1,
+      start: shot.start,
+      end: shot.end,
+      bg: shot.bg,
+      location_tag: shot.location_tag || sceneName.toUpperCase().slice(0, 26),
+      scene_note: shot.notes,
+      transition: idx === 0 ? 'cut' : tone.isAction ? 'zoom_punch' : transitionCycle[idx % transitionCycle.length],
+      fg_parallax: parallax,
+      camera: {
+        preset: tone.isAction ? 'dramatic_push' : cameraCycle[idx % cameraCycle.length],
+      },
+      actors: stagedActors,
+      overlays,
+    };
+  });
+
+  const payload = {
+    director_notes:
+      'Auto-choreographed with grounded hero staging, facing dialogue flips, varied camera pushes/pans, scene-matched parallax, hand-inked vector stickers, comic bubbles, and synced SFX impacts.',
+    music_mood: project.storyboard.meta.music_mood,
+    shots: builtShots,
+    sfx,
+    impacts,
+    shakes,
+  };
+
+  return parseStagePlacementPlanResponse(JSON.stringify(payload), project, {
+    ...options,
+    lockScenePlanLayout: true,
+  });
 }
 
 export interface ScenePlanTargets {

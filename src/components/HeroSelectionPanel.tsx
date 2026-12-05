@@ -174,7 +174,7 @@ export function HeroSelectionPanel({
                 Sun Wukong
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                9 scenes · 9 sprites · 9.6s
+                9 scenes · 9 sprites · 42.3s VO
               </div>
             </div>
             <button

@@ -98,7 +98,7 @@ function loadSfxWavBuffer(ctx: AudioContext, type: SfxType): Promise<AudioBuffer
   return task;
 }
 
-function synthesizeStudioSfx(ctx: AudioContext, now: number, master: GainNode, type: SfxType): void {
+export function synthesizeStudioSfx(ctx: AudioContext, now: number, master: GainNode, type: SfxType): void {
   if (type === 'pop') {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();

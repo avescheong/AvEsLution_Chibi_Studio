@@ -39,6 +39,25 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+// speechMetadata and speechConfig require v1beta on @google/genai >= 3.0
+let cachedTtsClient: GoogleGenAI | null = null;
+function getGeminiTtsClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  if (!cachedTtsClient) {
+    cachedTtsClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsClient;
+}
+
 const CORE_ENGINE_SCRIPTS = [
   'alpha_auditor.py',
   'alpha_clean.py',
@@ -553,8 +572,8 @@ Each segment must have spoken narration text only (zero stage directions or brac
 
   // 4. POST /api/tts — Gemini 3.8 Flash Lite TTS (returns 24 kHz mono WAV binary)
   app.post('/api/tts', async (req: Request, res: Response) => {
-    const ai = getGeminiClient();
-    if (!ai) {
+    const ttsAi = getGeminiTtsClient();
+    if (!ttsAi) {
       res.status(503).json({
         error:
           'GEMINI_API_KEY is not configured on the server. Upload WAV/MP3 narration clips from AvEsLution_Voice or configure GEMINI_API_KEY.',
@@ -575,7 +594,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
     ).slice(0, 160);
 
     try {
-      const response = await ai.models.generateContent({
+      const response = await ttsAi.models.generateContent({
         model: TTS_MODEL,
         contents: [
           {

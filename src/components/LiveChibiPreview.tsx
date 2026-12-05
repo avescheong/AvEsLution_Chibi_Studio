@@ -29,6 +29,13 @@ import type {
 } from '../types/studio';
 import { computeActorTransitionState } from '../utils/actorTransitions';
 import { computeOverlayResizePatch } from '../utils/stageOverlays';
+import {
+  computeActorMotionState,
+  computeImpactFlash,
+  computeOverlayTimingState,
+  computeShakeOffset,
+  computeShotCameraTransform,
+} from '../utils/stageFrameMath';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
 import { ComicSpeechBubble } from './ComicSpeechBubble';
 import { ComicStickerGraphic } from '../data/comicProps';
@@ -63,14 +70,6 @@ interface LiveChibiPreviewProps {
   onTogglePlay?: () => void;
 }
 
-function easeProgress(u: number, ease?: 'linear' | 'ease_out' | 'ease_in_out'): number {
-  const c = Math.max(0, Math.min(1, u));
-  if (ease === 'ease_out') return 1 - Math.pow(1 - c, 3);
-  if (ease === 'ease_in_out') {
-    return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
-  }
-  return c;
-}
 
 export function LiveChibiPreview({
   project,
@@ -300,13 +299,20 @@ export function LiveChibiPreview({
     return Math.min(selectedShotIndex, Math.max(0, project.storyboard.shots.length - 1));
   }, [project.storyboard.shots, currentTime, selectedShotIndex]);
 
+  // Keep selectedShotIndex synced when playhead crosses into a new shot during playback
+  useEffect(() => {
+    if (isPlaying && activeShotIndex !== selectedShotIndex) {
+      onSelectShotIndex(activeShotIndex);
+    }
+  }, [isPlaying, activeShotIndex, selectedShotIndex, onSelectShotIndex]);
+
   const activeShot: StoryboardShot | undefined = project.storyboard.shots[activeShotIndex];
   const shotTiming = useMemo(() => {
-    if (!activeShot) return { shotT: 0, prog: 0 };
+    if (!activeShot) return { shotT: 0, prog: 0, span: 1 };
     const span = Math.max(0.1, activeShot.end - activeShot.start);
     const shotT = Math.max(0, currentTime - activeShot.start);
     const prog = Math.max(0, Math.min(1, shotT / span));
-    return { shotT, prog };
+    return { shotT, prog, span };
   }, [activeShot, currentTime]);
 
   const activeCaption = useMemo(() => {
@@ -319,46 +325,22 @@ export function LiveChibiPreview({
     );
   }, [project.storyboard.captions, currentTime]);
 
-  const activeImpact = useMemo(() => {
-    return project.storyboard.impacts.find((imp) => Math.abs(currentTime - imp.t) <= 0.18);
-  }, [project.storyboard.impacts, currentTime]);
+  const activeImpact = useMemo(
+    () => computeImpactFlash(project.storyboard.impacts, currentTime),
+    [project.storyboard.impacts, currentTime],
+  );
 
-  const activeShake = useMemo(() => {
-    return project.storyboard.shakes.find((sh) => Math.abs(currentTime - sh.t) <= 0.22);
-  }, [project.storyboard.shakes, currentTime]);
+  const activeShake = useMemo(
+    () => computeShakeOffset(project.storyboard.shakes, currentTime),
+    [project.storyboard.shakes, currentTime],
+  );
 
   const cameraTransform = useMemo(() => {
-    if (!activeShot) return { zoom: 1, panX: 0, panY: 0 };
-    const eased = easeProgress(shotTiming.prog, activeShot.camera?.ease);
-    const [z0, z1] = activeShot.camera?.zoom ?? [1, 1.08];
-    const [px0, px1] = activeShot.camera?.pan_x ?? [0, 0];
-    const [py0, py1] = activeShot.camera?.pan_y ?? [0, 0];
-
-    let zoom = z0 + (z1 - z0) * eased;
-    let panX = px0 + (px1 - px0) * eased;
-    const panY = py0 + (py1 - py0) * eased;
-
-    if (activeShot.transition && activeShot.transition !== 'cut' && shotTiming.shotT < 0.16) {
-      const rem = 1 - shotTiming.shotT / 0.16;
-      if (activeShot.transition === 'zoom_punch') {
-        zoom += 0.08 * rem;
-      } else if (activeShot.transition === 'whip_right') {
-        panX -= 110 * rem;
-      } else {
-        panX += 110 * rem;
-      }
-    }
-
-    return { zoom, panX, panY };
+    if (!activeShot) return { zoom: 1, panX: 0, panY: 0, entryBlurPx: 0 };
+    return computeShotCameraTransform(activeShot, shotTiming.shotT, shotTiming.span);
   }, [activeShot, shotTiming]);
 
-  const entryBlurPx =
-    activeShot?.transition &&
-    activeShot.transition !== 'cut' &&
-    activeShot.transition !== 'zoom_punch' &&
-    shotTiming.shotT < 0.14
-      ? Number((2.5 * (1 - shotTiming.shotT / 0.14)).toFixed(2))
-      : 0;
+  const entryBlurPx = cameraTransform.entryBlurPx;
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
@@ -422,37 +404,19 @@ export function LiveChibiPreview({
   };
 
   const getMotionOffset = (actor: StageActor) => {
-    const motion = actor.motion;
     const t = isPlaying ? animTick : currentTime;
-    const lipBob =
-      actor.lipsync && isPlaying && Boolean(activeVoUrl)
-        ? ` translateY(${Math.round(-Math.abs(Math.sin(t * 14)) * 4)}px) scaleY(${(1 + Math.abs(Math.sin(t * 14)) * 0.032).toFixed(3)})`
-        : '';
-
-    if (motion === 'none') return lipBob.trim();
-    if (motion === 'hop') return `translateY(${Math.round(-Math.abs(Math.sin(t * 7)) * 18)}px)${lipBob}`;
-    if (motion === 'bounce') return `translateY(${Math.round(Math.sin(t * 5) * 10)}px)${lipBob}`;
-    if (motion === 'float') return `translateY(${Math.round(Math.sin(t * 2.4) * 12)}px)${lipBob}`;
-    if (motion === 'shiver') return `translateX(${Math.round(Math.sin(t * 32) * 5)}px)${lipBob}`;
-    if (motion === 'leap') {
-      const arc = Math.sin(shotTiming.prog * Math.PI);
-      const tilt = arc * (actor.flip_x ? -8 : 8);
-      return `translateY(${Math.round(-arc * 54)}px) rotate(${tilt.toFixed(1)}deg)${lipBob}`;
-    }
-    if (motion === 'walk_in_left') {
-      const slide = (1 - Math.min(1, shotTiming.prog * 2.2)) * -140;
-      const stepY = -Math.abs(Math.sin(t * 9)) * 8;
-      return `translateX(${Math.round(slide)}px) translateY(${Math.round(stepY)}px)${lipBob}`;
-    }
-    if (motion === 'walk_in_right') {
-      const slide = (1 - Math.min(1, shotTiming.prog * 2.2)) * 140;
-      const stepY = -Math.abs(Math.sin(t * 9)) * 8;
-      return `translateX(${Math.round(slide)}px) translateY(${Math.round(stepY)}px)${lipBob}`;
-    }
-    if (motion === 'sway') {
-      return `rotate(${(Math.sin(t * 3) * 5).toFixed(1)}deg)${lipBob}`;
-    }
-    return `scaleY(${(1 + Math.sin(t * 3) * 0.018).toFixed(3)})${lipBob}`;
+    const m = computeActorMotionState(
+      actor,
+      t,
+      shotTiming.prog,
+      Boolean(isPlaying && activeVoUrl),
+    );
+    const parts: string[] = [];
+    if (m.translateX !== 0) parts.push(`translateX(${Math.round(m.translateX)}px)`);
+    if (m.translateY !== 0) parts.push(`translateY(${Math.round(m.translateY)}px)`);
+    if (m.rotateDeg !== 0) parts.push(`rotate(${m.rotateDeg.toFixed(1)}deg)`);
+    if (m.scaleY !== 1) parts.push(`scaleY(${m.scaleY.toFixed(3)})`);
+    return parts.join(' ');
   };
 
   const emoteGlyph = (emote?: StageActor['emote']) => {
@@ -467,11 +431,11 @@ export function LiveChibiPreview({
 
   const getAnimTransform = (
     anim?: PropStickerOverlay['animation'] | GraphicAssetOverlay['animation'],
+    popScaleOverride?: number,
   ) => {
     const t = isPlaying ? animTick : currentTime;
     if (anim === 'pop') {
-      const p = Math.min(1, shotTiming.shotT / 0.25);
-      const sc = p < 0.7 ? 0.5 + (p / 0.7) * 0.68 : 1.18 - ((p - 0.7) / 0.3) * 0.18;
+      const sc = popScaleOverride ?? 1;
       return `scale(${sc.toFixed(3)})`;
     }
     if (anim === 'float') return `translateY(${Math.round(Math.sin(t * 3) * 8)}px)`;
@@ -643,8 +607,8 @@ export function LiveChibiPreview({
           }`}
           style={{
             containerType: 'inline-size',
-            transform: activeShake
-              ? `translate(${Math.sin(currentTime * 90) * 4}px, ${Math.cos(currentTime * 110) * 3}px)`
+            transform: activeShake.active
+              ? `translate(${(activeShake.dx * 0.35).toFixed(1)}px, ${(activeShake.dy * 0.35).toFixed(1)}px)`
               : undefined,
           }}
         >
@@ -752,6 +716,15 @@ export function LiveChibiPreview({
           {/* Shot Overlays: Callouts, SFX Bursts, Speech Bubbles, Prop Stickers, Graphic Assets, Corkboard Pins */}
           {(activeShot?.overlays || []).map((ov, idx) => {
             const isOverlaySelected = selectedOverlayIndex === idx;
+            const ovTiming = computeOverlayTimingState(ov, shotTiming.shotT);
+            if (!ovTiming.visible && (isPlaying || readOnly)) {
+              return null;
+            }
+            const delayedGhostOpacity = !ovTiming.visible
+              ? isOverlaySelected
+                ? 1
+                : 0.88
+              : 1;
 
             if (ov.type === 'corkboard_pin') {
               const note = project.storyboard.corkboard_notes[ov.note];
@@ -877,7 +850,10 @@ export function LiveChibiPreview({
             }
 
             if (ov.type === 'graphic_asset') {
-              const animTransform = getAnimTransform(ov.animation);
+              const animTransform = getAnimTransform(
+                ov.animation,
+                ovTiming.visible ? ovTiming.popScale : 1,
+              );
               const widthPct = (ov.size / 1920) * 100;
               return (
                 <div
@@ -890,6 +866,7 @@ export function LiveChibiPreview({
                     left: `${(ov.x / 1920) * 100}%`,
                     top: `${(ov.y / 1080) * 100}%`,
                     width: `${widthPct}%`,
+                    opacity: delayedGhostOpacity,
                   }}
                 >
                   <img
@@ -944,7 +921,10 @@ export function LiveChibiPreview({
             }
 
             if (ov.type === 'speech_bubble') {
-              const bubbleAnim = getAnimTransform(ov.animation || 'pop');
+              const bubbleAnim = getAnimTransform(
+                ov.animation || 'pop',
+                ovTiming.visible ? ovTiming.popScale : 1,
+              );
               const isEditingThis = editorMode && editingBubbleIdx === idx;
               return (
                 <div
@@ -971,6 +951,7 @@ export function LiveChibiPreview({
                     left: `${(ov.x / 1920) * 100}%`,
                     top: `${(ov.y / 1080) * 100}%`,
                     transform: `translate(-50%, -50%) scale(${ov.scale ?? 1}) rotate(${ov.rotation ?? 0}deg) ${bubbleAnim}`,
+                    opacity: delayedGhostOpacity,
                   }}
                 >
                   <ComicSpeechBubble
@@ -1029,7 +1010,10 @@ export function LiveChibiPreview({
             }
 
             if (ov.type === 'prop_sticker') {
-              const stickerAnim = getAnimTransform(ov.animation);
+              const stickerAnim = getAnimTransform(
+                ov.animation,
+                ovTiming.visible ? ovTiming.popScale : 1,
+              );
               const widthPct = (ov.size / 1920) * 100;
               return (
                 <div
@@ -1047,6 +1031,7 @@ export function LiveChibiPreview({
                     left: `${(ov.x / 1920) * 100}%`,
                     top: `${(ov.y / 1080) * 100}%`,
                     width: `${widthPct.toFixed(2)}%`,
+                    opacity: delayedGhostOpacity,
                   }}
                 >
                   <div

@@ -27,6 +27,18 @@ import {
   filterComicProps,
   getBubblePalette,
 } from './stageOverlays';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  computeActorMotionState,
+  computeImpactFlash,
+  computeOverlayTimingState,
+  computeShakeOffset,
+  computeShotCameraTransform,
+  normalizePropStickerBadge,
+  resolveVectorPropMeta,
+  wrapTextToLines,
+} from './stageFrameMath';
 import { buildCaptionsSrt, buildProjectZipBundle, buildZipArchive, crc32 } from './zip';
 import {
   auditBridgeExportSafety,
@@ -43,6 +55,7 @@ import {
   buildOnePromptHeroScout,
   buildProtectedBridgeDirective,
   buildScriptBridgePrompt,
+  buildSmartAutoStagePlan,
   buildSpriteArtBridgePrompt,
   buildStagePlacementPlanPrompt,
   buildStarterStoryBibleFromIdea,
@@ -1483,3 +1496,204 @@ test('Parsers accept Gemini alias keys (script_beats, cast_sprites, overlay kind
     assert.equal(sticker.badge, 'glow');
   }
 });
+
+test('Stage Planning parser resolves vector prop aliases, preserves diecut/comic badges, bubble animation/speakerId, and string camera presets', () => {
+  const base = createBlankProjectFromPreset('greek_myth', {
+    title: 'Hercules Stage Test',
+    premise: 'Twelve labors in chibi cinema.',
+    storyBible: HERCULES_STORY_BIBLE,
+  });
+  base.vo.segments = HERCULES_VO_SEGMENTS;
+  const stageJson = JSON.stringify({
+    shots: [
+      {
+        shot_number: 1,
+        bg: base.storyboard.shots[0].bg,
+        camera: 'dramatic_push',
+        transition: 'zoom_punch',
+        fg_parallax: 'speedlines',
+        actors: [
+          { id: base.storyboard.shots[0].actors[0].id, x: 620, y: 938, height: 620, motion: 'leap', emote: 'sparkle' },
+        ],
+        overlays: [
+          {
+            type: 'speech_bubble',
+            text: 'WATCH THIS!',
+            x: 1120,
+            y: 300,
+            style: 'shout',
+            color: 'crimson',
+            rotation: -6,
+            animation: 'shake',
+            speakerId: base.storyboard.shots[0].actors[0].id,
+            at: 0.4,
+          },
+          {
+            type: 'prop_sticker',
+            propId: 'star_sparkle',
+            badge: 'diecut',
+            x: 420,
+            y: 410,
+            size: 120,
+          },
+          {
+            type: 'prop_sticker',
+            icon: '👑',
+            badge: 'sticker',
+            x: 1500,
+            y: 420,
+          },
+        ],
+      },
+    ],
+  });
+
+  const parsed = parseStagePlacementPlanResponse(stageJson, base, { lockScenePlanLayout: true });
+  const shot0 = parsed.shots[0];
+  assert.equal(shot0.camera.preset, 'dramatic_push');
+  assert.deepEqual(shot0.camera.zoom, [1.0, 1.24]);
+  assert.equal(shot0.transition, 'zoom_punch');
+  assert.equal(shot0.fg_parallax, 'speedlines');
+
+  const bubble = shot0.overlays?.find((o) => o.type === 'speech_bubble');
+  assert.ok(bubble && bubble.type === 'speech_bubble');
+  assert.equal(bubble.animation, 'shake');
+  assert.equal(bubble.rotation, -6);
+  assert.equal(bubble.speakerId, base.storyboard.shots[0].actors[0].id);
+  assert.equal(bubble.at, 0.4);
+
+  const stickers = (shot0.overlays || []).filter((o) => o.type === 'prop_sticker');
+  assert.equal(stickers.length, 2);
+  if (stickers[0].type === 'prop_sticker' && stickers[1].type === 'prop_sticker') {
+    assert.equal(stickers[0].propId, 'sparkle_star');
+    assert.equal(stickers[0].badge, 'diecut');
+    assert.equal(stickers[1].propId, 'imperial_crown');
+    assert.equal(stickers[1].badge, 'diecut');
+  }
+});
+
+test('buildSmartAutoStagePlan produces 1-to-1 Scene Plan aligned choreography with grounded actors, bubbles, stickers, and SFX', () => {
+  const base = createBlankProjectFromPreset('greek_myth', {
+    title: 'Hercules Auto Stage Test',
+    premise: 'Twelve labors in chibi cinema.',
+    storyBible: HERCULES_STORY_BIBLE,
+  });
+  base.vo.segments = HERCULES_VO_SEGMENTS;
+  const plan = buildSmartAutoStagePlan(base);
+  assert.equal(plan.shots.length, base.storyboard.shots.length);
+  assert.equal(plan.alignment?.timingAligned, true);
+  assert.equal(plan.alignment?.matchedBgCount, base.storyboard.shots.length);
+  assert.ok(plan.summary.speechBubbles >= 1);
+  assert.ok(plan.summary.propStickers >= base.storyboard.shots.length);
+  assert.ok(plan.summary.sfxCount >= base.storyboard.shots.length);
+  for (const shot of plan.shots) {
+    assert.ok(shot.actors.every((a) => a.y >= 780 && a.y <= 960));
+    if (shot.actors.length >= 2) {
+      assert.equal(shot.actors[1].flip_x, true);
+    }
+  }
+});
+
+test('stageFrameMath computes exact camera pans/transitions, all actor motions without bounce hijack, overlay timing, shakes, impacts, and duplicate-word wrapping', () => {
+  const camStart = computeShotCameraTransform(
+    {
+      camera: { zoom: [1.0, 1.15], pan_x: [-40, 40], pan_y: [10, -10], ease: 'ease_out' },
+      transition: 'whip_right',
+    },
+    0.04,
+    4.0,
+  );
+  assert.ok(camStart.panX < -80, 'whip_right should apply horizontal entry impulse');
+  assert.ok(camStart.entryBlurPx > 1, 'whip_right should apply entry motion blur');
+
+  const camEnd = computeShotCameraTransform(
+    {
+      camera: { zoom: [1.0, 1.15], pan_x: [-40, 40], pan_y: [10, -10], ease: 'ease_out' },
+      transition: 'whip_right',
+    },
+    4.0,
+    4.0,
+  );
+  assert.equal(Number(camEnd.zoom.toFixed(2)), 1.15);
+  assert.equal(Number(camEnd.panX.toFixed(1)), 40);
+  assert.equal(Number(camEnd.panY.toFixed(1)), -10);
+  assert.equal(camEnd.entryBlurPx, 0);
+
+  // Explicit motion="breathe" with legacy bounce=true must NOT hijack into violent hopping
+  const breatheMotion = computeActorMotionState({ motion: 'breathe', bounce: true, flip_x: false }, 0.45, 0.5, false);
+  assert.equal(breatheMotion.translateY, 0);
+  assert.notEqual(breatheMotion.scaleY, 1);
+
+  const leapMid = computeActorMotionState({ motion: 'leap', flip_x: false }, 1.0, 0.5, false);
+  assert.ok(leapMid.translateY <= -50);
+  assert.ok(leapMid.rotateDeg > 5);
+
+  const walkStart = computeActorMotionState({ motion: 'walk_in_left', flip_x: false }, 0.1, 0.0, false);
+  assert.equal(walkStart.translateX, -140);
+
+  const delayedHidden = computeOverlayTimingState(
+    { type: 'speech_bubble', text: 'BOOM', x: 960, y: 300, style: 'shout', tail: 'none', color: 'gold', at: 0.5 },
+    0.2,
+  );
+  assert.equal(delayedHidden.visible, false);
+  const delayedPop = computeOverlayTimingState(
+    { type: 'speech_bubble', text: 'BOOM', x: 960, y: 300, style: 'shout', tail: 'none', color: 'gold', at: 0.5 },
+    0.68,
+  );
+  assert.equal(delayedPop.visible, true);
+  assert.ok(delayedPop.popScale > 1.0);
+
+  const shake = computeShakeOffset([{ t: 2.0, frames: 10, amp: 18 }], 2.05);
+  assert.equal(shake.active, true);
+  const impact = computeImpactFlash([{ t: 2.0, style: 'flash' }], 2.04);
+  assert.ok(impact && impact.style === 'flash' && impact.intensity > 0.7);
+
+  // Duplicate-word wrapping must preserve remaining words accurately
+  const wrapped = wrapTextToLines(
+    'the king met the king of the sky',
+    110,
+    (s) => s.length * 10,
+    3,
+  );
+  assert.equal(wrapped.join(' '), 'the king met the king of the sky');
+  assert.equal(resolveVectorPropMeta('star_sparkle')?.id, 'sparkle_star');
+  assert.equal(normalizePropStickerBadge('sticker', true), 'diecut');
+});
+
+test('Rebuilt Sun Wukong working sample has real narrated VO, 9 grounded Stage Planned shots, facing flips, vector props, SFX, and synced captions', () => {
+  const samplePath = path.resolve(process.cwd(), 'public/samples/sun_wukong_working_sample.json');
+  const sample = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+
+  assert.ok(sample.vo.masterAudioDataUrl.startsWith('data:audio/wav;base64,'));
+  assert.ok(sample.vo.masterDurationSec >= 35, `Expected full narrated VO >= 35s, got ${sample.vo.masterDurationSec}`);
+  assert.equal(sample.storyboard.shots.length, 9);
+  assert.equal(Object.keys(sample.sets).length, 9);
+  assert.equal(Object.keys(sample.sprites).length, 9);
+  assert.ok(sample.storyboard.sfx.length >= 12);
+  assert.ok(sample.storyboard.impacts.length >= 4);
+  assert.ok(sample.storyboard.shakes.length >= 3);
+  assert.ok(sample.storyboard.captions.length >= 18);
+
+  const presets = new Set<string>();
+  const parallaxes = new Set<string>();
+  for (const shot of sample.storyboard.shots) {
+    assert.ok(shot.end - shot.start >= 3.0, `Shot ${shot.bg} should be >= 3s`);
+    presets.add(shot.camera.preset || '');
+    parallaxes.add(shot.fg_parallax || '');
+    for (const actor of shot.actors) {
+      assert.ok(actor.y >= 780 && actor.y <= 960, `Actor ${actor.id} y=${actor.y} must be grounded or elevated cleanly`);
+    }
+    if (shot.actors.length >= 2) {
+      assert.equal(shot.actors[1].flip_x, true, `2nd actor in ${shot.bg} should face left toward hero`);
+    }
+    for (const ov of shot.overlays || []) {
+      if (ov.type === 'prop_sticker') {
+        assert.ok(ov.propId && resolveVectorPropMeta(ov.propId), `Valid propId required on ${shot.bg}`);
+        assert.ok(['diecut', 'comic', 'glow', 'clean'].includes(ov.badge || ''), `Valid badge required on ${shot.bg}`);
+      }
+    }
+  }
+  assert.ok(presets.size >= 5, 'Expected rich camera preset variety across shots');
+  assert.ok(parallaxes.size >= 5, 'Expected rich parallax atmosphere variety across shots');
+});
+

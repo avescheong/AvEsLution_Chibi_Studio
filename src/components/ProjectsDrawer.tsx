@@ -186,7 +186,7 @@ export function ProjectsDrawer({
                     What If You Were Born as Sun Wukong?
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
-                    9 painted scenes · 9 chibi cast sprites · 9.6s VO · comic bubbles &amp; vector stickers
+                    9 painted scenes · 9 chibi cast sprites · 42.3s narrated VO · full Stage Plan &amp; SFX
                   </p>
                 </div>
                 <button
