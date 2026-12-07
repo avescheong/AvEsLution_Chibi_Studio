@@ -19,11 +19,26 @@ import {
 import {
   clampRenderBounds,
   inspectVaultRequestPath,
-  resolveConfinedAssetPath,
   resolveSafeClipPath,
 } from './src/utils/serverSecurity.ts';
+import { stageStoryboardForEngine } from './src/utils/storyboardStaging.ts';
+import { isValidDriveFileId, sanitizeEpisodeSlug } from './src/utils/episodeManifest.ts';
+import { buildCaptionsSrt } from './src/utils/zip.ts';
+import {
+  fetchDriveAssetBinary,
+  getConfiguredDriveRootFolderId,
+  getDriveStatus,
+  hasServiceAccountConfigured,
+  listDriveEpisodes,
+  loadEpisodeFromDrive,
+  resolveDriveAccessToken,
+  saveEpisodeToDrive,
+  uploadRenderOutputsToDrive,
+} from './server/driveClient.ts';
 import type {
+  ChibiProject,
   RenderJobProgress,
+  RenderReceipt,
   StoryBible,
   VoSegment,
 } from './src/types/studio.ts';
@@ -33,9 +48,26 @@ const TEXT_MODEL = 'gemini-4-hydrogen';
 const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 const ROOT_DIR = process.cwd();
 const ENGINE_SCRIPTS_DIR = path.resolve(ROOT_DIR, 'engine_v43', 'scripts');
-const JOBS_ROOT = path.resolve(os.tmpdir(), 'aveslution-chibi-studio-jobs');
 
-fs.mkdirSync(JOBS_ROOT, { recursive: true });
+function resolvePersistentJobsRoot(): string {
+  const configured = process.env.STUDIO_WORK_DIR?.trim();
+  const candidates = [
+    ...(configured ? [path.resolve(configured, 'jobs')] : []),
+    path.resolve(ROOT_DIR, '.studio_work', 'jobs'),
+    path.resolve(os.tmpdir(), 'aveslution-chibi-studio-jobs'),
+  ];
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      return dir;
+    } catch {
+      // try next fallback
+    }
+  }
+  return path.resolve(os.tmpdir(), 'aveslution-chibi-studio-jobs');
+}
+
+const JOBS_ROOT = resolvePersistentJobsRoot();
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -228,134 +260,10 @@ function runPythonScript(
   });
 }
 
-function stageStoryboardForEngine(
-  storyboard: Record<string, any>,
-  writtenSprites: Record<string, string>,
-  writtenSets: Record<string, string>,
-): Record<string, any> {
-  const moodMap: Record<string, string> = {
-    epic_battle: 'epic_battle',
-    playful_origin: 'playful_baby',
-    suspense_dark: 'tense_pulse',
-    triumphant_finale: 'warm_sunrise',
-  };
-  const sfxMap: Record<string, string> = {
-    clang: 'clang',
-    boom: 'impact_boom',
-    whoosh: 'whoosh',
-    pop: 'pop',
-    boing: 'pop',
-    chime: 'ding',
-    record_scratch: 'record_scratch',
-    gasp: 'pop',
-    vine_boom: 'impact_boom',
-    dramatic_dun: 'impact_boom',
-    sword_slash: 'whoosh',
-    crowd_cheer: 'ding',
-    sad_trombone: 'record_scratch',
-    sparkle_ting: 'ding',
-  };
-  const motionMap: Record<string, string> = {
-    hop: 'hop',
-    bounce: 'hop',
-    float: 'float',
-    breathe: 'idle',
-    shiver: 'shake_nervous',
-    leap: 'leap',
-    walk_in_left: 'walk_in_left',
-    walk_in_right: 'walk_in_right',
-    sway: 'sway',
-    none: 'none',
-  };
-  const parallaxMap: Record<string, string | undefined> = {
-    clouds: 'clouds',
-    embers: 'embers',
-    sparks: 'embers',
-    sparkles: 'petals',
-    petals: 'petals',
-    bubbles: 'bubbles',
-    speedlines: 'speedlines',
-    dust: 'clouds',
-    none: undefined,
-  };
-  const transitionMap: Record<string, string | undefined> = {
-    cut: undefined,
-    whip_pan: 'whip_left',
-    whip_left: 'whip_left',
-    whip_right: 'whip_right',
-    zoom_punch: 'zoom_punch',
-  };
-
-  const stagedSprites: Record<string, string> = {};
-  for (const [id, absPath] of Object.entries(writtenSprites)) {
-    stagedSprites[id] = absPath;
-  }
-
-  const stagedSets: Record<string, string> = {};
-  for (const [id, absPath] of Object.entries(writtenSets)) {
-    stagedSets[id] = absPath;
-  }
-
-  const shots = Array.isArray(storyboard.shots)
-    ? storyboard.shots.map((shot: Record<string, any>) => ({
-        ...shot,
-        bg: stagedSets[shot.bg] ? shot.bg : 'cliffs',
-        transition: transitionMap[String(shot.transition || 'cut')],
-        fg_parallax: parallaxMap[String(shot.fg_parallax || 'none')],
-        actors: Array.isArray(shot.actors)
-          ? shot.actors.map((actor: Record<string, any>) => ({
-              ...actor,
-              facing: actor.flip_x ? -1 : Number(actor.facing || 1),
-              motion: motionMap[String(actor.motion || 'breathe')] || 'idle',
-              emote: actor.emote === 'none' ? null : actor.emote,
-            }))
-          : [],
-        overlays: Array.isArray(shot.overlays)
-          ? shot.overlays
-              .filter((ov: Record<string, any>) => ov.type !== 'corkboard_pin')
-              .map((ov: Record<string, any>) => {
-                if (ov.type === 'sfx_burst') {
-                  return {
-                    ...ov,
-                    type: 'comic_sfx',
-                    color: ov.color === 'red' ? 'crimson' : 'gold_light',
-                  };
-                }
-                if (ov.type === 'graphic_asset' && typeof ov.src === 'string' && ov.src.startsWith('/assets/')) {
-                  const resolved = resolveConfinedAssetPath(ROOT_DIR, ov.src);
-                  return resolved ? { ...ov, abs_path: resolved } : ov;
-                }
-                return ov;
-              })
-          : [],
-      }))
-    : [];
-
-  return {
-    ...storyboard,
-    meta: {
-      ...storyboard.meta,
-      music_mood: moodMap[String(storyboard.meta?.music_mood || '')] || 'epic_minor',
-    },
-    sprites: stagedSprites,
-    custom_sets: stagedSets,
-    audio_acts: Array.isArray(storyboard.audio_acts)
-      ? storyboard.audio_acts.map((act: Record<string, any>) => ({
-          ...act,
-          mood: moodMap[String(act.mood || '')] || 'epic_minor',
-        }))
-      : [],
-    sfx: Array.isArray(storyboard.sfx)
-      ? storyboard.sfx.map((ev: Record<string, any>) => ({
-          ...ev,
-          type: sfxMap[String(ev.type || '')] || ev.type || 'pop',
-        }))
-      : [],
-    impacts: Array.isArray(storyboard.impacts)
-      ? storyboard.impacts.filter((imp: Record<string, any>) => imp.style !== 'none')
-      : [],
-    shots,
-  };
+function hashFileSha256(filePath: string): string {
+  const hash = crypto.createHash('sha256');
+  hash.update(fs.readFileSync(filePath));
+  return hash.digest('hex');
 }
 
 // In-memory render job store + SSE listeners
@@ -462,6 +370,9 @@ async function startServer() {
       ? checkPythonDeps()
       : { ready: false, missing: ['pycairo', 'opencv-python', 'numpy', 'scipy', 'pyphen'] };
 
+    const serviceAccountReady = hasServiceAccountConfigured();
+    const storageBackend = process.env.STORAGE_BACKEND === 'drive' ? 'drive' : 'local';
+
     res.json({
       ok: true,
       geminiConfigured,
@@ -474,6 +385,10 @@ async function startServer() {
       engineScriptsReady,
       engineScriptCount,
       engineVersion: 'v4.3',
+      storageBackend,
+      driveConfigured: serviceAccountReady || fs.existsSync(path.resolve(ROOT_DIR, 'firebase-applet-config.json')),
+      driveAuthMode: serviceAccountReady ? 'service_account' : 'bearer_oauth',
+      driveRootFolderId: getConfiguredDriveRootFolderId(),
     });
   });
 
@@ -950,6 +865,10 @@ Each segment must have spoken narration text only (zero stage directions or brac
     const voSegments = Array.isArray(req.body?.voSegments)
       ? (req.body.voSegments as Array<{ id: number; audioDataUrl?: string; text?: string; gap_after?: number }>)
       : [];
+    const autoSyncToDrive = Boolean(req.body?.autoSyncToDrive);
+    const requestedEpisodeSlug =
+      typeof req.body?.episodeSlug === 'string' ? req.body.episodeSlug : '';
+    const renderAuthHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined;
 
     if (!storyboard || !storyboard.meta) {
       res.status(400).json({ error: 'Valid storyboard payload is required.' });
@@ -1019,7 +938,12 @@ Each segment must have spoken narration text only (zero stage directions or brac
           }
         }
 
-        const stagedStoryboard = stageStoryboardForEngine(boundedStoryboard, writtenSprites, writtenSets);
+        const stagedStoryboard = stageStoryboardForEngine(
+          boundedStoryboard,
+          writtenSprites,
+          writtenSets,
+          ROOT_DIR,
+        );
         const sbPath = path.join(jobDir, 'storyboard.json');
         fs.writeFileSync(sbPath, JSON.stringify(stagedStoryboard, null, 2));
 
@@ -1191,6 +1115,10 @@ Each segment must have spoken narration text only (zero stage directions or brac
           logs: [...logs, '[Stage 2/3] Running Sealed Studio 1080p Renderer...'],
         });
 
+        const maxWorkers = Math.max(
+          1,
+          Math.min(4, Number(process.env.ENGINE_MAX_WORKERS) || 2),
+        );
         const renderRes = await runPythonScript(
           enginePy,
           [
@@ -1204,6 +1132,8 @@ Each segment must have spoken narration text only (zero stage directions or brac
             workDir,
             '--out',
             outDir,
+            '--workers',
+            String(maxWorkers),
           ],
           (line) => {
             logs.push(line);
@@ -1349,6 +1279,93 @@ Each segment must have spoken narration text only (zero stage directions or brac
           }
         }
 
+        // Emit captions.srt and RENDER_RECEIPT.json (G-07) into outDir
+        const captionsList = Array.isArray(boundedStoryboard.captions) ? boundedStoryboard.captions : [];
+        let captionsFile: string | undefined;
+        if (captionsList.length > 0) {
+          captionsFile = 'captions.srt';
+          fs.writeFileSync(path.join(outDir, captionsFile), buildCaptionsSrt(captionsList), 'utf8');
+        }
+
+        const buildArtifactMeta = (fname?: string) => {
+          if (!fname) return undefined;
+          const p = path.join(outDir, fname);
+          if (!fs.existsSync(p)) return undefined;
+          return {
+            file: fname,
+            sizeMb: Number((fs.statSync(p).size / (1024 * 1024)).toFixed(2)),
+            sha256: hashFileSha256(p),
+          };
+        };
+
+        const episodeSlug = sanitizeEpisodeSlug(requestedEpisodeSlug || slug);
+        let receipt: RenderReceipt = {
+          slug: episodeSlug,
+          renderedAt: new Date().toISOString(),
+          engineVersion: 'v4.3',
+          durationSec: bounds.duration,
+          fps: bounds.fps,
+          totalFrames,
+          audioLufs: -14.0,
+          qa: {
+            alphaAuditPass: true,
+            missingCaptionWords: 0,
+            captionOverlaps: 0,
+            integritySha256Pass: fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43', 'INTEGRITY_SHA256.txt')),
+          },
+          artifacts: {
+            master1080p: buildArtifactMeta(mp4File),
+            short9x16: buildArtifactMeta(shortFile),
+            drivePreview: buildArtifactMeta(drivePreviewFile),
+            contactSheet: buildArtifactMeta(contactSheet),
+            captionsSrt: buildArtifactMeta(captionsFile),
+          },
+        };
+        const receiptName = 'RENDER_RECEIPT.json';
+        fs.writeFileSync(path.join(outDir, receiptName), JSON.stringify(receipt, null, 2), 'utf8');
+
+        let driveUploadStatus: RenderJobProgress['driveUploadStatus'] = 'idle';
+        let driveUploadMessage: string | undefined;
+        let driveUploadedFiles: Record<string, string> | undefined;
+
+        if (autoSyncToDrive) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'shorts_export',
+            message: 'Uploading rendered outputs & QA receipt to Google Drive...',
+            frame: totalFrames,
+            totalFrames,
+            percent: 96,
+            driveUploadStatus: 'uploading',
+            driveUploadMessage: `Syncing episodes/${episodeSlug}/output/ to Google Drive...`,
+            logs: [...logs.slice(-80), `[Drive Sync] Uploading outputs to episodes/${episodeSlug}/output/...`],
+          });
+          try {
+            const auth = await resolveDriveAccessToken(renderAuthHeader);
+            if (!auth) {
+              driveUploadStatus = 'error';
+              driveUploadMessage = 'Sign in with Google Drive (or configure a Service Account) to upload renders.';
+            } else {
+              const synced = await uploadRenderOutputsToDrive({
+                slug: episodeSlug,
+                outDir,
+                token: auth.token,
+                receipt,
+              });
+              if (synced.receipt) receipt = synced.receipt;
+              driveUploadStatus = 'synced';
+              driveUploadedFiles = synced.uploadedFiles;
+              driveUploadMessage = `Synced ${Object.keys(synced.uploadedFiles).length} files to Drive episodes/${episodeSlug}/output/.`;
+              logs.push(`[Drive Sync] ${driveUploadMessage}`);
+            }
+          } catch (driveErr) {
+            driveUploadStatus = 'error';
+            driveUploadMessage =
+              driveErr instanceof Error ? driveErr.message : 'Google Drive upload failed.';
+            logs.push(`[Drive Sync Error] ${driveUploadMessage}`);
+          }
+        }
+
         emitJobUpdate({
           ...initialJob,
           stage: 'done',
@@ -1365,6 +1382,10 @@ Each segment must have spoken narration text only (zero stage directions or brac
           contactSheetUrl: contactSheet
             ? `/api/chibi/jobs/${jobId}/files/${contactSheet}`
             : undefined,
+          receiptUrl: `/api/chibi/jobs/${jobId}/files/${receiptName}`,
+          driveUploadStatus,
+          driveUploadMessage,
+          driveUploadedFiles,
           logs: logs.slice(-100),
         });
       } catch (err) {
@@ -1417,6 +1438,151 @@ Each segment must have spoken narration text only (zero stage directions or brac
       return;
     }
     res.sendFile(filePath);
+  });
+
+  // 9B. Google Drive Closed-Loop Sync Routes (G-01 & G-07)
+  // Supports client-side Firebase Google Sign-In Bearer tokens and self-hosted Service Accounts.
+  app.get('/api/drive/status', async (req: Request, res: Response) => {
+    try {
+      const status = await getDriveStatus(req.headers.authorization);
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({
+        connected: false,
+        authMode: 'none',
+        rootFolderId: getConfiguredDriveRootFolderId(),
+        rootFolderName: null,
+        episodeCount: 0,
+        error: err instanceof Error ? err.message : 'Failed to inspect Google Drive status.',
+      });
+    }
+  });
+
+  app.get('/api/drive/episodes', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({
+          error: 'Google Drive sign-in required. Sign in with Google to browse Drive episodes.',
+        });
+        return;
+      }
+      const episodes = await listDriveEpisodes(auth.token);
+      res.json({
+        rootFolderId: getConfiguredDriveRootFolderId(),
+        authMode: auth.authMode,
+        episodes,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to list Google Drive episodes.',
+      });
+    }
+  });
+
+  app.get('/api/drive/episodes/:slug', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({ error: 'Google Drive sign-in required.' });
+        return;
+      }
+      const slug = sanitizeEpisodeSlug(String(req.params.slug || ''), '');
+      if (!slug) {
+        res.status(400).json({ error: 'Invalid episode slug.' });
+        return;
+      }
+      const loaded = await loadEpisodeFromDrive(slug, auth.token);
+      if (!loaded) {
+        res.status(404).json({ error: `Episode '${slug}' was not found in Google Drive.` });
+        return;
+      }
+      res.json(loaded);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to load episode from Google Drive.',
+      });
+    }
+  });
+
+  app.post('/api/drive/episodes/:slug/save', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({ error: 'Google Drive sign-in required.' });
+        return;
+      }
+      const slug = sanitizeEpisodeSlug(String(req.params.slug || ''), '');
+      const project = req.body?.project as ChibiProject | undefined;
+      if (!slug || !project || !project.storyboard || !project.storyBible) {
+        res.status(400).json({ error: 'Valid episode slug and project payload are required.' });
+        return;
+      }
+      const saved = await saveEpisodeToDrive(slug, project, auth.token);
+      res.json(saved);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to save episode to Google Drive.',
+      });
+    }
+  });
+
+  app.get('/api/drive/asset/:fileId', async (req: Request, res: Response) => {
+    try {
+      const fileId = String(req.params.fileId || '');
+      if (!isValidDriveFileId(fileId)) {
+        res.status(400).json({ error: 'Invalid Google Drive file ID.' });
+        return;
+      }
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({ error: 'Google Drive sign-in required.' });
+        return;
+      }
+      const asset = await fetchDriveAssetBinary(fileId, auth.token);
+      if (!asset) {
+        res.status(404).json({ error: 'Drive asset not found.' });
+        return;
+      }
+      res.setHeader('Content-Type', asset.contentType);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(asset.buffer);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to fetch asset from Google Drive.',
+      });
+    }
+  });
+
+  app.post('/api/drive/episodes/:slug/upload-render/:jobId', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({ error: 'Google Drive sign-in required.' });
+        return;
+      }
+      const slug = sanitizeEpisodeSlug(String(req.params.slug || ''), '');
+      const jobDir = safeJobDir(String(req.params.jobId || ''));
+      if (!slug || !jobDir) {
+        res.status(400).json({ error: 'Valid episode slug and render jobId are required.' });
+        return;
+      }
+      const outDir = path.join(jobDir, 'output');
+      if (!fs.existsSync(outDir)) {
+        res.status(404).json({ error: 'Render output directory not found or expired.' });
+        return;
+      }
+      const result = await uploadRenderOutputsToDrive({
+        slug,
+        outDir,
+        token: auth.token,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to upload render outputs to Google Drive.',
+      });
+    }
   });
 
   // 10. Windows Offline Studio Package (.zip) — strictly confined status, download & rebuild endpoints

@@ -28,7 +28,9 @@ import {
   getBubblePalette,
 } from './stageOverlays';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
   computeActorMotionState,
   computeImpactFlash,
@@ -54,6 +56,13 @@ import {
   resolveConfinedAssetPath,
   resolveSafeClipPath,
 } from './serverSecurity';
+import { stageStoryboardForEngine } from './storyboardStaging';
+import {
+  buildEpisodeManifest,
+  isValidDriveFileId,
+  resolveDriveUploadMime,
+  sanitizeEpisodeSlug,
+} from './episodeManifest';
 import {
   auditBridgeExportSafety,
   buildBatchArtPrompts,
@@ -1891,7 +1900,204 @@ test('zip export: handles malformed data URLs safely, preserves true image exten
   assert.ok(bundle.fileNames.includes('vo/master_voiceover.mp3'), 'Master VO should be included once');
   const voFiles = bundle.fileNames.filter((n) => n.startsWith('vo/'));
   assert.equal(voFiles.length, 1, 'Mirrored master VO on segment 0 must not be duplicated in ZIP');
+  assert.ok(
+    bundle.fileNames.includes('episode.manifest.json'),
+    'Episode ZIP bundle must emit lightweight episode.manifest.json',
+  );
 });
+
+test('G-02 parity: TypeScript stageStoryboardForEngine matches Python schema_adapter.py 1-to-1', () => {
+  const rootDir = process.cwd();
+  const sampleFixture = {
+    meta: {
+      title: 'Parity Smoke Test',
+      slug: 'parity_smoke',
+      duration: 12,
+      fps: 30,
+      music_mood: 'playful_origin',
+      captions_mode: 'karaoke',
+      vignette: 0.25,
+    },
+    audio_acts: [
+      { start: 0, end: 6, mood: 'suspense_dark' },
+      { start: 6, end: 12, mood: 'triumphant_finale' },
+    ],
+    sfx: [
+      { t: 1.0, type: 'vine_boom', gain: 0.9 },
+      { t: 3.5, type: 'sword_slash', gain: 0.8 },
+      { t: 6.0, type: 'sparkle_ting', gain: 0.7 },
+      { t: 9.0, type: 'sad_trombone', gain: 0.7 },
+    ],
+    impacts: [
+      { t: 1.0, style: 'flash' },
+      { t: 4.0, style: 'none' },
+    ],
+    captions: [{ start: 0.2, end: 2.0, text: 'Hello world', words: [], seg_id: 1 }],
+    shots: [
+      {
+        start: 0,
+        end: 6,
+        bg: 'palace_day',
+        transition: 'whip_pan',
+        fg_parallax: 'sparkles',
+        camera: { zoom: [1.0, 1.06] },
+        actors: [
+          { id: 'hero_idle', x: 640, y: 780, height: 420, flip_x: true, motion: 'shiver', emote: 'none' },
+          { id: 'rival_mad', x: 1280, y: 780, height: 420, motion: 'bounce', emote: 'anger' },
+        ],
+        overlays: [
+          { type: 'corkboard_pin', note: 'dropped for engine' },
+          { type: 'sfx_burst', text: 'BOOM!', x: 960, y: 300, color: 'red' },
+          { type: 'sfx_burst', text: 'POW!', x: 500, y: 300, color: 'gold' },
+          {
+            type: 'graphic_asset',
+            assetId: 'boom',
+            src: '/assets/callouts/../../etc/passwd',
+            label: 'Blocked',
+            category: 'callout',
+            x: 200,
+            y: 200,
+            size: 160,
+          },
+        ],
+      },
+      {
+        start: 6,
+        end: 12,
+        bg: 'missing_bg',
+        transition: 'cut',
+        fg_parallax: 'none',
+        camera: { zoom: [1.0, 1.0] },
+        actors: [{ id: 'hero_idle', x: 960, y: 780, height: 440, motion: 'breathe', emote: 'sparkle' }],
+        overlays: [],
+      },
+    ],
+  };
+
+  const writtenSprites = { hero_idle: '/tmp/hero_idle.png', rival_mad: '/tmp/rival_mad.png' };
+  const writtenSets = { palace_day: '/tmp/palace_day.jpg' };
+  const tsStaged = stageStoryboardForEngine(sampleFixture, writtenSprites, writtenSets, rootDir);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chibi-parity-'));
+  try {
+    const inPath = path.join(tmpDir, 'in.json');
+    const outPath = path.join(tmpDir, 'out.json');
+    fs.writeFileSync(inPath, JSON.stringify(sampleFixture, null, 2));
+
+    const res = spawnSync(
+      'python3',
+      [
+        path.resolve(rootDir, 'engine_v43/scripts/schema_adapter.py'),
+        '--in',
+        inPath,
+        '--out',
+        outPath,
+        '--sprites-json',
+        JSON.stringify(writtenSprites),
+        '--sets-json',
+        JSON.stringify(writtenSets),
+        '--root-dir',
+        rootDir,
+      ],
+      { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+    );
+    assert.equal(res.status, 0, `schema_adapter.py failed: ${res.stderr}`);
+    assert.match(res.stderr, /\[PROVENANCE\] script=.*sha256=[a-f0-9]{64}/);
+    assert.match(res.stderr, /\[CARDINALITY:schema_adapter\] Total 2 = Matched 1 \+ Unmatched 1/);
+
+    const pyStaged = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    assert.deepEqual(pyStaged, tsStaged);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('G-02 & G-06 headless: check_env.py and headless_runner.py --validate-only pass cleanly', () => {
+  const rootDir = process.cwd();
+  const envRes = spawnSync(
+    'python3',
+    [path.resolve(rootDir, 'engine_v43/scripts/check_env.py'), '--json'],
+    { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+  );
+  assert.equal(envRes.status, 0, `check_env.py failed: ${envRes.stderr}`);
+  const envReport = JSON.parse(envRes.stdout);
+  assert.equal(envReport.ok, true);
+  assert.equal(envReport.integrity.ok, true);
+
+  const tmpEp = fs.mkdtempSync(path.join(os.tmpdir(), 'chibi-ep-smoke-'));
+  try {
+    const proj = createHerculesSampleProject();
+    const manifest = buildEpisodeManifest(proj, { updatedBy: 'gemini-agent' });
+    fs.writeFileSync(path.join(tmpEp, 'episode.manifest.json'), JSON.stringify(manifest, null, 2));
+    fs.writeFileSync(path.join(tmpEp, 'storyboard.json'), JSON.stringify(proj.storyboard, null, 2));
+
+    const runRes = spawnSync(
+      'python3',
+      [
+        path.resolve(rootDir, 'engine_v43/scripts/headless_runner.py'),
+        '--episode-dir',
+        tmpEp,
+        '--assets-dir',
+        path.resolve(rootDir, 'shared_assets'),
+        '--validate-only',
+      ],
+      { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+    );
+    assert.equal(runRes.status, 0, `headless_runner.py failed: ${runRes.stderr}`);
+    assert.match(runRes.stderr, /\[PROVENANCE\]/);
+    assert.match(runRes.stderr, /\[CARDINALITY:headless_runner\]/);
+
+    const receipt = JSON.parse(runRes.stdout);
+    assert.equal(receipt.qa.missingCaptionWords, 0);
+    assert.equal(receipt.qa.captionOverlaps, 0);
+    assert.equal(receipt.qa.integritySha256Pass, true);
+    assert.ok(fs.existsSync(path.join(tmpEp, 'work/staged_storyboard.json')));
+  } finally {
+    fs.rmSync(tmpEp, { recursive: true, force: true });
+  }
+});
+
+test('G-03 & G-01 helpers: episode manifest, Drive MIME hygiene, slug/fileId guards, and Python zipfile.testzip()', () => {
+  assert.equal(sanitizeEpisodeSlug('What If Cleopatra VII?!'), 'what_if_cleopatra_vii');
+  assert.equal(sanitizeEpisodeSlug('../evil/path'), 'evil_path');
+  assert.equal(isValidDriveFileId('1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS'), true);
+  assert.equal(isValidDriveFileId('../etc/passwd'), false);
+  assert.equal(resolveDriveUploadMime('agent.md'), 'application/x-markdown');
+  assert.equal(resolveDriveUploadMime('index.html'), 'application/octet-stream');
+  assert.equal(resolveDriveUploadMime('config.toml'), 'application/toml');
+  assert.equal(inspectVaultRequestPath('/server/driveClient.ts').blocked, true);
+
+  const proj = createHerculesSampleProject();
+  const manifest = buildEpisodeManifest(proj);
+  assert.equal(manifest.schemaVersion, '4.3.1');
+  assert.ok(JSON.stringify(manifest).length < 50_000, 'Manifest must stay lightweight (<50 KB)');
+  assert.equal(JSON.stringify(manifest).includes('data:image'), false);
+
+  const bundle = buildProjectZipBundle(proj);
+  const tmpZip = path.join(os.tmpdir(), `chibi-zip-test-${Date.now()}.zip`);
+  try {
+    fs.writeFileSync(tmpZip, bundle.bytes);
+    const pyCheck = spawnSync(
+      'python3',
+      [
+        '-c',
+        `import zipfile, json
+with zipfile.ZipFile(${JSON.stringify(tmpZip)}, 'r') as zf:
+    assert zf.testzip() is None
+    m = json.loads(zf.read('episode.manifest.json'))
+    assert m['schemaVersion'] == '4.3.1'
+    for info in zf.infolist():
+        assert info.external_attr == 0x20, f"bad attr {info.external_attr}"
+print("OK")`,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(pyCheck.status, 0, `Python zipfile check failed: ${pyCheck.stderr}`);
+  } finally {
+    fs.rmSync(tmpZip, { force: true });
+  }
+});
+
 
 
 

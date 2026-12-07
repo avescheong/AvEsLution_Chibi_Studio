@@ -2,6 +2,7 @@ import type { ChibiProject } from '../types/studio';
 import { serializeVoManifestForEngine } from './captionAligner';
 import { serializeStoryBibleForEngine } from './chromaGuard';
 import { auditBridgeExportSafety, buildProtectedBridgeDirective } from './geminiBridge';
+import { buildEpisodeManifest } from './episodeManifest';
 
 export interface ZipFileEntry {
   name: string;
@@ -90,7 +91,7 @@ export function buildZipArchive(entries: ZipFileEntry[]): Uint8Array {
     cv.setUint16(32, 0, true);
     cv.setUint16(34, 0, true);
     cv.setUint16(36, 0, true);
-    cv.setUint32(38, 0, true);
+    cv.setUint32(38, 0x20, true); // Windows FILE_ATTRIBUTE_ARCHIVE
     cv.setUint32(42, offset, true);
     centralHeader.set(nameBytes, 46);
 
@@ -215,14 +216,20 @@ export function buildProjectZipBundle(project: ChibiProject): {
     2,
   );
   const storyboardJson = JSON.stringify(project.storyboard, null, 2);
+  const episodeManifestJson = JSON.stringify(
+    buildEpisodeManifest(project, { updatedBy: 'studio-ui' }),
+    null,
+    2,
+  );
   const bridgeHandoff = buildProtectedBridgeDirective(project);
   const captionsSrt = buildCaptionsSrt(project.storyboard.captions || []);
   const howToGuide = [
-    `AvEsLuTion Chibi Studio — Episode Package Guide`,
+    `AvEsLuTion Chibi Studio — Episode Package Guide (v4.3.1)`,
     `Episode: ${project.storyboard.meta.title || project.name}`,
-    `================================================`,
+    `========================================================`,
     ``,
     `WHAT IS INSIDE THIS ZIP:`,
+    `- episode.manifest.json Lightweight v4.3.1 closed-loop episode manifest (Drive & headless compatible)`,
     `- sets/                 16:9 painted background scenes`,
     `- sprites/              Transparent PNG chibi characters (chroma-keyed)`,
     `- vo/                   Master voiceover audio (and any per-scene clips)`,
@@ -238,11 +245,13 @@ export function buildProjectZipBundle(project: ChibiProject): {
     `   - Import captions.srt for instant time-synced captions.`,
     `   - Drop sets/ on your background track and sprites/ on top (already transparent PNGs).`,
     ``,
-    `2. Or render automatically on your computer:`,
-    `   - Re-open AvEsLuTion Chibi Studio locally and click "Render Local 1080p MP4" on Step 9 Export.`,
+    `2. Or render headlessly / in AvEsLuTion Studio:`,
+    `   - Copy this unzipped folder into episodes/<slug>/ and run headless_runner.py,`,
+    `     or re-open AvEsLuTion Chibi Studio and click "Local 1080p MP4" on Step 9 Export.`,
   ].join('\n');
 
   entries.push({ name: 'README_HOW_TO_USE.txt', data: encoder.encode(howToGuide) });
+  entries.push({ name: 'episode.manifest.json', data: encoder.encode(episodeManifestJson) });
   entries.push({ name: 'story_bible.json', data: encoder.encode(storyBibleJson) });
   entries.push({ name: 'vo_manifest.json', data: encoder.encode(voManifestJson) });
   entries.push({ name: 'storyboard.json', data: encoder.encode(storyboardJson) });

@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Cloud,
+  CloudUpload,
   Copy,
   Download,
   FileJson,
@@ -38,15 +40,27 @@ import {
   type BrowserRenderResult,
 } from '../utils/browserVideoExporter';
 import { playUiClick } from '../utils/sfx';
+import { getDriveAccessToken, uploadRenderJobToDrive } from '../utils/driveStorage';
+import { sanitizeEpisodeSlug } from '../utils/episodeManifest';
+import type { DriveConfirmPayload } from './DriveConfirmModal';
 
 interface Step6ExportProps {
   project: ChibiProject;
   onJumpToStep: (step: number) => void;
+  driveConnected?: boolean;
+  onOpenDriveConnect?: () => void;
+  onRequestDriveConfirm?: (payload: DriveConfirmPayload) => void;
 }
 
-const LOCAL_SETUP_CMD = 'pip install pycairo opencv-python numpy scipy pyphen';
+const LOCAL_SETUP_CMD = 'pip install -r engine_v43/requirements.txt';
 
-export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
+export function Step6Export({
+  project,
+  onJumpToStep,
+  driveConnected = false,
+  onOpenDriveConnect,
+  onRequestDriveConfirm,
+}: Step6ExportProps) {
   const [health, setHealth] = useState<ServerHealthStatus | null>(null);
   const [zipSummary, setZipSummary] = useState<{ fileCount: number; kb: number } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -64,6 +78,8 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
   const [renderJob, setRenderJob] = useState<RenderJobProgress | null>(null);
   const [isStartingRender, setIsStartingRender] = useState(false);
   const [showLocalGuide, setShowLocalGuide] = useState(false);
+  const [autoSyncRenderToDrive, setAutoSyncRenderToDrive] = useState(false);
+  const [isUploadingToDrive, setIsUploadingToDrive] = useState(false);
 
   // Windows Offline Studio Package (.zip) State
   const [winPkgStatus, setWinPkgStatus] = useState<{
@@ -256,7 +272,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
     abortRef.current?.abort();
   };
 
-  const handleStartLocalRender = async () => {
+  const executeLocalRender = async (syncToDrive: boolean) => {
     setIsStartingRender(true);
     setRenderJob(null);
     playUiClick('confirm');
@@ -273,14 +289,25 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
         if (st.dataUrl) setMap[id] = st.dataUrl;
       }
 
+      const token = getDriveAccessToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (syncToDrive && token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const episodeSlug = sanitizeEpisodeSlug(
+        project.driveSync?.slug || project.storyboard.meta.slug || project.name,
+      );
+
       const res = await fetch('/api/chibi/render', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           storyboard: project.storyboard,
           exportShort: project.format.exportShort,
           maxShortDur: project.format.maxShortDur,
           shortCrf: project.format.shortCrf,
+          autoSyncToDrive: syncToDrive,
+          episodeSlug,
           sprites: spriteMap,
           sets: setMap,
           masterAudioDataUrl: project.vo.masterAudioDataUrl,
@@ -339,6 +366,91 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       });
     } finally {
       setIsStartingRender(false);
+    }
+  };
+
+  const handleStartLocalRender = () => {
+    const episodeSlug = sanitizeEpisodeSlug(
+      project.driveSync?.slug || project.storyboard.meta.slug || project.name,
+    );
+    if (autoSyncRenderToDrive && onRequestDriveConfirm) {
+      onRequestDriveConfirm({
+        title: 'Render & Save Outputs to Google Drive?',
+        description:
+          'When this local 1080p MP4 render finishes, the Studio will upload or update the rendered videos, subtitles, contact sheet, and QA receipt in your Google Drive studio folder.',
+        targetPath: `AvEsLuTion_Chibi_Studio/episodes/${episodeSlug}/output/`,
+        affectedItems: [
+          '16:9 1080p MP4 master & 9:16 Short (resumable upload)',
+          '<6.4 MB Drive preview MP4 & 24-frame contact sheet',
+          'captions.srt & RENDER_RECEIPT.json',
+        ],
+        confirmLabel: 'Confirm & Render',
+        onConfirm: () => {
+          void executeLocalRender(true);
+        },
+      });
+      return;
+    }
+    void executeLocalRender(false);
+  };
+
+  const handleUploadCompletedRenderToDrive = () => {
+    if (!renderJob || renderJob.stage !== 'done' || !renderJob.jobId || isUploadingToDrive) return;
+    if (!driveConnected) {
+      onOpenDriveConnect?.();
+      return;
+    }
+    const episodeSlug = sanitizeEpisodeSlug(
+      project.driveSync?.slug || project.storyboard.meta.slug || project.name,
+    );
+    const runUpload = async () => {
+      setIsUploadingToDrive(true);
+      try {
+        const synced = await uploadRenderJobToDrive(episodeSlug, renderJob.jobId);
+        setRenderJob((prev) =>
+          prev
+            ? {
+                ...prev,
+                driveUploadStatus: 'synced',
+                driveUploadedFiles: synced.uploadedFiles,
+                driveUploadMessage: `Uploaded ${Object.keys(synced.uploadedFiles).length} files to Drive episodes/${episodeSlug}/output/.`,
+              }
+            : prev,
+        );
+      } catch (err) {
+        setRenderJob((prev) =>
+          prev
+            ? {
+                ...prev,
+                driveUploadStatus: 'error',
+                driveUploadMessage:
+                  err instanceof Error ? err.message : 'Google Drive upload failed.',
+              }
+            : prev,
+        );
+      } finally {
+        setIsUploadingToDrive(false);
+      }
+    };
+
+    if (onRequestDriveConfirm) {
+      onRequestDriveConfirm({
+        title: 'Upload Finished Render to Google Drive?',
+        description:
+          'This will upload or overwrite the rendered video files and QA receipt in your Google Drive episode output folder.',
+        targetPath: `AvEsLuTion_Chibi_Studio/episodes/${episodeSlug}/output/`,
+        affectedItems: [
+          'Rendered MP4 video(s) & Drive preview',
+          '24-frame QA contact sheet & captions.srt',
+          'RENDER_RECEIPT.json with SHA-256 checksums',
+        ],
+        confirmLabel: 'Upload to Drive',
+        onConfirm: () => {
+          void runUpload();
+        },
+      });
+    } else {
+      void runUpload();
     }
   };
 
@@ -456,7 +568,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
           </div>
 
           {/* Aspect Ratio + Duration Controls */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 max-w-full min-w-0">
             <div
               role="group"
               aria-label="Video render aspect ratio"
@@ -568,13 +680,32 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
               <span>{isStartingRender ? 'Starting MP4 Render…' : 'Local 1080p MP4'}</span>
             </button>
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Browser render creates a playable <span className="font-mono">.webm</span> video in real time with zero setup
-            {durationSec > 20 ? (
-              <> (try <strong>15s Test</strong> for a fast preview)</>
-            ) : null}
-            . Local 1080p MP4 uses Python + FFmpeg on your machine.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Browser render creates a playable <span className="font-mono">.webm</span> video in real time with zero setup
+              {durationSec > 20 ? (
+                <> (try <strong>15s Test</strong> for a fast preview)</>
+              ) : null}
+              . Local 1080p MP4 uses Python + FFmpeg on your machine.
+            </p>
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoSyncRenderToDrive}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  if (next && !driveConnected) {
+                    onOpenDriveConnect?.();
+                    return;
+                  }
+                  setAutoSyncRenderToDrive(next);
+                }}
+                className="rounded border-slate-300 dark:border-slate-700 accent-amber-600 cursor-pointer"
+              />
+              <Cloud className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>Save Local MP4 to Google Drive</span>
+            </label>
+          </div>
         </div>
 
         {/* Live Browser Render Progress / Completed Download */}
@@ -696,7 +827,39 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
                     24-Frame Contact Sheet
                   </a>
                 )}
+                {renderJob.receiptUrl && (
+                  <a
+                    href={renderJob.receiptUrl}
+                    download="RENDER_RECEIPT.json"
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                  >
+                    RENDER_RECEIPT.json
+                  </a>
+                )}
+                {renderJob.stage === 'done' && renderJob.driveUploadStatus !== 'synced' && (
+                  <button
+                    type="button"
+                    disabled={isUploadingToDrive}
+                    onClick={handleUploadCompletedRenderToDrive}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer disabled:opacity-60"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{isUploadingToDrive ? 'Uploading to Drive…' : 'Save Render to Google Drive'}</span>
+                  </button>
+                )}
               </div>
+            )}
+
+            {renderJob.driveUploadMessage && (
+              <p
+                className={`text-xs ${
+                  renderJob.driveUploadStatus === 'error'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {renderJob.driveUploadMessage}
+              </p>
             )}
           </div>
         )}
@@ -786,8 +949,9 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
               03 · Archive or Share
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Includes <span className="font-mono text-slate-800 dark:text-slate-200">README_HOW_TO_USE.txt</span> and timed{' '}
-              <span className="font-mono text-slate-800 dark:text-slate-200">storyboard.json</span> for easy reuse anytime.
+              Includes <span className="font-mono text-slate-800 dark:text-slate-200">episode.manifest.json</span>,{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200">storyboard.json</span>, and{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200">README_HOW_TO_USE.txt</span> for closed-loop Drive &amp; headless reuse.
             </p>
           </div>
         </div>

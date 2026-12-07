@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   ChibiProject,
+  DriveEpisodeSummary,
   FormatSettings,
   HeroTrack,
   ShotOverlay,
@@ -37,6 +38,16 @@ import {
 } from './utils/audioSync';
 import { loadProjectsFromIdb, saveProjectsToIdb } from './utils/projectStorage';
 import {
+  fetchDriveStatus,
+  initDriveAuth,
+  listDriveEpisodesClient,
+  loadDriveEpisodeAsProject,
+  saveProjectToDrive,
+  signInWithGoogleDrive,
+  signOutGoogleDrive,
+} from './utils/driveStorage';
+import { sanitizeEpisodeSlug } from './utils/episodeManifest';
+import {
   analyzeSmartChroma,
   cloneCharacterExpression,
   type ExpressionVariant,
@@ -46,6 +57,7 @@ import { renderProceduralChibiDataUrl, renderProceduralSetDataUrl } from './util
 import { setUiSfxEnabled } from './utils/sfx';
 import { TopBar } from './components/TopBar';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
+import { DriveConfirmModal, type DriveConfirmPayload } from './components/DriveConfirmModal';
 import { LiveChibiPreview } from './components/LiveChibiPreview';
 import { HeroSelectionPanel } from './components/HeroSelectionPanel';
 import { Step1HeroLaunchpad } from './components/Step1HeroLaunchpad';
@@ -183,6 +195,7 @@ export default function App() {
   });
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [drawerInitialTab, setDrawerInitialTab] = useState<'local' | 'drive'>('local');
   const [loadingSampleId, setLoadingSampleId] = useState<'cleopatra' | 'wukong' | null>(null);
   const [justSaved, setJustSaved] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0.45);
@@ -191,6 +204,17 @@ export default function App() {
   const [selectedOverlayIndex, setSelectedOverlayIndex] = useState<number | null>(null);
   const [voWaveform, setVoWaveform] = useState<number[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Google Drive Closed-Loop Sync State
+  const [driveConnected, setDriveConnected] = useState<boolean>(false);
+  const [driveAuthMode, setDriveAuthMode] = useState<'bearer_oauth' | 'service_account' | 'none'>('none');
+  const [driveUserEmail, setDriveUserEmail] = useState<string | null>(null);
+  const [driveRootFolderName, setDriveRootFolderName] = useState<string | null>(null);
+  const [driveEpisodes, setDriveEpisodes] = useState<DriveEpisodeSummary[]>([]);
+  const [driveLoading, setDriveLoading] = useState<boolean>(false);
+  const [driveSyncing, setDriveSyncing] = useState<boolean>(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [driveConfirmRequest, setDriveConfirmRequest] = useState<DriveConfirmPayload | null>(null);
 
   const activeProject =
     projects.find((p) => p.id === activeProjectId) || projects[0];
@@ -248,6 +272,176 @@ export default function App() {
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   }, []);
+
+  const refreshDriveState = useCallback(async () => {
+    setDriveLoading(true);
+    setDriveError(null);
+    try {
+      const status = await fetchDriveStatus();
+      setDriveConnected(Boolean(status.connected));
+      setDriveAuthMode(status.authMode || 'none');
+      setDriveRootFolderName(status.rootFolderName || null);
+      if (status.error) {
+        setDriveError(status.error);
+      }
+      if (status.connected) {
+        const list = await listDriveEpisodesClient();
+        setDriveEpisodes(list);
+      } else {
+        setDriveEpisodes([]);
+      }
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Unable to refresh Google Drive episodes.');
+    } finally {
+      setDriveLoading(false);
+    }
+  }, []);
+
+  // Initialize Firebase Google Drive auth state & check server-side Service Account on mount
+  useEffect(() => {
+    const unsubscribe = initDriveAuth(
+      (user) => {
+        setDriveUserEmail(user.email || null);
+        void refreshDriveState();
+      },
+      () => {
+        setDriveUserEmail(null);
+        void fetchDriveStatus()
+          .then((status) => {
+            setDriveConnected(Boolean(status.connected));
+            setDriveAuthMode(status.authMode || 'none');
+            setDriveRootFolderName(status.rootFolderName || null);
+            if (status.connected) {
+              return listDriveEpisodesClient().then(setDriveEpisodes).catch(() => {});
+            }
+            setDriveEpisodes([]);
+          })
+          .catch(() => {});
+      },
+    );
+    return () => unsubscribe();
+  }, [refreshDriveState]);
+
+  const handleDriveSignIn = useCallback(async () => {
+    setDriveLoading(true);
+    setDriveError(null);
+    try {
+      const { user } = await signInWithGoogleDrive();
+      setDriveUserEmail(user.email || null);
+      await refreshDriveState();
+      showToast(`Connected Google Drive${user.email ? ` (${user.email})` : ''}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Drive sign-in failed.';
+      setDriveError(msg);
+    } finally {
+      setDriveLoading(false);
+    }
+  }, [refreshDriveState, showToast]);
+
+  const handleDriveSignOut = useCallback(async () => {
+    await signOutGoogleDrive();
+    setDriveConnected(false);
+    setDriveAuthMode('none');
+    setDriveUserEmail(null);
+    setDriveEpisodes([]);
+    setDriveError(null);
+    showToast('Signed out of Google Drive.');
+  }, [showToast]);
+
+  const handleOpenDriveEpisode = useCallback(
+    async (slug: string) => {
+      setDriveLoading(true);
+      setDriveError(null);
+      try {
+        const baseTemplate = createHerculesSampleProject();
+        const loaded = hydrateProjectMedia(await loadDriveEpisodeAsProject(slug, baseTemplate));
+        setProjects((prev) => [loaded, ...prev.filter((p) => p.id !== loaded.id)]);
+        setActiveProjectId(loaded.id);
+        setSelectedIdeaTitle(null);
+        setHasExplicitHeroSelection(true);
+        setVoWaveform([]);
+        setCurrentTime(0.2);
+        setSelectedShotIndex(0);
+        setSelectedActorIndex(0);
+        setSelectedOverlayIndex(null);
+        showToast(`Opened "${loaded.name}" from Google Drive.`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to open Drive episode.';
+        setDriveError(msg);
+        showToast(msg);
+      } finally {
+        setDriveLoading(false);
+      }
+    },
+    [showToast],
+  );
+
+  const executeSaveActiveToDrive = useCallback(
+    async (proj: ChibiProject) => {
+      setDriveSyncing(true);
+      setDriveError(null);
+      try {
+        const saved = await saveProjectToDrive(proj);
+        setProjects((prev) =>
+          prev.map((item) =>
+            item.id === proj.id
+              ? {
+                  ...item,
+                  driveSync: {
+                    slug: saved.slug,
+                    folderId: saved.folderId,
+                    outputFolderId: saved.outputFolderId,
+                    manifestFileId: saved.manifestFileId,
+                    lastSyncedAt: saved.manifest.updatedAt,
+                    storageMode: 'drive',
+                    lastReceipt: item.driveSync?.lastReceipt,
+                  },
+                }
+              : item,
+          ),
+        );
+        await refreshDriveState();
+        showToast(
+          `Synced to Drive (${saved.uploadedFiles} updated, ${saved.skippedUnchanged} unchanged).`,
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to sync episode to Google Drive.';
+        setDriveError(msg);
+        showToast(msg);
+      } finally {
+        setDriveSyncing(false);
+      }
+    },
+    [refreshDriveState, showToast],
+  );
+
+  const handleRequestSyncActiveToDrive = useCallback(() => {
+    if (!driveConnected) {
+      setDrawerInitialTab('drive');
+      setDrawerOpen(true);
+      return;
+    }
+    const slug = sanitizeEpisodeSlug(
+      activeProject.driveSync?.slug || activeProject.storyboard.meta.slug || activeProject.name,
+    );
+    const spriteCount = Object.keys(activeProject.sprites).length;
+    const setCount = Object.keys(activeProject.sets).length;
+    setDriveConfirmRequest({
+      title: 'Sync Episode to Google Drive?',
+      description: `This will create or update "${activeProject.name}" in your Google Drive studio workspace using an incremental SHA-256 diff so unchanged assets are skipped.`,
+      targetPath: `AvEsLuTion_Chibi_Studio/episodes/${slug}/`,
+      affectedItems: [
+        'episode.manifest.json, storyboard.json, story_bible.json, vo_manifest.json & aligned_captions.json',
+        `${spriteCount} cast sprite(s) in sprites/ & ${setCount} background scene(s) in sets/`,
+        activeProject.vo.masterAudioDataUrl ? 'Master voiceover audio in vo/' : 'Voiceover metadata (no audio file attached)',
+      ],
+      confirmLabel: 'Sync to Drive',
+      onConfirm: () => {
+        setDriveConfirmRequest(null);
+        void executeSaveActiveToDrive(activeProject);
+      },
+    });
+  }, [activeProject, driveConnected, executeSaveActiveToDrive]);
 
   const updateActiveProject = useCallback(
     (updater: (proj: ChibiProject) => ChibiProject) => {
@@ -1465,7 +1659,13 @@ export default function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onSaveWork={handleSaveProjectJson}
         justSaved={justSaved}
-        onOpenProjects={() => setDrawerOpen(true)}
+        driveConnected={driveConnected}
+        isSyncingDrive={driveSyncing}
+        onDriveAction={handleRequestSyncActiveToDrive}
+        onOpenProjects={() => {
+          setDrawerInitialTab('local');
+          setDrawerOpen(true);
+        }}
       />
 
       {/* Live Workspace Layout */}
@@ -1525,7 +1725,24 @@ export default function App() {
               )}
 
               {activeStep === 9 && (
-                <Step6Export project={activeProject} onJumpToStep={setActiveStep} />
+                <Step6Export
+                  project={activeProject}
+                  onJumpToStep={setActiveStep}
+                  driveConnected={driveConnected}
+                  onOpenDriveConnect={() => {
+                    setDrawerInitialTab('drive');
+                    setDrawerOpen(true);
+                  }}
+                  onRequestDriveConfirm={(payload) =>
+                    setDriveConfirmRequest({
+                      ...payload,
+                      onConfirm: () => {
+                        setDriveConfirmRequest(null);
+                        payload.onConfirm();
+                      },
+                    })
+                  }
+                />
               )}
             </div>
 
@@ -1682,12 +1899,26 @@ export default function App() {
 
       <ProjectsDrawer
         open={drawerOpen}
+        initialTab={drawerInitialTab}
         onClose={() => setDrawerOpen(false)}
         projects={projects}
         activeProjectId={activeProject.id}
         loadingSampleId={loadingSampleId}
         onSaveJson={handleSaveProjectJson}
         onLoadJsonFile={handleLoadProjectJson}
+        driveConnected={driveConnected}
+        driveAuthMode={driveAuthMode}
+        driveUserEmail={driveUserEmail}
+        driveRootFolderName={driveRootFolderName}
+        driveEpisodes={driveEpisodes}
+        driveLoading={driveLoading}
+        driveSyncing={driveSyncing}
+        driveError={driveError}
+        onDriveSignIn={handleDriveSignIn}
+        onDriveSignOut={handleDriveSignOut}
+        onRefreshDriveEpisodes={refreshDriveState}
+        onOpenDriveEpisode={handleOpenDriveEpisode}
+        onSyncActiveToDrive={handleRequestSyncActiveToDrive}
         onSelectProject={(id) => {
           setActiveProjectId(id);
           setSelectedIdeaTitle(null);
@@ -1734,6 +1965,11 @@ export default function App() {
           setSelectedShotIndex(0);
           showToast('Reloaded Hercules (Heracles) sample project.');
         }}
+      />
+
+      <DriveConfirmModal
+        request={driveConfirmRequest}
+        onCancel={() => setDriveConfirmRequest(null)}
       />
 
       {/* Ephemeral Action Feedback Toast */}

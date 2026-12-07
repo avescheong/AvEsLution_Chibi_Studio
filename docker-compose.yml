@@ -1,0 +1,29 @@
+services:
+  chibi-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aveslution-chibi-studio
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      PYTHONDONTWRITEBYTECODE: "1"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-drive}"
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: "${GOOGLE_DRIVE_ROOT_FOLDER_ID:-1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS}"
+      ENGINE_MAX_WORKERS: "${ENGINE_MAX_WORKERS:-2}"
+      STUDIO_WORK_DIR: /data/studio_work
+    volumes:
+      # Persistent disk staging for heavy video intermediates (never RAM-backed /tmp)
+      - studio_work_data:/data/studio_work
+      - ./episodes:/app/episodes
+      - ./shared_assets:/app/shared_assets
+      - ./99_Archive:/app/99_Archive
+    restart: unless-stopped
+
+volumes:
+  studio_work_data:

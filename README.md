@@ -1,37 +1,54 @@
-# AvEsLuTion What-If-Born Chibi Studio (v4.3)
+# AvEsLuTion What-If-Born Chibi Studio (v4.3.1)
 
-A commercial-grade, 9-step visual production studio for creating **“What If You Were Born as…?”** animated Chibi documentary videos for YouTube (`16:9`) and Shorts (`9:16`), powered by a **Gemini Bridge** (zero-API-key copy-and-paste workflow) or optional **Direct Gemini API** mode, plus a sealed local **v4.3 Python/Cairo/FFmpeg** render engine.
+A commercial-grade, 9-step visual production studio and **closed-loop Google Drive + headless Python pipeline** for creating **“What If You Were Born as…?”** animated Chibi documentary videos for YouTube (`16:9`) and Shorts (`9:16`). Run locally in your browser with zero API keys (Gemini Bridge), sync episodes and MP4 renders bidirectionally with Google Drive, or deploy self-hosted with Docker.
 
 - **Product Landing Page**: [avescheong.github.io/AvEsLution_Chibi_Studio](https://avescheong.github.io/AvEsLution_Chibi_Studio/) (hosted via GitHub Pages from `Product_website/`)
 - **Aves Cheong Ecosystem Hub**: [avescheong.github.io/GitHub_Aves_Cheong](https://avescheong.github.io/GitHub_Aves_Cheong/)
+- **AI Agent Entrypoint**: [`agent.md`](agent.md) & [`STUDIO_MANIFEST.json`](STUDIO_MANIFEST.json)
 
 ---
 
-## What’s New (Recent Studio Updates)
+## What’s New in v4.3.1 (Closed-Loop Self-Hosted Google Drive Edition)
 
-- **Commercial-Grade Studio Redesign (White Default + Dark Mode)**:
-  - Clean light theme by default (`#F6F7F9` canvas with hairline elevated cards) and a full-contrast dark theme toggle (`#080C16`), persisted across sessions.
-  - **2-Tier Top Command Bar**: Workspace controls (`Guided | Pro`, `Gemini Bridge | API`, UI sound mute, light/dark theme switch, `Save Work`, and `Projects`) live at the top alongside the active episode breadcrumb, above a dedicated **9-step production pipeline rail** with live completion checkmarks and responsive mobile controls.
-- **9-Step End-to-End Production Pipeline**:
-  1. **Hero (`1. Hero`)** — Set aspect ratio (`YouTube + Short`, `16:9`, `9:16`) and runtime (`60s`–`5 min`), scout 20 fresh legends in Gemini, pick from the curated Hero Catalog, or type any custom historical/mythological figure.
-  2. **Story Blueprint (`2. Story`)** — Generate an all-in-one Episode Pack (cast, starter scenes, and spoken narration script) in one Gemini prompt, inspect/edit cast & scenes, and auto-fix trademarked terms with **IP-Safe Prompt Guard**.
-  3. **Voice & Music (`3. Voice`)** — Copy a ready-to-run Voiceover generation prompt or clean narration-only script, upload single or multi-clip VO audio with **automatic acoustic pause-span DP caption sync** (plus `.SRT`/`.VTT` import and offset/stretch sliders), audition 4 built-in background scores, upload custom music, and stamp **8 playable Comic SFX pads** (`Boom`, `Clang`, `Whoosh`, `Pop`, `Boing`, `Chime`, `Scratch`, `Dramatic Dun`) onto the timeline.
-  4. **Scenes Planning (`4. Scenes Planning`)** — Break your locked voiceover timeline into ~2s–5s visual beats (9 to 45 scenes across 1–5 clean `3×3` batches) aligned 1-to-1 with your script.
-  5. **Background Scenes (`5. Scenes`)** — Bulk-generate `16:9` background sheets in Gemini (`All-in-One` grid, `Exact 2×2` batches, or `3×3` multi-batches), then upload a single sheet to **auto-slice** into individual scene slots or paste directly with `Ctrl+V`.
-  6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, fine-tune chroma/despill/erosion/feather controls (single or bulk all-at-once), and **Zero-Drift Expression Cloning**.
-  7. **Stage Planning (`7. Stage Planning`)** — Choreograph character placements, scales, speech bubbles, Comic FX, callouts, props, camera moves, and SFX aligned 1-to-1 with your locked scenes (supports full-episode or 9-shot batch merge).
-  8. **Stage Editor (`8. Editor`)** — Interactive drag-and-resize Live Stage Canvas with `9:16 Safe Guide`, speech bubbles, Studio FX/callout overlays, actor movement & anime emotes, camera presets, audio/SFX controls, and a zoomable **Visual Multi-Track Timeline** with shot trimming & splitting.
-  9. **Pre-Flight QA & Export (`9. Export`)** — 5 automated quality gates (Sealed Skill Pack Vault, 100% Cast Alpha QA, 0-Missing-Words Verbatim Captions, IP-Safe Guard, Shot Asset Resolution), **1-Click Protected Episode `.zip` Export**, and **1-Click Local 1080p MP4 + 9:16 Short Render**.
-- **IndexedDB + JSON Backup Persistence**: Automatically persists large multi-batch scene sheets, cast sprites, and uploaded voiceover audio in browser IndexedDB, with 1-click `Save Work` JSON backup download and `Projects` drawer management.
+- **Bidirectional Google Drive Persistence & Sync (`server/driveClient.ts` + `src/utils/driveStorage.ts`)**:
+  - Sign in with Google directly from the Top Bar or **Projects → Google Drive** tab (or configure a headless Service Account via `GOOGLE_SERVICE_ACCOUNT_JSON` for self-hosted Docker deployments).
+  - Browse `episodes/<slug>/` directly from Drive, open AI-authored episodes inside the Studio UI, and sync edits back using **incremental SHA-256 diff uploads** (unchanged sprites and scenes are skipped).
+  - Explicit user confirmation dialog before creating, updating, or uploading files to Google Drive.
+  - **Resumable Large-File MP4 Uploads & QA Receipts**: Local 1080p MP4 masters (`>4 MB`) upload via Google Drive API v3 resumable chunks (8 MB) alongside 9:16 Shorts, `<6.4 MB` previews, 24-frame contact sheets, `captions.srt`, and `RENDER_RECEIPT.json` with SHA-256 checksums.
+- **Headless Python Orchestrator & 1-to-1 Schema Parity (`engine_v43/scripts/`)**:
+  - `schema_adapter.py` brings exact 1-to-1 parity with TypeScript `stageStoryboardForEngine()` (moods, SFX cues, actor motions/facings/emotes, foreground parallax, transitions, and confined `/assets/...` overlay resolution) plus SHA-256 script provenance and 5-part cardinality logging.
+  - `headless_runner.py` executes the full end-to-end pipeline from the command line (`--validate-only`, `--workers 2`, `--export-short`, `--make-drive-preview`, `--chunk-for-drive-mb 4.8`) and writes `output/RENDER_RECEIPT.json`.
+  - `check_env.py` and `engine_v43/requirements.txt` verify Python 3.10+, required packages, FFmpeg, offline fonts (`shared_assets/fonts/`), and `engine_v43/INTEGRITY_SHA256.txt`.
+- **Lightweight `episode.manifest.json` Format (v4.3.1)**:
+  - Decouples episode metadata (<50 KB) from binary sprites, sets, and voiceover audio for fast Drive sync, clean diffs, and AI agent co-editing—while staying 100% backward-compatible with local IndexedDB and monolithic `.json` backups.
+  - Emitted inside both Google Drive episode folders and Windows-safe downloaded `_episode_package.zip` archives (`versionMadeBy = 0x0014`, `FILE_ATTRIBUTE_ARCHIVE = 0x20`, real DOS timestamps).
+- **Root AI Agent Bootstrapper & Canonical Workspace**:
+  - Added [`agent.md`](agent.md), [`STUDIO_MANIFEST.json`](STUDIO_MANIFEST.json), [`HANDOVER_CURRENT.md`](HANDOVER_CURRENT.md), and canonical folders (`episodes/`, `shared_assets/`, `shared_assets/fonts/`, `99_Archive/`) so AI agents locate the render engine in O(1) without scanning React source files.
+- **Turnkey Self-Hosted Docker Stack & Production Server Build**:
+  - Added `npm run build:server` (`dist/server.mjs`), `npm run start:prod`, multi-stage `Dockerfile`, and `docker-compose.yml` bundling Node 20, Python 3, FFmpeg, `libcairo2`, and persistent render disk staging (never RAM-backed `/tmp`).
+
+---
+
+## 9-Step End-to-End Production Pipeline
+
+1. **Hero (`1. Hero`)** — Set aspect ratio (`YouTube + Short`, `16:9`, `9:16`) and runtime (`60s`–`5 min`), scout 20 fresh legends in Gemini, open complete working samples (**Cleopatra VII** or **Sun Wukong**), pick from the Hero Catalog, or enter any custom figure.
+2. **Story Blueprint (`2. Story`)** — Generate an all-in-one Episode Pack (cast, starter scenes, and narration script) in one Gemini prompt, edit cast & scenes, and auto-fix trademarked terms with **IP-Safe Prompt Guard**.
+3. **Voice & Music (`3. Voice`)** — Copy a Voiceover prompt or clean narration-only script, upload single or multi-clip VO audio with **automatic acoustic pause-span DP caption sync** (plus `.SRT`/`.VTT` import and offset/stretch sliders), audition 4 built-in scores, upload custom music, and stamp **8 playable Comic SFX pads**.
+4. **Scenes Planning (`4. Scenes Planning`)** — Break your locked voiceover timeline into ~2s–5s visual beats (9 to 45 scenes across 1–5 clean `3×3` batches) aligned 1-to-1 with your script.
+5. **Background Scenes (`5. Scenes`)** — Bulk-generate `16:9` background sheets in Gemini (`All-in-One`, `Exact 2×2`, or `3×3` multi-batches), then upload one sheet to **auto-slice** into individual scene slots or paste with `Ctrl+V`.
+6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, single or bulk all-at-once alpha tuning, and **Zero-Drift Expression Cloning**.
+7. **Stage Planning (`7. Stage Planning`)** — Choreograph character placements, scales, speech bubbles, Comic FX, callouts, props, camera moves, and SFX aligned 1-to-1 with your locked scenes (supports full-episode or 9-shot batch merge).
+8. **Stage Editor (`8. Editor`)** — Interactive drag-and-resize Live Stage Canvas with `9:16 Safe Guide`, Speech Bubble Studio, Comic FX/sticker overlays, actor movement & anime emotes, camera presets, audio/SFX controls, and a zoomable **Visual Multi-Track Timeline**.
+9. **Export (`9. Export`)** — Instant free in-browser `16:9` / `9:16` video render (with 15s Test option), Local 1080p MP4 + 9:16 Short render with optional **Save to Google Drive** & `RENDER_RECEIPT.json`, **Episode Package (`.zip`)** with `episode.manifest.json` & `captions.srt`, and 1-click **Windows Offline Studio Package (`.zip`)**.
 
 ---
 
 ## Tech Stack
 
-- **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons
-- **Backend / Orchestrator**: Express (`server.ts`) with `@google/genai` SDK (optional Direct API mode) and SSE live render progress
-- **Audio & Media Utilities**: Web Audio API synthesizer & `.wav` SFX engine, client-side audio envelope VAD caption aligner, contact-sheet grid slicer, chroma-key alpha processor, pure PKZIP exporter
-- **Local Video Engine**: Sealed Python v4.3 pipeline in `engine_v43/` (Cairo, OpenCV, NumPy, SciPy, Pyphen, FFmpeg)
+- **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons, Firebase Auth (Google Drive OAuth)
+- **Backend / Orchestrator**: Single Express server (`server.ts` + `server/driveClient.ts`) with SSE live render progress, Google Drive API v3 resumable uploads, and optional `@google/genai` Direct API mode
+- **Audio & Media Utilities**: Web Audio API synthesizer & `.wav` SFX engine, client-side audio envelope VAD caption aligner, contact-sheet grid slicer, chroma-key alpha processor, Windows-safe PKZIP exporter
+- **Sealed Local & Headless Video Engine**: Python v4.3 pipeline in `engine_v43/` (Cairo, OpenCV, NumPy, SciPy, Pyphen, Pillow, FFmpeg)
 
 ---
 
@@ -40,15 +57,23 @@ A commercial-grade, 9-step visual production studio for creating **“What If Yo
 ### Prerequisites
 
 - **Node.js 18+** (required)
-- **Optional (Direct API mode)**: Copy `.env.example` to `.env` and set `GEMINI_API_KEY`. *(Not required for default Gemini Bridge mode.)*
-- **Optional (Local MP4 video rendering in Step 9)**:
-  - Python 3 with packages:
+- **Optional (Local / Headless 1080p MP4 rendering)**:
+  - Python 3.10+ with pinned dependencies:
     ```bash
-    pip install pycairo opencv-python numpy scipy pyphen
+    pip install -r engine_v43/requirements.txt
     ```
   - `ffmpeg` available on your system `PATH`
+  - Verify setup:
+    ```bash
+    PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/check_env.py
+    ```
+- **Optional (Google Drive Sync & Direct API mode)**:
+  - Copy `.env.example` to `.env`.
+  - In the browser, click **Drive** (or **Projects → Google Drive**) to sign in with Google.
+  - For headless self-hosted servers, configure `GOOGLE_SERVICE_ACCOUNT_JSON` (or `GOOGLE_APPLICATION_CREDENTIALS`) and `GOOGLE_DRIVE_ROOT_FOLDER_ID`.
+  - For optional Direct Gemini API mode, set `GEMINI_API_KEY`. *(Not required for default Gemini Bridge mode.)*
 
-### Development
+### Local Development
 
 ```bash
 npm install
@@ -57,26 +82,63 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
+### Self-Hosted Docker Deployment
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Verify container health at `http://localhost:3000/api/health`.
+
+### Headless CLI Video Pipeline
+
+Validate or render any `episodes/<slug>/` workspace directly from the terminal without opening a browser:
+
+```bash
+# Fast validation + storyboard schema staging (no rendering)
+PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
+  --episode-dir ./episodes/<episode_slug> \
+  --assets-dir ./shared_assets \
+  --validate-only
+
+# Full 1080p MP4 + 9:16 Short + <6.4 MB Drive preview + RENDER_RECEIPT.json
+PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
+  --episode-dir ./episodes/<episode_slug> \
+  --assets-dir ./shared_assets \
+  --workers 2 \
+  --export-short \
+  --make-drive-preview
+```
+
 ### Scripts
 
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Start Express + Vite dev server on port 3000 |
-| `npm run build` | Build production frontend into `dist/` |
+| `npm run build` | Build production frontend (`dist/`) and compiled server bundle (`dist/server.mjs`) |
+| `npm run build:server` | Compile standalone ESM server bundle (`dist/server.mjs`) via esbuild |
+| `npm run start:prod` | Run compiled production server (`dist/server.mjs`) |
+| `npm start` | Start Node server directly (`server.ts`) |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm start` | Start production Node server (`server.ts`) |
 | `npm run build:win` | Package standalone Windows offline bundle (`release_windows_offline/` + `.zip`) |
-| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated core studio & security test suite |
+| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated studio, TS↔Python parity, Drive & security test suite |
+| `PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/check_env.py` | Verify Python runtime, FFmpeg, fonts, and `engine_v43` SHA-256 integrity |
 
 ---
 
 ## Project Structure
 
-- `src/App.tsx` — Root workspace state, IndexedDB/localStorage persistence, audio sync, and 9-step router
-- `src/components/` — TopBar, ProjectsDrawer, LiveChibiPreview, VisualTimeline, and Steps 1–9 workspace views
-- `src/utils/` — Gemini Bridge prompt compilers/parsers, grid slicer, alpha processor, Smart Chroma & IP guard, VAD audio/caption aligner, Web Audio SFX/music engine, PKZIP vault, and unit tests
-- `server.ts` — Express server, optional Gemini API endpoints, and sealed v4.3 local render job runner with SSE progress
-- `engine_v43/` — Sealed local Python rendering modules (never exported in client handoff bundles)
+- `agent.md` & `STUDIO_MANIFEST.json` — O(1) AI agent entrypoint and machine-readable workspace contract
+- `HANDOVER_CURRENT.md` — Session continuity & release status log
+- `src/App.tsx` — Root workspace state, IndexedDB + Google Drive sync, audio sync, and 9-step router
+- `src/components/` — `TopBar`, `ProjectsDrawer` (Local + Google Drive), `DriveConfirmModal`, `GoogleSignInButton`, `LiveChibiPreview`, `VisualTimeline`, and Steps 1–9 views
+- `src/utils/` — `driveStorage.ts`, `episodeManifest.ts`, `storyboardStaging.ts`, `serverSecurity.ts`, Gemini Bridge prompt compilers/parsers, grid slicer, alpha processor, Smart Chroma & IP guard, VAD audio/caption aligner, Web Audio SFX/music engine, PKZIP vault, and unit tests
+- `server.ts` & `server/driveClient.ts` — Single Express server handling `/api/drive/*` closed-loop sync, optional Gemini endpoints, and sealed v4.3 render jobs with SSE progress & `RENDER_RECEIPT.json`
+- `engine_v43/` — Sealed Python v4.3 engine (`engine.py`, `schema_adapter.py`, `headless_runner.py`, `check_env.py`, `requirements.txt`, `INTEGRITY_SHA256.txt`)
+- `shared_assets/` — Canonical studio `callouts/`, `comic-fx/`, `sfx/`, and offline `fonts/`
+- `episodes/` & `99_Archive/` — Canonical multi-episode workspace and archive-never-delete vault
+- `Dockerfile` & `docker-compose.yml` — Turnkey self-hosted container stack
 - `scripts/build-windows-offline.mjs` — Standalone Windows offline packager
 
 ---
@@ -84,4 +146,3 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ## License
 
 This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
-

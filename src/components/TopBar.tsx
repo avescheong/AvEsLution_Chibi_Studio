@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import {
   Check,
+  Cloud,
   FolderOpen,
+  Loader2,
   Moon,
   Save,
   Sun,
@@ -40,6 +42,9 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onSaveWork: () => void;
   justSaved?: boolean;
+  driveConnected?: boolean;
+  isSyncingDrive?: boolean;
+  onDriveAction?: () => void;
   onOpenProjects: () => void;
 }
 
@@ -54,6 +59,9 @@ export function TopBar({
   onToggleTheme,
   onSaveWork,
   justSaved = false,
+  driveConnected = false,
+  isSyncingDrive = false,
+  onDriveAction,
   onOpenProjects,
 }: TopBarProps) {
   const activeStepBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -146,6 +154,48 @@ export function TopBar({
             aria-hidden="true"
             className="hidden sm:block h-5 w-px bg-slate-200 dark:bg-slate-800 mx-0.5"
           />
+
+          {onDriveAction && (
+            <button
+              type="button"
+              disabled={isSyncingDrive}
+              onClick={() => {
+                playUiClick('soft');
+                onDriveAction();
+              }}
+              title={
+                driveConnected
+                  ? 'Sync active episode to Google Drive'
+                  : 'Connect Google Drive workspace'
+              }
+              aria-label={
+                driveConnected
+                  ? 'Sync active episode to Google Drive'
+                  : 'Connect Google Drive workspace'
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
+                driveConnected
+                  ? 'border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:border-emerald-300 dark:hover:border-emerald-700'
+                  : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+              }`}
+            >
+              {isSyncingDrive ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+              ) : (
+                <Cloud
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    driveConnected
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="hidden md:inline">
+                {isSyncingDrive ? 'Syncing…' : driveConnected ? 'Sync Drive' : 'Drive'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

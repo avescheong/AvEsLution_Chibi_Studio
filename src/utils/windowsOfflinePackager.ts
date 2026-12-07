@@ -191,7 +191,7 @@ pause
  * Generates the Windows plain-language README (CRLF line endings).
  */
 export function buildWindowsReadmeTxt(meta: { builtAtIso: string; version?: string }): string {
-  const version = meta.version || '4.3';
+  const version = meta.version || '4.3.1';
   return toCrlf(`AvEsLuTion What-If-Born Chibi Studio (v${version}) - Windows Offline Package
 ========================================================================
 Built: ${meta.builtAtIso}
@@ -204,7 +204,10 @@ WHAT IS INCLUDED IN THIS PACKAGE
     * Cleopatra VII (36 scenes, 30 sprites, 139.4s narration)
     * Sun Wukong    (9 scenes, 9 sprites, 42.3s narration)
 - Built-in SFX library, hand-inked comic FX, callouts, and vector stickers
-- Local v4.3 Python 1080p MP4 render engine (engine_v43/)
+- Local v4.3 Python 1080p MP4 render engine (engine_v43/) including:
+    * schema_adapter.py (1-to-1 UI storyboard parity)
+    * headless_runner.py (CLI closed-loop renderer + RENDER_RECEIPT.json)
+    * check_env.py & requirements.txt (runtime + SHA-256 vault verifier)
 - 1-click Windows launchers (start_chibi_studio.bat & setup_mp4_renderer.bat)
 
 HOW TO RUN OFFLINE ON WINDOWS (2 STEPS)
@@ -222,16 +225,25 @@ WORKS 100% OFFLINE
 - Open the Cleopatra VII or Sun Wukong sample, or create your own episode from scratch.
 - Choreograph scenes in Step 7 (Stage Planning), fine-tune in Step 8 (Editor), and
   render playable 16:9 or 9:16 videos directly in Step 9 (Export) with zero extra setup.
+- Downloaded Episode Package (.zip) bundles now include a lightweight v4.3.1
+  episode.manifest.json compatible with Google Drive sync and headless_runner.py.
 - All your saved projects stay privately on your own Windows PC in your browser storage,
   and you can back them up anytime using "Save Work" in the top bar.
 
 OPTIONAL FEATURES
 -----------------
 A) Local 1080p H.264 MP4 + 9:16 Short Rendering (Python + FFmpeg)
-   - Double-click setup_mp4_renderer.bat once (requires Python 3 + FFmpeg).
-   - Once installed, "Local 1080p MP4" in Step 9 becomes active automatically.
+   - Double-click setup_mp4_renderer.bat once (or run: pip install -r engine_v43\\requirements.txt).
+   - Verify your setup anytime with: python engine_v43\\scripts\\check_env.py
+   - Once installed, "Local 1080p MP4" in Step 9 becomes active automatically and emits
+     RENDER_RECEIPT.json with SHA-256 checksums for every rendered output.
 
-B) Optional Direct Gemini API Mode
+B) Closed-Loop Google Drive Sync (When Online)
+   - Click "Drive" in the top bar (or open Projects -> Google Drive) to sign in with Google,
+     browse episodes/, sync lightweight manifests, and upload rendered MP4s & receipts.
+   - For headless self-hosted servers, set GOOGLE_SERVICE_ACCOUNT_JSON in .env.
+
+C) Optional Direct Gemini API Mode
    - By default, the Studio runs in Gemini Bridge mode (copy/paste prompts, no API key).
    - To enable direct in-app Gemini script/voiceover API calls when online:
      1. Copy .env.example to .env in this folder

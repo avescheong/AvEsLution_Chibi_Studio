@@ -1,0 +1,38 @@
+{
+  "name": "AvEsLuTion Chibi Studio",
+  "studioVersion": "4.3.1",
+  "engineVersion": "v4.3",
+  "manifestSchemaVersion": "4.3.1",
+  "driveRootFolderId": "1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS",
+  "entrypoint": "agent.md",
+  "creativeGuide": "engine_v43/SKILL.md",
+  "handover": "HANDOVER_CURRENT.md",
+  "integrityManifestPath": "engine_v43/INTEGRITY_SHA256.txt",
+  "requirementsPath": "engine_v43/requirements.txt",
+  "defaultWorkers": 2,
+  "requiredPythonPackages": [
+    "pycairo",
+    "opencv-python-headless",
+    "numpy",
+    "scipy",
+    "pyphen",
+    "Pillow"
+  ],
+  "folders": {
+    "engine": "engine_v43",
+    "sharedAssets": "shared_assets",
+    "fonts": "shared_assets/fonts",
+    "episodes": "episodes",
+    "archive": "99_Archive"
+  },
+  "driveUploadMimeOverrides": {
+    ".md": "application/x-markdown",
+    ".html": "application/octet-stream",
+    ".toml": "application/toml"
+  },
+  "closedLoopScripts": {
+    "checkEnv": "engine_v43/scripts/check_env.py",
+    "schemaAdapter": "engine_v43/scripts/schema_adapter.py",
+    "headlessRunner": "engine_v43/scripts/headless_runner.py"
+  }
+}

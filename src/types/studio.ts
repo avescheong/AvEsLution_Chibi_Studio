@@ -183,6 +183,9 @@ export interface SpriteAsset {
   label: string;
   rawDataUrl?: string;
   cleanDataUrl?: string;
+  assetPath?: string;
+  driveFileId?: string;
+  sha256?: string;
   config: AlphaCleanConfig;
   audit: AlphaAuditResult;
   source: 'procedural' | 'uploaded' | 'cloned';
@@ -193,6 +196,9 @@ export interface SetAsset {
   name: string;
   lighting: 'day' | 'night';
   dataUrl?: string;
+  assetPath?: string;
+  driveFileId?: string;
+  sha256?: string;
   source: 'procedural' | 'uploaded';
 }
 
@@ -446,6 +452,111 @@ export interface StoryboardV43 {
   shots: StoryboardShot[];
 }
 
+export interface RenderReceiptArtifact {
+  file: string;
+  sizeMb?: number;
+  sha256?: string;
+  driveFileId?: string;
+}
+
+export interface RenderReceipt {
+  slug: string;
+  renderedAt: string;
+  engineVersion: string;
+  durationSec: number;
+  fps: number;
+  totalFrames: number;
+  audioLufs: number;
+  qa: {
+    alphaAuditPass: boolean;
+    missingCaptionWords: number;
+    captionOverlaps: number;
+    integritySha256Pass: boolean;
+  };
+  artifacts: {
+    master1080p?: RenderReceiptArtifact;
+    short9x16?: RenderReceiptArtifact;
+    drivePreview?: RenderReceiptArtifact;
+    contactSheet?: RenderReceiptArtifact;
+    alphaAuditSheet?: RenderReceiptArtifact;
+    captionsSrt?: RenderReceiptArtifact;
+  };
+}
+
+export interface EpisodeManifestV43 {
+  schemaVersion: string;
+  slug: string;
+  title: string;
+  updatedAt: string;
+  updatedBy: 'gemini-agent' | 'studio-ui';
+  drive?: {
+    episodeFolderId?: string;
+    outputFolderId?: string;
+  };
+  format: {
+    aspectRatio: string;
+    targetDurationSec: number;
+    fps: number;
+    exportShort: boolean;
+    maxShortDur: number;
+    shortCrf: number;
+  };
+  files: {
+    storyBible: string;
+    storyboard: string;
+    voManifest: string;
+    alignedCaptions: string;
+    masterVo: string;
+  };
+  sprites: Record<
+    string,
+    {
+      path: string;
+      driveFileId?: string;
+      chroma: '#00FF00' | '#FF00FF';
+      alphaAuditPassed: boolean;
+      sha256?: string;
+    }
+  >;
+  sets: Record<
+    string,
+    {
+      path: string;
+      driveFileId?: string;
+      sha256?: string;
+    }
+  >;
+  qaGates: {
+    ipSafeGuard: 'pass' | 'fail';
+    alphaAudit100: 'pass' | 'fail';
+    verbatimCaptionsZeroMissing: 'pass' | 'fail';
+    shotAssetResolution: 'pass' | 'fail';
+  };
+}
+
+export interface DriveEpisodeSummary {
+  slug: string;
+  title: string;
+  folderId: string;
+  manifestFileId?: string;
+  updatedAt: string;
+  updatedBy?: 'gemini-agent' | 'studio-ui';
+  spriteCount: number;
+  setCount: number;
+  durationSec?: number;
+  latestReceipt?: RenderReceipt;
+}
+
+export interface DriveSyncMetadata {
+  folderId?: string;
+  manifestFileId?: string;
+  outputFolderId?: string;
+  slug?: string;
+  lastSyncedAt?: string;
+  storageMode?: 'idb' | 'drive';
+  lastReceipt?: RenderReceipt;
+}
+
 export interface ServerHealthStatus {
   ok: boolean;
   geminiConfigured: boolean;
@@ -458,6 +569,10 @@ export interface ServerHealthStatus {
   engineScriptsReady: boolean;
   engineScriptCount?: number;
   engineVersion: string;
+  storageBackend?: 'drive' | 'local';
+  driveConfigured?: boolean;
+  driveAuthMode?: 'service_account' | 'bearer_oauth' | 'none';
+  driveRootFolderId?: string;
 }
 
 export interface RenderJobProgress {
@@ -472,6 +587,10 @@ export interface RenderJobProgress {
   drivePreviewUrl?: string;
   drivePreviewMb?: number;
   contactSheetUrl?: string;
+  receiptUrl?: string;
+  driveUploadStatus?: 'idle' | 'uploading' | 'synced' | 'error';
+  driveUploadMessage?: string;
+  driveUploadedFiles?: Record<string, string>;
   error?: string;
   logs: string[];
 }
@@ -487,4 +606,5 @@ export interface ChibiProject {
   sets: Record<string, SetAsset>;
   vo: VoSettings;
   storyboard: StoryboardV43;
+  driveSync?: DriveSyncMetadata;
 }

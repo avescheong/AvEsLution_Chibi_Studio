@@ -30,11 +30,11 @@ export function inspectVaultRequestPath(rawPath: string): VaultCheckResult {
   // server entrypoints, and standalone release directories over HTTP.
   const isEnvExample = /(^|\/)\.env\.example$/i.test(normalized);
   const blocked =
-    /(^|\/)(engine_v43|INTEGRITY_SHA256|SKILL\.md|release_windows_offline|\.git)(\/|$)/i.test(
+    /(^|\/)(engine_v43|INTEGRITY_SHA256|SKILL\.md|release_windows_offline|\.git|server)(\/|$)/i.test(
       normalized,
     ) ||
     (!isEnvExample && /(^|\/)\.env(\.[^/]*)?$/i.test(normalized)) ||
-    /(^|\/)(server\.(ts|cjs|js)|package\.json|package-lock\.json|bun\.lockb?)$/i.test(
+    /(^|\/)(server\.(ts|cjs|mjs|js)|package\.json|package-lock\.json|bun\.lockb?)$/i.test(
       normalized,
     ) ||
     /\.py$/i.test(normalized);
@@ -60,19 +60,22 @@ export function resolveConfinedAssetPath(
   }
 
   const rel = normalizedUrl.replace(/^\/+/, '');
-  const allowedRoots = [
-    path.resolve(rootDir, 'public', 'assets'),
-    path.resolve(rootDir, 'dist', 'assets'),
+  const relAfterAssets = normalizedUrl.slice('/assets/'.length).replace(/^\/+/, '');
+  const allowedRoots: Array<{ root: string; candidateRel: string }> = [
+    { root: path.resolve(rootDir, 'shared_assets'), candidateRel: relAfterAssets },
+    { root: path.resolve(rootDir, 'public', 'assets'), candidateRel: relAfterAssets },
+    { root: path.resolve(rootDir, 'dist', 'assets'), candidateRel: relAfterAssets },
   ];
 
-  for (const allowedRoot of allowedRoots) {
-    const baseDir = path.dirname(allowedRoot); // public or dist
-    const candidate = path.resolve(baseDir, rel);
+  for (const { root: allowedRoot, candidateRel } of allowedRoots) {
+    if (!candidateRel) continue;
+    const candidate = path.resolve(allowedRoot, candidateRel);
     const prefix = allowedRoot.endsWith(path.sep) ? allowedRoot : `${allowedRoot}${path.sep}`;
     if (candidate.startsWith(prefix) && existsFn(candidate)) {
       return candidate;
     }
   }
+  void rel;
 
   return null;
 }

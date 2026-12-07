@@ -1,0 +1,316 @@
+import { initializeApp, getApps } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import firebaseConfig from '../../firebase-applet-config.json';
+import type {
+  ChibiProject,
+  DriveEpisodeSummary,
+  EpisodeManifestV43,
+  RenderReceipt,
+  SetAsset,
+  SpriteAsset,
+  StoryBible,
+  StoryboardV43,
+} from '../types/studio';
+import { DEFAULT_ALPHA_CONFIG } from './alphaProcessor';
+import { sanitizeEpisodeSlug } from './episodeManifest';
+
+export const DRIVE_OAUTH_SCOPES = ['https://www.googleapis.com/auth/drive'];
+
+const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+const auth = getAuth(app);
+
+const provider = new GoogleAuthProvider();
+for (const scope of DRIVE_OAUTH_SCOPES) {
+  provider.addScope(scope);
+}
+
+// Keep OAuth access token strictly in JS memory (never localStorage/sessionStorage).
+let isSigningIn = false;
+let cachedAccessToken: string | null = null;
+
+export interface DriveStatusSnapshot {
+  connected: boolean;
+  authMode: 'bearer_oauth' | 'service_account' | 'none';
+  rootFolderId: string;
+  rootFolderName: string | null;
+  episodeCount: number;
+  error?: string;
+}
+
+export function initDriveAuth(
+  onAuthSuccess?: (user: User, token: string) => void,
+  onAuthCleared?: () => void,
+) {
+  return onAuthStateChanged(auth, (user: User | null) => {
+    if (user && cachedAccessToken) {
+      onAuthSuccess?.(user, cachedAccessToken);
+    } else if (!isSigningIn) {
+      if (!user) cachedAccessToken = null;
+      onAuthCleared?.();
+    }
+  });
+}
+
+export async function signInWithGoogleDrive(): Promise<{
+  user: User;
+  accessToken: string;
+}> {
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Google sign-in completed, but no Drive access token was returned.');
+    }
+    cachedAccessToken = credential.accessToken;
+    return { user: result.user, accessToken: cachedAccessToken };
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export function getDriveAccessToken(): string | null {
+  return cachedAccessToken;
+}
+
+export async function signOutGoogleDrive(): Promise<void> {
+  cachedAccessToken = null;
+  await signOut(auth);
+}
+
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  if (cachedAccessToken) {
+    headers.Authorization = `Bearer ${cachedAccessToken}`;
+  }
+  return headers;
+}
+
+export async function fetchDriveStatus(): Promise<DriveStatusSnapshot> {
+  const res = await fetch('/api/drive/status', {
+    headers: buildAuthHeaders(),
+  });
+  return (await res.json()) as DriveStatusSnapshot;
+}
+
+export async function listDriveEpisodesClient(): Promise<DriveEpisodeSummary[]> {
+  const res = await fetch('/api/drive/episodes', {
+    headers: buildAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not list Google Drive episodes.');
+  }
+  return Array.isArray(data.episodes) ? (data.episodes as DriveEpisodeSummary[]) : [];
+}
+
+async function fetchProxyAsDataUrl(proxyUrl: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(proxyUrl, { headers: buildAuthHeaders() });
+    if (!res.ok) return undefined;
+    const blob = await res.blob();
+    return await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+export async function loadDriveEpisodeAsProject(
+  slug: string,
+  baseTemplate: ChibiProject,
+): Promise<ChibiProject> {
+  const safeSlug = sanitizeEpisodeSlug(slug);
+  const res = await fetch(`/api/drive/episodes/${encodeURIComponent(safeSlug)}`, {
+    headers: buildAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to open '${safeSlug}' from Google Drive.`);
+  }
+
+  const manifest = (data.manifest || null) as EpisodeManifestV43 | null;
+  const storyBible = (data.storyBible || baseTemplate.storyBible) as StoryBible;
+  const storyboard = (data.storyboard || baseTemplate.storyboard) as StoryboardV43;
+  const voManifest = (data.voManifest || null) as {
+    voice?: ChibiProject['vo']['voice'];
+    silence_remove?: boolean;
+    max_words?: number;
+    max_chars?: number;
+    lead_in_ms?: number;
+    segments?: Array<{ id: number; text: string; gap_after?: number; duration?: number; file?: string }>;
+  } | null;
+
+  const spriteProxyMap = (data.assetProxyUrls?.sprites || {}) as Record<
+    string,
+    { url: string; fileId: string; path: string; sha256?: string }
+  >;
+  const setProxyMap = (data.assetProxyUrls?.sets || {}) as Record<
+    string,
+    { url: string; fileId: string; path: string; sha256?: string }
+  >;
+
+  const sprites: Record<string, SpriteAsset> = {};
+  for (const [id, info] of Object.entries(spriteProxyMap)) {
+    const dataUrl = await fetchProxyAsDataUrl(info.url);
+    const charMeta = storyBible.characters?.find((c) => c.id === id);
+    sprites[id] = {
+      id,
+      label: (charMeta?.name || id).toUpperCase(),
+      cleanDataUrl: dataUrl,
+      rawDataUrl: dataUrl,
+      assetPath: info.path,
+      driveFileId: info.fileId,
+      sha256: info.sha256,
+      config: { ...DEFAULT_ALPHA_CONFIG },
+      audit: {
+        passed: manifest?.sprites?.[id]?.alphaAuditPassed ?? true,
+        status: (manifest?.sprites?.[id]?.alphaAuditPassed ?? true) ? 'PASS' : 'FAIL',
+        keyDetected: manifest?.sprites?.[id]?.chroma === '#FF00FF' ? 'magenta' : 'green',
+        rimSpillPixels: 0,
+        rimSpillPct: 0,
+        whiteHaloPct: 0,
+        eyeZonePreserved: true,
+        trappedPocketsRemoved: 0,
+        notes: ['Loaded from Google Drive workspace.'],
+      },
+      source: 'uploaded',
+    };
+  }
+
+  const sets: Record<string, SetAsset> = {};
+  for (const [id, info] of Object.entries(setProxyMap)) {
+    const dataUrl = await fetchProxyAsDataUrl(info.url);
+    const locMeta = storyBible.locations?.find((l) => l.id === id);
+    sets[id] = {
+      id,
+      name: locMeta?.name || id,
+      lighting: locMeta?.lighting === 'night' ? 'night' : 'day',
+      dataUrl,
+      assetPath: info.path,
+      driveFileId: info.fileId,
+      sha256: info.sha256,
+      source: 'uploaded',
+    };
+  }
+
+  let masterAudioDataUrl: string | undefined;
+  let masterAudioFileName: string | undefined;
+  if (data.assetProxyUrls?.masterVo?.url) {
+    masterAudioDataUrl = await fetchProxyAsDataUrl(data.assetProxyUrls.masterVo.url);
+    masterAudioFileName = data.assetProxyUrls.masterVo.name;
+  }
+
+  const aspectRaw = manifest?.format?.aspectRatio;
+  const aspectRatio: ChibiProject['format']['aspectRatio'] =
+    aspectRaw === '16:9' || aspectRaw === '9:16' ? aspectRaw : 'dual';
+
+  return {
+    ...baseTemplate,
+    id: `drive-${safeSlug}`,
+    name: manifest?.title || storyboard.meta?.title || safeSlug,
+    updatedAt: manifest?.updatedAt || new Date().toISOString(),
+    format: {
+      ...baseTemplate.format,
+      aspectRatio,
+      fps: manifest?.format?.fps || storyboard.meta?.fps || baseTemplate.format.fps,
+      exportShort: manifest?.format?.exportShort ?? baseTemplate.format.exportShort,
+      maxShortDur: manifest?.format?.maxShortDur || baseTemplate.format.maxShortDur,
+      shortCrf: manifest?.format?.shortCrf || baseTemplate.format.shortCrf,
+    },
+    storyBible,
+    storyboard,
+    sprites,
+    sets,
+    vo: {
+      ...baseTemplate.vo,
+      voice: voManifest?.voice || baseTemplate.vo.voice,
+      silenceRemove: voManifest?.silence_remove ?? baseTemplate.vo.silenceRemove,
+      maxWords: voManifest?.max_words || baseTemplate.vo.maxWords,
+      maxChars: voManifest?.max_chars || baseTemplate.vo.maxChars,
+      leadInMs: voManifest?.lead_in_ms ?? baseTemplate.vo.leadInMs,
+      masterAudioDataUrl,
+      masterAudioFileName,
+      masterDurationSec: storyboard.meta?.duration || baseTemplate.vo.masterDurationSec,
+      segments:
+        Array.isArray(voManifest?.segments) && voManifest.segments.length > 0
+          ? voManifest.segments.map((seg, idx) => ({
+              id: seg.id || idx + 1,
+              sceneTitle: `Beat ${idx + 1}`,
+              text: seg.text || '',
+              deliveryStyle: 'Clear Documentary Narration',
+              gap_after: typeof seg.gap_after === 'number' ? seg.gap_after : 0.25,
+              durationSec: typeof seg.duration === 'number' ? seg.duration : 4,
+              silenceTrimmed: true,
+            }))
+          : baseTemplate.vo.segments,
+    },
+    driveSync: {
+      slug: safeSlug,
+      folderId: data.folderId,
+      manifestFileId: data.manifestFileId,
+      outputFolderId: data.outputFolderId,
+      lastSyncedAt: manifest?.updatedAt || new Date().toISOString(),
+      storageMode: 'drive',
+      lastReceipt: (data.latestReceipt || undefined) as RenderReceipt | undefined,
+    },
+  };
+}
+
+export async function saveProjectToDrive(project: ChibiProject): Promise<{
+  slug: string;
+  folderId: string;
+  outputFolderId: string;
+  manifestFileId: string;
+  uploadedFiles: number;
+  skippedUnchanged: number;
+  manifest: EpisodeManifestV43;
+}> {
+  const slug = sanitizeEpisodeSlug(
+    project.driveSync?.slug || project.storyboard.meta.slug || project.name,
+  );
+  const res = await fetch(`/api/drive/episodes/${encodeURIComponent(slug)}/save`, {
+    method: 'POST',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ project }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Failed to save episode to Google Drive.');
+  }
+  return data;
+}
+
+export async function uploadRenderJobToDrive(
+  slug: string,
+  jobId: string,
+): Promise<{
+  outputFolderId: string;
+  uploadedFiles: Record<string, string>;
+  receipt?: RenderReceipt;
+}> {
+  const safeSlug = sanitizeEpisodeSlug(slug);
+  const res = await fetch(
+    `/api/drive/episodes/${encodeURIComponent(safeSlug)}/upload-render/${encodeURIComponent(jobId)}`,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(),
+    },
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Failed to upload render outputs to Google Drive.');
+  }
+  return data;
+}

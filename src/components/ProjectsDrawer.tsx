@@ -1,11 +1,29 @@
-import { useEffect, useRef } from 'react';
-import { Copy, Download, Loader2, Play, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
-import type { ChibiProject, HeroTrack } from '../types/studio';
+import { useEffect, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Cloud,
+  CloudUpload,
+  Copy,
+  Download,
+  FolderOpen,
+  Loader2,
+  LogOut,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { ChibiProject, DriveEpisodeSummary, HeroTrack } from '../types/studio';
 import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
 import { playUiClick } from '../utils/sfx';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface ProjectsDrawerProps {
   open: boolean;
+  initialTab?: 'local' | 'drive';
   onClose: () => void;
   projects: ChibiProject[];
   activeProjectId: string;
@@ -13,19 +31,31 @@ interface ProjectsDrawerProps {
   onSelectProject: (id: string) => void;
   onDuplicateProject: (id: string) => void;
   onDeleteProject: (id: string) => void;
-  onCreateFromTrackPreset: (
-    track: HeroTrack,
-    presetIndex: number,
-  ) => void;
+  onCreateFromTrackPreset: (track: HeroTrack, presetIndex: number) => void;
   onOpenCleopatraSample: (forceReload?: boolean) => void;
   onOpenSunWukongSample: (forceReload?: boolean) => void;
   onResetHerculesDemo: () => void;
   onSaveJson: () => void;
   onLoadJsonFile: (file: File) => void;
+  // Google Drive Closed-Loop Props
+  driveConnected?: boolean;
+  driveAuthMode?: 'bearer_oauth' | 'service_account' | 'none';
+  driveUserEmail?: string | null;
+  driveRootFolderName?: string | null;
+  driveEpisodes?: DriveEpisodeSummary[];
+  driveLoading?: boolean;
+  driveSyncing?: boolean;
+  driveError?: string | null;
+  onDriveSignIn?: () => void;
+  onDriveSignOut?: () => void;
+  onRefreshDriveEpisodes?: () => void;
+  onOpenDriveEpisode?: (slug: string) => void;
+  onSyncActiveToDrive?: () => void;
 }
 
 export function ProjectsDrawer({
   open,
+  initialTab = 'local',
   onClose,
   projects,
   activeProjectId,
@@ -39,8 +69,28 @@ export function ProjectsDrawer({
   onResetHerculesDemo,
   onSaveJson,
   onLoadJsonFile,
+  driveConnected = false,
+  driveAuthMode = 'none',
+  driveUserEmail = null,
+  driveRootFolderName = null,
+  driveEpisodes = [],
+  driveLoading = false,
+  driveSyncing = false,
+  driveError = null,
+  onDriveSignIn,
+  onDriveSignOut,
+  onRefreshDriveEpisodes,
+  onOpenDriveEpisode,
+  onSyncActiveToDrive,
 }: ProjectsDrawerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeTab, setActiveTab] = useState<'local' | 'drive'>(initialTab);
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab(initialTab);
+    }
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -99,7 +149,7 @@ export function ProjectsDrawer({
                 Studio Projects
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                Auto-saved locally · {projects.length} project{projects.length === 1 ? '' : 's'}
+                {projects.length} local · {driveConnected ? `${driveEpisodes.length} on Drive` : 'Drive offline'}
               </p>
             </div>
           </div>
@@ -116,207 +166,436 @@ export function ProjectsDrawer({
           </button>
         </div>
 
-        <div className="px-5 py-3 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/40 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              playUiClick('confirm');
-              onSaveJson();
-            }}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+        {/* Workspace Tab Switcher: Local & Samples vs. Google Drive Episodes */}
+        <div className="px-5 pt-3 pb-2.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/40 space-y-2.5">
+          <div
+            role="tablist"
+            aria-label="Project storage source"
+            className="grid grid-cols-2 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/80"
           >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            Save Project (.json)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playUiClick('soft');
-              fileInputRef.current?.click();
-            }}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            Load Project (.json)
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'local'}
+              onClick={() => {
+                playUiClick('soft');
+                setActiveTab('local');
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded-[6px] transition-all cursor-pointer ${
+                activeTab === 'local'
+                  ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              Local &amp; Samples
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'drive'}
+              onClick={() => {
+                playUiClick('soft');
+                setActiveTab('drive');
+                if (driveConnected && onRefreshDriveEpisodes) {
+                  onRefreshDriveEpisodes();
+                }
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded-[6px] transition-all cursor-pointer ${
+                activeTab === 'drive'
+                  ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-slate-50 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Cloud
+                className={`w-3.5 h-3.5 ${
+                  driveConnected ? 'text-emerald-600 dark:text-emerald-400' : ''
+                }`}
+                aria-hidden="true"
+              />
+              Google Drive
+            </button>
+          </div>
+
+          {activeTab === 'local' && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('confirm');
+                  onSaveJson();
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                Save Project (.json)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playUiClick('soft');
+                  fileInputRef.current?.click();
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                Load Project (.json)
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto studio-scroll p-5 space-y-6">
-          {/* Featured Full Working Samples */}
-          <section className="space-y-2.5">
-            <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-              Complete Working Samples
-            </h3>
-            <div className="space-y-2.5">
-              <div className="p-3.5 rounded-xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/75 dark:bg-emerald-950/30 space-y-2.5">
-                <div>
-                  <div className="text-sm font-bold text-slate-950 dark:text-slate-50">
-                    What If You Were Born as Cleopatra VII?
+          {activeTab === 'drive' ? (
+            <section className="space-y-4" aria-label="Google Drive Episodes">
+              {/* Connection Status Card */}
+              <div className="p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/50 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-950 dark:text-slate-50 flex items-center gap-1.5">
+                      <Cloud
+                        className={`w-4 h-4 shrink-0 ${
+                          driveConnected
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {driveConnected
+                          ? driveRootFolderName || 'AvEsLuTion_Chibi_Studio'
+                          : 'Closed-Loop Google Drive Workspace'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                      {driveConnected
+                        ? driveAuthMode === 'service_account'
+                          ? 'Connected via self-hosted Service Account. Sync episodes & renders directly to Drive.'
+                          : `Signed in${driveUserEmail ? ` as ${driveUserEmail}` : ''}. Open, edit, and save lightweight episode manifests.`
+                        : 'Sign in with Google to browse episodes/, open AI-generated drafts, and save updated manifests & renders back to Drive.'}
+                    </p>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
-                    36 painted scenes · 30 chibi cast sprites · 139.4s voiceover · synced captions
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={loadingSampleId !== null}
-                  onClick={() => {
-                    playUiClick('confirm');
-                    onOpenCleopatraSample(false);
-                    onClose();
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 disabled:opacity-60 transition-colors cursor-pointer"
-                >
-                  {loadingSampleId === 'cleopatra' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  )}
-                  <span>
-                    {loadingSampleId === 'cleopatra'
-                      ? 'Loading Cleopatra Sample…'
-                      : 'Open Cleopatra Working Sample'}
-                  </span>
-                </button>
-              </div>
-
-              <div className="p-3.5 rounded-xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/75 dark:bg-emerald-950/30 space-y-2.5">
-                <div>
-                  <div className="text-sm font-bold text-slate-950 dark:text-slate-50">
-                    What If You Were Born as Sun Wukong?
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
-                    9 painted scenes · 9 chibi cast sprites · 42.3s narrated VO · full Stage Plan &amp; SFX
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={loadingSampleId !== null}
-                  onClick={() => {
-                    playUiClick('confirm');
-                    onOpenSunWukongSample(false);
-                    onClose();
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 disabled:opacity-60 transition-colors cursor-pointer"
-                >
-                  {loadingSampleId === 'wukong' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  )}
-                  <span>
-                    {loadingSampleId === 'wukong'
-                      ? 'Loading Sun Wukong Sample…'
-                      : 'Open Sun Wukong Working Sample'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* Saved Projects List */}
-          <section className="space-y-2.5">
-            <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Your Local Workspace
-            </h3>
-            <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200/85 dark:border-slate-800/85 rounded-xl overflow-hidden">
-              {projects.map((proj) => {
-                const isActive = proj.id === activeProjectId;
-                return (
-                  <div
-                    key={proj.id}
-                    className={`p-3.5 flex items-center justify-between gap-3 ${
-                      isActive
-                        ? 'bg-amber-50/70 dark:bg-amber-950/20'
-                        : 'bg-white dark:bg-slate-900/40'
-                    }`}
-                  >
+                  {driveConnected && driveAuthMode === 'bearer_oauth' && onDriveSignOut && (
                     <button
                       type="button"
                       onClick={() => {
-                        playUiClick('step');
-                        onSelectProject(proj.id);
-                        onClose();
+                        playUiClick('soft');
+                        onDriveSignOut();
                       }}
-                      className="text-left min-w-0 flex-1 cursor-pointer"
+                      title="Sign out of Google Drive"
+                      aria-label="Sign out of Google Drive"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer shrink-0"
                     >
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {proj.name}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                        {proj.storyboard.shots.length} shots · {proj.storyBible.characters.length} cast ·{' '}
-                        {proj.storyboard.meta.duration.toFixed(1)}s
-                        {isActive ? ' · Active' : ''}
-                      </div>
+                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
+                  )}
+                </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                {!driveConnected && onDriveSignIn ? (
+                  <GoogleSignInButton
+                    onClick={onDriveSignIn}
+                    loading={driveLoading}
+                    label="Sign in with Google"
+                  />
+                ) : (
+                  <div className="flex items-center gap-2">
+                    {onSyncActiveToDrive && (
                       <button
                         type="button"
+                        disabled={driveSyncing}
+                        onClick={() => {
+                          playUiClick('confirm');
+                          onSyncActiveToDrive();
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 disabled:opacity-60 transition-colors cursor-pointer"
+                      >
+                        {driveSyncing ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{driveSyncing ? 'Syncing Episode…' : 'Sync Active Episode to Drive'}</span>
+                      </button>
+                    )}
+                    {onRefreshDriveEpisodes && (
+                      <button
+                        type="button"
+                        disabled={driveLoading}
                         onClick={() => {
                           playUiClick('soft');
-                          onDuplicateProject(proj.id);
+                          onRefreshDriveEpisodes();
                         }}
-                        aria-label={`Duplicate ${proj.name}`}
-                        title="Duplicate project"
-                        className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        aria-label="Refresh Drive episodes"
+                        title="Refresh Drive episodes"
+                        className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white cursor-pointer disabled:opacity-60"
                       >
-                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${driveLoading ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
                       </button>
-                      {projects.length > 1 && (
+                    )}
+                  </div>
+                )}
+
+                {driveError && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 leading-relaxed">
+                    {driveError}
+                  </p>
+                )}
+              </div>
+
+              {/* Remote Episodes List */}
+              {driveConnected && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Drive episodes/ Folder
+                    </h3>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      {driveEpisodes.length} episode{driveEpisodes.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+
+                  {driveLoading && driveEpisodes.length === 0 ? (
+                    <div className="p-6 rounded-xl border border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      <span>Loading Drive episodes…</span>
+                    </div>
+                  ) : driveEpisodes.length === 0 ? (
+                    <div className="p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        No episodes in Drive yet
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Click <strong>Sync Active Episode to Drive</strong> above to save your current episode into{' '}
+                        <span className="font-mono">episodes/</span> with a lightweight{' '}
+                        <span className="font-mono">episode.manifest.json</span>.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200/85 dark:border-slate-800/85 rounded-xl overflow-hidden">
+                      {driveEpisodes.map((ep) => (
+                        <div
+                          key={ep.folderId}
+                          className="p-3.5 bg-white dark:bg-slate-900/40 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {ep.title}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                              <span className="font-mono">{ep.slug}</span> · {ep.setCount} scenes · {ep.spriteCount} cast
+                              {ep.durationSec ? ` · ${ep.durationSec}s` : ''}
+                            </div>
+                            {ep.latestReceipt && (
+                              <div className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-700 dark:text-emerald-400 mt-1">
+                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                <span>Rendered {ep.latestReceipt.totalFrames}f · QA Pass</span>
+                              </div>
+                            )}
+                          </div>
+                          {onOpenDriveEpisode && (
+                            <button
+                              type="button"
+                              disabled={driveLoading}
+                              onClick={() => {
+                                playUiClick('confirm');
+                                onOpenDriveEpisode(ep.slug);
+                                onClose();
+                              }}
+                              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white shrink-0 cursor-pointer disabled:opacity-60"
+                            >
+                              Open
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              {/* Featured Full Working Samples */}
+              <section className="space-y-2.5">
+                <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                  Complete Working Samples
+                </h3>
+                <div className="space-y-2.5">
+                  <div className="p-3.5 rounded-xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/75 dark:bg-emerald-950/30 space-y-2.5">
+                    <div>
+                      <div className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                        What If You Were Born as Cleopatra VII?
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+                        36 painted scenes · 30 chibi cast sprites · 139.4s voiceover · synced captions
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loadingSampleId !== null}
+                      onClick={() => {
+                        playUiClick('confirm');
+                        onOpenCleopatraSample(false);
+                        onClose();
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {loadingSampleId === 'cleopatra' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                      )}
+                      <span>
+                        {loadingSampleId === 'cleopatra'
+                          ? 'Loading Cleopatra Sample…'
+                          : 'Open Cleopatra Working Sample'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl border border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/75 dark:bg-emerald-950/30 space-y-2.5">
+                    <div>
+                      <div className="text-sm font-bold text-slate-950 dark:text-slate-50">
+                        What If You Were Born as Sun Wukong?
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+                        9 painted scenes · 9 chibi cast sprites · 42.3s narrated VO · full Stage Plan &amp; SFX
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loadingSampleId !== null}
+                      onClick={() => {
+                        playUiClick('confirm');
+                        onOpenSunWukongSample(false);
+                        onClose();
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {loadingSampleId === 'wukong' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                      )}
+                      <span>
+                        {loadingSampleId === 'wukong'
+                          ? 'Loading Sun Wukong Sample…'
+                          : 'Open Sun Wukong Working Sample'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Saved Projects List */}
+              <section className="space-y-2.5">
+                <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  Your Local Workspace
+                </h3>
+                <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200/85 dark:border-slate-800/85 rounded-xl overflow-hidden">
+                  {projects.map((proj) => {
+                    const isActive = proj.id === activeProjectId;
+                    return (
+                      <div
+                        key={proj.id}
+                        className={`p-3.5 flex items-center justify-between gap-3 ${
+                          isActive
+                            ? 'bg-amber-50/70 dark:bg-amber-950/20'
+                            : 'bg-white dark:bg-slate-900/40'
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => {
-                            playUiClick('soft');
-                            onDeleteProject(proj.id);
+                            playUiClick('step');
+                            onSelectProject(proj.id);
+                            onClose();
                           }}
-                          aria-label={`Delete ${proj.name}`}
-                          title="Delete project"
-                          className="p-1.5 rounded-md text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                          className="text-left min-w-0 flex-1 cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {proj.name}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                            {proj.storyboard.shots.length} shots · {proj.storyBible.characters.length} cast ·{' '}
+                            {proj.storyboard.meta.duration.toFixed(1)}s
+                            {proj.driveSync?.storageMode === 'drive' ? ' · Drive' : ''}
+                            {isActive ? ' · Active' : ''}
+                          </div>
                         </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
 
-          {/* Quick-Start from Curated Myth & History Tracks */}
-          <section className="space-y-2.5">
-            <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Start New Episode from Track Preset
-            </h3>
-            <div className="space-y-2">
-              {CURATED_HERO_TRACKS.map((track) => {
-                const preset = track.presets[0];
-                return (
-                  <button
-                    key={track.id}
-                    type="button"
-                    onClick={() => {
-                      playUiClick('confirm');
-                      onCreateFromTrackPreset(track.id, 0);
-                      onClose();
-                    }}
-                    className="w-full text-left p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-amber-500/70 dark:hover:border-amber-500/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {preset.title}
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playUiClick('soft');
+                              onDuplicateProject(proj.id);
+                            }}
+                            aria-label={`Duplicate ${proj.name}`}
+                            title="Duplicate project"
+                            className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                          {projects.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playUiClick('soft');
+                                onDeleteProject(proj.id);
+                              }}
+                              aria-label={`Delete ${proj.name}`}
+                              title="Delete project"
+                              className="p-1.5 rounded-md text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {track.label} · {track.era}
-                      </div>
-                    </div>
-                    <Plus className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Quick-Start from Curated Myth & History Tracks */}
+              <section className="space-y-2.5">
+                <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  Start New Episode from Track Preset
+                </h3>
+                <div className="space-y-2">
+                  {CURATED_HERO_TRACKS.map((track) => {
+                    const preset = track.presets[0];
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        onClick={() => {
+                          playUiClick('confirm');
+                          onCreateFromTrackPreset(track.id, 0);
+                          onClose();
+                        }}
+                        className="w-full text-left p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-amber-500/70 dark:hover:border-amber-500/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {preset.title}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            {track.label} · {track.era}
+                          </div>
+                        </div>
+                        <Plus className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
+          )}
         </div>
 
         <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
