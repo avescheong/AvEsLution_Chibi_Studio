@@ -2120,6 +2120,163 @@ print("OK")`,
   }
 });
 
+test('v4.3.3 closed-loop patch: Dockerfile, STUDIO_MANIFEST driveFolderIds, real caption/SRT gates, and real ffmpeg LUFS measurement', () => {
+  const rootDir = process.cwd();
+
+  // 1) Root Dockerfile contract
+  const dockerfile = fs.readFileSync(path.resolve(rootDir, 'Dockerfile'), 'utf8');
+  for (const token of [
+    'node:20-slim',
+    'python3',
+    'python3-pip',
+    'ffmpeg',
+    'libcairo2-dev',
+    'pkg-config',
+    'fontconfig',
+    'fonts-liberation',
+    'fonts-noto-cjk',
+    'engine_v43/requirements.txt',
+    '/usr/local/share/fonts/studio',
+    'fc-cache -f',
+    'npm ci',
+    'npm run build',
+    'PYTHONDONTWRITEBYTECODE=1',
+    'start:prod',
+  ]) {
+    assert.ok(dockerfile.includes(token), `Dockerfile missing required token: ${token}`);
+  }
+
+  // 2) STUDIO_MANIFEST.json permanent driveFolderIds & backward-compatible folders
+  const studioManifest = JSON.parse(
+    fs.readFileSync(path.resolve(rootDir, 'STUDIO_MANIFEST.json'), 'utf8'),
+  );
+  assert.equal(studioManifest.studioVersion, '4.3.3');
+  assert.deepEqual(studioManifest.folders, {
+    engine: 'engine_v43',
+    sharedAssets: 'shared_assets',
+    fonts: 'shared_assets/fonts',
+    episodes: 'episodes',
+    archive: '99_Archive',
+  });
+  assert.deepEqual(studioManifest.driveFolderIds, {
+    root: '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS',
+    engine: '1jO0DDBt2Bwxy6OudNQmL-nF7TlRmzj0G',
+    engineScripts: '16oXussd5VBWe9Ng5agFLyhucNlt_fhA1',
+    sharedAssets: '1xRSrTxoitneEL6NxyTrice80PAzomC5l',
+    fonts: '1vz08f1IOliB0MydrqYCCaPdzlETGovTA',
+    episodes: '1tI73hyb7U80NtLd76A7g5vRTM33thU1o',
+    archive: '1Q14QVl3AZeAmj06rFq7Xddu2AHypiY-6',
+  });
+
+  // 3) Real headless_runner.py SRT output + real missing-word & overlap gates
+  const tmpEp = fs.mkdtempSync(path.join(os.tmpdir(), 'chibi-v433-gates-'));
+  try {
+    const proj = createHerculesSampleProject();
+    const manifest = buildEpisodeManifest(proj, { updatedBy: 'gemini-agent' });
+    fs.writeFileSync(path.join(tmpEp, 'episode.manifest.json'), JSON.stringify(manifest, null, 2));
+    fs.writeFileSync(path.join(tmpEp, 'storyboard.json'), JSON.stringify(proj.storyboard, null, 2));
+
+    // Passing case -> writes output/captions.srt and populates artifacts.captionsSrt
+    const okRes = spawnSync(
+      'python3',
+      [
+        path.resolve(rootDir, 'engine_v43/scripts/headless_runner.py'),
+        '--episode-dir',
+        tmpEp,
+        '--assets-dir',
+        path.resolve(rootDir, 'shared_assets'),
+        '--validate-only',
+      ],
+      { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+    );
+    assert.equal(okRes.status, 0, `expected validate-only pass: ${okRes.stderr}`);
+    const okReceipt = JSON.parse(okRes.stdout);
+    assert.ok(okReceipt.artifacts.captionsSrt, 'RENDER_RECEIPT.json must include artifacts.captionsSrt');
+    const srtText = fs.readFileSync(path.join(tmpEp, 'output/captions.srt'), 'utf8');
+    assert.match(srtText, /00:00:\d\d,\d\d\d --> 00:00:\d\d,\d\d\d/);
+
+    // Missing caption words gate -> MUST fail with non-zero missingCaptionWords
+    fs.writeFileSync(
+      path.join(tmpEp, 'vo_manifest.json'),
+      JSON.stringify({
+        segments: [
+          {
+            id: 1,
+            text: 'Unrepresented phantom narration words missing from captions completely',
+          },
+        ],
+      }),
+    );
+    const missingRes = spawnSync(
+      'python3',
+      [
+        path.resolve(rootDir, 'engine_v43/scripts/headless_runner.py'),
+        '--episode-dir',
+        tmpEp,
+        '--assets-dir',
+        path.resolve(rootDir, 'shared_assets'),
+        '--validate-only',
+      ],
+      { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+    );
+    assert.equal(missingRes.status, 1, 'expected missing caption words to fail gate');
+    const missingReceipt = JSON.parse(missingRes.stdout);
+    assert.ok(missingReceipt.qa.missingCaptionWords > 0);
+    assert.equal(missingReceipt.status, 'failed');
+
+    // Overlapping captions gate -> MUST fail with captionOverlaps > 0
+    fs.rmSync(path.join(tmpEp, 'vo_manifest.json'), { force: true });
+    const badSb = structuredClone(proj.storyboard);
+    badSb.captions = [
+      { seg_id: 1, start: 0.0, end: 3.0, text: 'First overlapping caption', words: [] },
+      { seg_id: 1, start: 2.0, end: 4.0, text: 'Second overlapping caption', words: [] },
+    ];
+    fs.writeFileSync(path.join(tmpEp, 'storyboard.json'), JSON.stringify(badSb, null, 2));
+    const overlapRes = spawnSync(
+      'python3',
+      [
+        path.resolve(rootDir, 'engine_v43/scripts/headless_runner.py'),
+        '--episode-dir',
+        tmpEp,
+        '--assets-dir',
+        path.resolve(rootDir, 'shared_assets'),
+        '--validate-only',
+      ],
+      { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+    );
+    assert.equal(overlapRes.status, 1, 'expected overlapping captions to fail gate');
+    const overlapReceipt = JSON.parse(overlapRes.stdout);
+    assert.ok(overlapReceipt.qa.captionOverlaps > 0);
+    assert.equal(overlapReceipt.status, 'failed');
+
+    // 4) Real LUFS measurement via ffmpeg -af ebur128 (never hardcoded -14.0)
+    const testWav = path.join(tmpEp, 'tone.wav');
+    const wavRes = spawnSync(
+      'ffmpeg',
+      ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1:sample_rate=44100', '-af', 'volume=0.1', testWav],
+      { encoding: 'utf8' },
+    );
+    assert.equal(wavRes.status, 0, `ffmpeg tone gen failed: ${wavRes.stderr}`);
+    const lufsRes = spawnSync(
+      'python3',
+      [
+        '-c',
+        `import sys, pathlib
+sys.path.insert(0, ${JSON.stringify(path.resolve(rootDir, 'engine_v43/scripts'))})
+import headless_runner
+val = headless_runner.measure_audio_lufs(pathlib.Path(${JSON.stringify(testWav)}))
+assert isinstance(val, float), f"expected float, got {val!r}"
+assert val != -14.0 and -48.0 < val < -35.0, f"unexpected LUFS {val}"
+print(val)`,
+      ],
+      { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+    );
+    assert.equal(lufsRes.status, 0, `measure_audio_lufs failed: ${lufsRes.stderr}`);
+  } finally {
+    fs.rmSync(tmpEp, { recursive: true, force: true });
+  }
+});
+
 
 
 

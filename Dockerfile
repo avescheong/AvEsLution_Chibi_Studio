@@ -1,16 +1,16 @@
-# AvEsLuTion Chibi Studio v4.3.1 — Self-Hosted Production Container
-# Bundles Node 20 + Python 3.11 + FFmpeg + libcairo2 + sealed engine_v43
+# AvEsLuTion Chibi Studio v4.3.3 — Self-Hosted Production Container
+# Bundles Node 20 + Python 3 + FFmpeg + libcairo2 + CJK/Studio fonts + sealed engine_v43
 
-FROM node:20-bookworm-slim AS builder
+FROM node:20-slim AS builder
 WORKDIR /app
 
-COPY package.json bun.lock* ./
-RUN npm install
+COPY package.json package-lock.json* bun.lock* ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 COPY . .
 RUN npm run build
 
-FROM node:20-bookworm-slim AS runtime
+FROM node:20-slim AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
@@ -20,7 +20,7 @@ ENV NODE_ENV=production \
     ENGINE_MAX_WORKERS=2 \
     STUDIO_WORK_DIR=/data/studio_work
 
-# Install Python 3, FFmpeg, Cairo, and baseline offline fonts
+# Install Python 3, FFmpeg, Cairo, and offline Latin + CJK fonts
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-pip \
@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     fontconfig \
     fonts-liberation \
-    fonts-noto-core \
+    fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 # Install pinned engine_v43 Python dependencies into a clean virtualenv
@@ -55,9 +55,9 @@ COPY --from=builder /app/STUDIO_MANIFEST.json ./STUDIO_MANIFEST.json
 COPY --from=builder /app/HANDOVER_CURRENT.md ./HANDOVER_CURRENT.md
 COPY --from=builder /app/firebase-applet-config.json ./firebase-applet-config.json
 
-# Register any bundled offline studio fonts in shared_assets/fonts/
-RUN mkdir -p /data/studio_work /app/episodes /app/99_Archive /usr/local/share/fonts/aveslution \
-    && cp /app/shared_assets/fonts/*.ttf /app/shared_assets/fonts/*.otf /usr/local/share/fonts/aveslution/ 2>/dev/null || true \
+# Register bundled studio fonts in /usr/local/share/fonts/studio/ and refresh font cache
+RUN mkdir -p /data/studio_work /app/episodes /app/99_Archive /usr/local/share/fonts/studio \
+    && cp -r /app/shared_assets/fonts/. /usr/local/share/fonts/studio/ 2>/dev/null || true \
     && fc-cache -f
 
 EXPOSE 3000
@@ -65,4 +65,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "dist/server.mjs"]
+CMD ["npm", "run", "start:prod"]

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-AvEsLuTion Chibi Studio v4.3 — Headless Closed-Loop Episode Orchestrator (G-02 & G-07)
+AvEsLuTion Chibi Studio v4.3.3 — Headless Closed-Loop Episode Orchestrator (G-02 & G-07)
 
-Runs deterministic validation, alpha QA, VO stitching/caption alignment,
-storyboard schema adaptation, audio mixing, 1080p rendering, 9:16 Short export,
+Runs deterministic validation, real alpha QA (alpha_auditor.py), VO stitching +
+acoustic-phonetic caption alignment (caption_aligner.py), verbatim caption word &
+overlap QA, output/captions.srt generation, storyboard schema adaptation, audio
+mixing + real ffmpeg ebur128 LUFS measurement, 1080p rendering, 9:16 Short export,
 <6.4 MB Drive preview generation, optional <5 MB Drive chunking + reassembler,
 and writes output/RENDER_RECEIPT.json.
 """
@@ -11,7 +13,9 @@ and writes output/RENDER_RECEIPT.json.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -51,27 +55,222 @@ def run_step(cmd: List[str], cwd: Path, label: str) -> None:
         raise RuntimeError(f"Step '{label}' failed with exit code {res.returncode}")
 
 
-def audit_captions_basic(storyboard: Dict[str, Any]) -> Dict[str, Any]:
+def _normalize_words(text: str) -> List[str]:
+    return re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", (text or "").lower())
+
+
+def audit_captions_verbatim(
+    storyboard: Dict[str, Any],
+    vo_manifest: Optional[Dict[str, Any]] = None,
+    aligned_payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Compute real caption overlap count and real verbatim missing-word count."""
     captions = storyboard.get("captions")
     if not isinstance(captions, list):
-        return {"chunks": 0, "missing_words": 0, "overlaps": 0, "passed": True}
+        captions = []
+
+    sorted_caps = sorted(
+        (c for c in captions if isinstance(c, dict)),
+        key=lambda c: float(c.get("start", 0.0) or 0.0),
+    )
 
     overlaps = 0
     prev_end = -1.0
-    for cap in captions:
-        if not isinstance(cap, dict):
-            continue
+    caption_words: List[str] = []
+    for cap in sorted_caps:
         start = float(cap.get("start", 0.0) or 0.0)
         end = float(cap.get("end", start) or start)
-        if prev_end > 0 and start < prev_end - 0.02:
+        if prev_end >= 0.0 and start < prev_end - 0.002:
             overlaps += 1
         prev_end = max(prev_end, end)
+        text = str(cap.get("text") or "")
+        if not text and isinstance(cap.get("words"), list):
+            text = " ".join(
+                str(w.get("w") or w.get("word") or "")
+                for w in cap["words"]
+                if isinstance(w, dict)
+            )
+        caption_words.extend(_normalize_words(text))
+
+    spoken_words_list: List[str] = []
+    if isinstance(vo_manifest, dict) and isinstance(vo_manifest.get("segments"), list):
+        for seg in vo_manifest["segments"]:
+            if isinstance(seg, dict) and isinstance(seg.get("text"), str):
+                spoken_words_list.extend(_normalize_words(seg["text"]))
+
+    if isinstance(aligned_payload, dict) and isinstance(aligned_payload.get("audit"), dict):
+        aud = aligned_payload["audit"]
+        aud_missing = int(aud.get("missing_words", 0) or 0)
+        aud_overlaps = int(aud.get("overlaps", 0) or 0)
+        spoken_count = int(aud.get("spoken_words", len(spoken_words_list)) or 0)
+        aligned_count = int(aud.get("aligned_words", len(caption_words)) or 0)
+        total_overlaps = max(overlaps, aud_overlaps)
+        return {
+            "chunks": len(sorted_caps),
+            "spoken_words": spoken_count,
+            "aligned_words": aligned_count,
+            "missing_words": max(0, aud_missing),
+            "overlaps": total_overlaps,
+            "passed": aud_missing == 0 and total_overlaps == 0,
+            "source": "caption_aligner",
+        }
+
+    missing_words = 0
+    if spoken_words_list:
+        expected_counts = Counter(spoken_words_list)
+        actual_counts = Counter(caption_words)
+        missing_words = sum((expected_counts - actual_counts).values())
 
     return {
-        "chunks": len(captions),
-        "missing_words": 0,
+        "chunks": len(sorted_caps),
+        "spoken_words": len(spoken_words_list) if spoken_words_list else len(caption_words),
+        "aligned_words": len(caption_words),
+        "missing_words": int(missing_words),
         "overlaps": overlaps,
-        "passed": overlaps == 0,
+        "passed": missing_words == 0 and overlaps == 0,
+        "source": "vo_manifest_diff" if spoken_words_list else "storyboard_captions",
+    }
+
+
+def format_srt_timestamp(sec: float) -> str:
+    total_ms = max(0, int(round(float(sec or 0.0) * 1000.0)))
+    hours = total_ms // 3_600_000
+    minutes = (total_ms % 3_600_000) // 60_000
+    seconds = (total_ms % 60_000) // 1_000
+    ms = total_ms % 1_000
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{ms:03d}"
+
+
+def write_captions_srt(captions: Any, srt_path: Path) -> Optional[Path]:
+    """Write standard .srt subtitle file from staged storyboard captions."""
+    if not isinstance(captions, list) or len(captions) == 0:
+        return None
+    sorted_caps = sorted(
+        (c for c in captions if isinstance(c, dict)),
+        key=lambda c: float(c.get("start", 0.0) or 0.0),
+    )
+    blocks: List[str] = []
+    cue_idx = 1
+    for cap in sorted_caps:
+        text = str(cap.get("text") or "").strip()
+        if not text and isinstance(cap.get("words"), list):
+            text = " ".join(
+                str(w.get("w") or w.get("word") or "").strip()
+                for w in cap["words"]
+                if isinstance(w, dict)
+            ).strip()
+        if not text:
+            continue
+        start = max(0.0, float(cap.get("start", 0.0) or 0.0))
+        end = max(start + 0.08, float(cap.get("end", start + 0.5) or (start + 0.5)))
+        blocks.append(f"{cue_idx}\n{format_srt_timestamp(start)} --> {format_srt_timestamp(end)}\n{text}")
+        cue_idx += 1
+
+    if not blocks:
+        return None
+    srt_path.parent.mkdir(parents=True, exist_ok=True)
+    srt_path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
+    return srt_path
+
+
+def measure_audio_lufs(audio_path: Path) -> Optional[float]:
+    """Measure integrated loudness (LUFS) via ffmpeg -af ebur128."""
+    if not audio_path.is_file() or not shutil.which("ffmpeg"):
+        return None
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-nostats",
+        "-i",
+        str(audio_path),
+        "-af",
+        "ebur128",
+        "-f",
+        "null",
+        "-",
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    stderr = res.stderr or ""
+    summary_idx = stderr.rfind("Summary:")
+    search_text = stderr[summary_idx:] if summary_idx != -1 else stderr
+    matches = re.findall(r"\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS\b", search_text)
+    if not matches:
+        return None
+    try:
+        return round(float(matches[-1]), 2)
+    except ValueError:
+        return None
+
+
+def run_alpha_audit_gate(
+    sprites_dir: Path,
+    out_sheet_path: Path,
+    cwd: Path,
+) -> Dict[str, Any]:
+    """Run alpha_auditor.py against episode sprites/ and parse its real pass/fail JSON."""
+    pngs = sorted(sprites_dir.glob("*.png")) if sprites_dir.is_dir() else []
+    if not pngs:
+        return {
+            "ran": False,
+            "passed": True,
+            "total": 0,
+            "passedCount": 0,
+            "failed": [],
+            "note": "no_sprite_pngs",
+        }
+
+    auditor_py = SCRIPTS_DIR / "alpha_auditor.py"
+    if not auditor_py.is_file():
+        return {
+            "ran": False,
+            "passed": False,
+            "total": len(pngs),
+            "passedCount": 0,
+            "failed": [{"error": "alpha_auditor.py not found"}],
+        }
+
+    env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    cmd = [
+        sys.executable,
+        str(auditor_py),
+        "--sprites-dir",
+        str(sprites_dir),
+        "--out-sheet",
+        str(out_sheet_path),
+    ]
+    sys.stderr.write(f"[STEP:alpha_auditor] {' '.join(cmd)}\n")
+    res = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True)
+    if res.stderr:
+        sys.stderr.write(res.stderr)
+
+    parsed: Optional[Dict[str, Any]] = None
+    stdout = res.stdout or ""
+    brace_idx = stdout.find("{")
+    if brace_idx != -1:
+        try:
+            parsed = json.loads(stdout[brace_idx:])
+        except json.JSONDecodeError:
+            parsed = None
+
+    if parsed is not None:
+        failed_items = parsed.get("failed") if isinstance(parsed.get("failed"), list) else []
+        passed_flag = res.returncode == 0 and len(failed_items) == 0
+        return {
+            "ran": True,
+            "passed": passed_flag,
+            "total": int(parsed.get("total", len(pngs)) or len(pngs)),
+            "passedCount": int(parsed.get("passed", 0) or 0),
+            "failed": failed_items,
+            "sheetPath": str(out_sheet_path) if out_sheet_path.is_file() else None,
+        }
+
+    return {
+        "ran": True,
+        "passed": False,
+        "total": len(pngs),
+        "passedCount": 0,
+        "failed": [{"error": f"alpha_auditor exited {res.returncode}: {(res.stderr or stdout).strip()[:240]}"}],
     }
 
 
@@ -190,7 +389,7 @@ def load_episode_assets(
 def main(argv: Optional[List[str]] = None) -> int:
     log_script_provenance(__file__)
 
-    parser = argparse.ArgumentParser(description="AvEsLuTion v4.3 Headless Closed-Loop Episode Runner")
+    parser = argparse.ArgumentParser(description="AvEsLuTion v4.3.3 Headless Closed-Loop Episode Runner")
     parser.add_argument("--episode-dir", required=True, help="Path to episodes/<slug> directory")
     parser.add_argument("--assets-dir", default="", help="Path to shared_assets directory")
     parser.add_argument("--workers", type=int, default=2, help="Parallel render workers (default: 2)")
@@ -203,6 +402,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         type=float,
         default=0.0,
         help="Optional chunk size in MB (e.g. 4.8) to split >30 MB masters for Drive",
+    )
+    parser.add_argument(
+        "--skip-alpha-audit",
+        action="store_true",
+        help="Bypass the alpha_auditor.py fail gate when sprite PNGs are present",
     )
     parser.add_argument("--validate-only", action="store_true", help="Validate episode & stage storyboard without rendering")
     args = parser.parse_args(argv)
@@ -232,6 +436,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     slug = str(manifest.get("slug") or storyboard.get("meta", {}).get("slug") or episode_dir.name)
     safe_slug = re.sub(r"[^a-zA-Z0-9._-]", "_", slug) or "episode"
 
+    vo_manifest_path = episode_dir / str(files_cfg.get("voManifest") or "vo_manifest.json")
+    vo_manifest: Optional[Dict[str, Any]] = None
+    if vo_manifest_path.is_file():
+        try:
+            vo_manifest = json.loads(vo_manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            vo_manifest = None
+
     sprites, sets = load_episode_assets(episode_dir, manifest)
     staged_sb, stats = adapt_storyboard_for_engine(
         storyboard=storyboard,
@@ -245,36 +457,105 @@ def main(argv: Optional[List[str]] = None) -> int:
     staged_path = work_dir / "staged_storyboard.json"
     staged_path.write_text(json.dumps(staged_sb, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    caption_qa = audit_captions_basic(staged_sb)
+    # Pre-render caption & integrity audit
+    caption_qa = audit_captions_verbatim(staged_sb, vo_manifest=vo_manifest)
     integrity = verify_integrity(engine_dir)
-    sys.stderr.write(
-        f"[QA] captions_chunks={caption_qa['chunks']} missing_words={caption_qa['missing_words']} "
-        f"overlaps={caption_qa['overlaps']} integrity_ok={integrity['ok']}\n"
-    )
+    sprites_dir = episode_dir / "sprites"
+    alpha_sheet_path = out_dir / "alpha_audit_sheet.png"
 
     if args.validate_only:
+        srt_written = write_captions_srt(staged_sb.get("captions"), out_dir / "captions.srt")
+        alpha_result: Optional[Dict[str, Any]] = None
+        if not args.skip_alpha_audit and sprites_dir.is_dir() and any(sprites_dir.glob("*.png")):
+            if importlib.util.find_spec("cv2") is not None and importlib.util.find_spec("numpy") is not None:
+                alpha_result = run_alpha_audit_gate(sprites_dir, alpha_sheet_path, episode_dir)
+            else:
+                alpha_result = {
+                    "ran": False,
+                    "passed": None,
+                    "note": "cv2_not_installed_in_validate_only",
+                }
+        elif args.skip_alpha_audit:
+            alpha_result = {"ran": False, "passed": None, "skipped": True}
+        else:
+            alpha_result = {"ran": False, "passed": True, "total": 0, "passedCount": 0, "failed": []}
+
+        sys.stderr.write(
+            f"[QA] captions_chunks={caption_qa['chunks']} missing_words={caption_qa['missing_words']} "
+            f"overlaps={caption_qa['overlaps']} alpha_pass={alpha_result['passed']} integrity_ok={integrity['ok']}\n"
+        )
+
+        alpha_ok = True if (args.skip_alpha_audit or alpha_result["passed"] is not False) else False
+        passed = bool(caption_qa["passed"] and alpha_ok)
+        srt_artifact = (
+            {
+                "file": srt_written.name,
+                "sizeMb": round(srt_written.stat().st_size / (1024 * 1024), 4),
+                "sha256": sha256_file(srt_written),
+            }
+            if srt_written is not None and srt_written.is_file()
+            else None
+        )
+        alpha_sheet_artifact = (
+            {
+                "file": alpha_sheet_path.name,
+                "sizeMb": round(alpha_sheet_path.stat().st_size / (1024 * 1024), 4),
+                "sha256": sha256_file(alpha_sheet_path),
+            }
+            if alpha_sheet_path.is_file()
+            else None
+        )
         receipt = {
             "slug": safe_slug,
             "mode": "validate-only",
+            "status": "passed" if passed else "failed",
             "validatedAt": datetime.now(timezone.utc).isoformat(),
             "engineVersion": "v4.3",
             "durationSec": float(staged_sb.get("meta", {}).get("duration", 0) or 0),
             "fps": int(staged_sb.get("meta", {}).get("fps", 30) or 30),
             "stagedStoryboard": str(staged_path),
+            "captionsSrt": str(srt_written) if srt_written else None,
             "spritesLoaded": len(sprites),
             "setsLoaded": len(sets),
             "cardinality": stats,
             "qa": {
+                "alphaAuditPass": alpha_result["passed"],
+                "alphaAudit": alpha_result,
                 "missingCaptionWords": caption_qa["missing_words"],
                 "captionOverlaps": caption_qa["overlaps"],
                 "integritySha256Pass": bool(integrity["ok"]),
             },
+            "artifacts": {
+                "alphaAuditSheet": alpha_sheet_artifact,
+                "captionsSrt": srt_artifact,
+            },
         }
         print(json.dumps(receipt, indent=2))
-        return 0 if caption_qa["passed"] else 1
+        return 0 if passed else 1
+
+    # Gate A: Real Visual Alpha Audit (before rendering)
+    alpha_audit_result: Dict[str, Any]
+    if args.skip_alpha_audit:
+        alpha_audit_result = {
+            "ran": False,
+            "passed": None,
+            "skipped": True,
+            "total": len(list(sprites_dir.glob("*.png"))) if sprites_dir.is_dir() else 0,
+            "passedCount": 0,
+            "failed": [],
+        }
+    else:
+        alpha_audit_result = run_alpha_audit_gate(sprites_dir, alpha_sheet_path, episode_dir)
+        if not alpha_audit_result["passed"]:
+            sys.stderr.write(
+                f"[QA FAIL] Alpha audit failed ({len(alpha_audit_result.get('failed', []))} sprite(s) failed). "
+                "Inspect output/alpha_audit_sheet.png or pass --skip-alpha-audit to override.\n"
+            )
+            return 1
 
     # Stage 1: Resolve or stitch master VO
     master_vo_path = work_dir / "master_vo.wav"
+    exact_timeline_path = work_dir / "exact_timeline.json"
     manifest_vo_rel = str(files_cfg.get("masterVo") or "vo/master_vo.wav")
     candidate_vo_paths = [
         episode_dir / manifest_vo_rel,
@@ -286,7 +567,6 @@ def main(argv: Optional[List[str]] = None) -> int:
             shutil.copy2(cand, master_vo_path)
             break
 
-    vo_manifest_path = episode_dir / str(files_cfg.get("voManifest") or "vo_manifest.json")
     if not master_vo_path.is_file() and vo_manifest_path.is_file():
         vo_stitcher = SCRIPTS_DIR / "vo_stitcher.py"
         if vo_stitcher.is_file():
@@ -301,11 +581,63 @@ def main(argv: Optional[List[str]] = None) -> int:
                     "--out-wav",
                     str(master_vo_path),
                     "--out-timeline",
-                    str(work_dir / "exact_timeline.json"),
+                    str(exact_timeline_path),
                 ],
                 episode_dir,
                 "vo_stitcher",
             )
+
+    # Gate B: Real Acoustic-Phonetic Caption Alignment after vo_stitcher.py
+    aligned_payload: Optional[Dict[str, Any]] = None
+    if exact_timeline_path.is_file():
+        caption_aligner = SCRIPTS_DIR / "caption_aligner.py"
+        aligned_captions_path = work_dir / "aligned_captions.json"
+        if caption_aligner.is_file():
+            run_step(
+                [
+                    sys.executable,
+                    str(caption_aligner),
+                    "--timeline",
+                    str(exact_timeline_path),
+                    "--out",
+                    str(aligned_captions_path),
+                    "--max-words",
+                    "6",
+                    "--max-chars",
+                    "42",
+                ],
+                episode_dir,
+                "caption_aligner",
+            )
+            if aligned_captions_path.is_file():
+                aligned_payload = json.loads(aligned_captions_path.read_text(encoding="utf-8"))
+                aligned_caps = aligned_payload.get("captions")
+                if isinstance(aligned_caps, list):
+                    staged_sb["captions"] = aligned_caps
+                    staged_path.write_text(
+                        json.dumps(staged_sb, indent=2, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+
+    caption_qa = audit_captions_verbatim(
+        staged_sb,
+        vo_manifest=vo_manifest,
+        aligned_payload=aligned_payload,
+    )
+    sys.stderr.write(
+        f"[QA] captions_chunks={caption_qa['chunks']} spoken_words={caption_qa['spoken_words']} "
+        f"aligned_words={caption_qa['aligned_words']} missing_words={caption_qa['missing_words']} "
+        f"overlaps={caption_qa['overlaps']} alpha_pass={alpha_audit_result['passed']} integrity_ok={integrity['ok']}\n"
+    )
+    if caption_qa["missing_words"] > 0 or caption_qa["overlaps"] > 0:
+        sys.stderr.write(
+            f"[QA FAIL] Verbatim caption gate failed: missingCaptionWords={caption_qa['missing_words']}, "
+            f"captionOverlaps={caption_qa['overlaps']}.\n"
+        )
+        return 1
+
+    # Always emit output/captions.srt from finalized staged_storyboard captions
+    captions_srt_path = write_captions_srt(staged_sb.get("captions"), out_dir / "captions.srt")
 
     if not master_vo_path.is_file() and shutil.which("ffmpeg"):
         dur = max(5.0, min(900.0, float(staged_sb.get("meta", {}).get("duration", 60.0) or 60.0)))
@@ -325,7 +657,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "silent_vo_fallback",
         )
 
-    # Stage 2: Audio Engine (6:1 sidechain ducking, -14 LUFS)
+    # Stage 2: Audio Engine (6:1 sidechain ducking, -14 LUFS target) + real LUFS measurement
     final_mix_path = work_dir / "final_mix.wav"
     envelope_path = work_dir / "vo_envelope.npy"
     run_step(
@@ -344,6 +676,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         episode_dir,
         "audio_engine",
     )
+    measured_lufs = measure_audio_lufs(final_mix_path)
+    sys.stderr.write(f"[QA] measured_audio_lufs={measured_lufs}\n")
 
     # Stage 3: Main 1080p Render (--out must always be a directory)
     workers = max(1, min(4, int(args.workers or 2)))
@@ -456,9 +790,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         "durationSec": duration_sec,
         "fps": fps,
         "totalFrames": max(1, round(duration_sec * fps)),
-        "audioLufs": -14.0,
+        "audioLufs": measured_lufs,
         "qa": {
-            "alphaAuditPass": True,
+            "alphaAuditPass": alpha_audit_result["passed"],
+            "alphaAudit": {
+                "ran": alpha_audit_result.get("ran", False),
+                "skipped": alpha_audit_result.get("skipped", False),
+                "total": alpha_audit_result.get("total", 0),
+                "passed": alpha_audit_result.get("passedCount", 0),
+                "failedCount": len(alpha_audit_result.get("failed", [])),
+            },
             "missingCaptionWords": caption_qa["missing_words"],
             "captionOverlaps": caption_qa["overlaps"],
             "integritySha256Pass": bool(integrity["ok"]),
@@ -468,8 +809,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "short9x16": artifact_entry(short_mp4),
             "drivePreview": artifact_entry(preview_mp4),
             "contactSheet": artifact_entry(out_dir / f"{safe_slug}_contact_sheet.png"),
-            "alphaAuditSheet": artifact_entry(out_dir / "alpha_audit_sheet.png"),
-            "captionsSrt": artifact_entry(out_dir / "captions.srt"),
+            "alphaAuditSheet": artifact_entry(alpha_sheet_path),
+            "captionsSrt": artifact_entry(captions_srt_path),
         },
         "driveChunking": chunk_info,
     }

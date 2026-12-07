@@ -1,6 +1,6 @@
 {
   "name": "AvEsLuTion Chibi Studio",
-  "studioVersion": "4.3.2",
+  "studioVersion": "4.3.3",
   "engineVersion": "v4.3",
   "manifestSchemaVersion": "4.3.1",
   "driveRootFolderId": "1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS",
@@ -24,6 +24,15 @@
     "fonts": "shared_assets/fonts",
     "episodes": "episodes",
     "archive": "99_Archive"
+  },
+  "driveFolderIds": {
+    "root": "1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS",
+    "engine": "1jO0DDBt2Bwxy6OudNQmL-nF7TlRmzj0G",
+    "engineScripts": "16oXussd5VBWe9Ng5agFLyhucNlt_fhA1",
+    "sharedAssets": "1xRSrTxoitneEL6NxyTrice80PAzomC5l",
+    "fonts": "1vz08f1IOliB0MydrqYCCaPdzlETGovTA",
+    "episodes": "1tI73hyb7U80NtLd76A7g5vRTM33thU1o",
+    "archive": "1Q14QVl3AZeAmj06rFq7Xddu2AHypiY-6"
   },
   "driveUploadMimeOverrides": {
     ".md": "application/x-markdown",

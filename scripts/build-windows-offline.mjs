@@ -121,10 +121,12 @@ if (fs.existsSync(envExample)) {
 }
 
 // 6. Write minimal package.json (for convenience if a user runs `npm start`)
+const rootPkg = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'package.json'), 'utf-8'));
+const studioVersion = String(rootPkg.version || '4.3.3');
 const runtimePkg = {
   name: 'aveslution-chibi-studio-windows-offline',
   private: true,
-  version: '4.3.0',
+  version: studioVersion,
   scripts: {
     start: 'node server.cjs',
   },
@@ -156,7 +158,7 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   path.join(RELEASE_DIR, 'README_WINDOWS_OFFLINE.txt'),
-  buildWindowsReadmeTxt({ builtAtIso, version: '4.3' }),
+  buildWindowsReadmeTxt({ builtAtIso, version: studioVersion }),
   'utf-8',
 );
 
@@ -173,7 +175,7 @@ fs.renameSync(tmpZipPath, ZIP_PATH);
 const manifest = {
   filename: WINDOWS_OFFLINE_ZIP_NAME,
   rootFolder: WINDOWS_OFFLINE_ROOT_FOLDER,
-  version: '4.3.0',
+  version: studioVersion,
   builtAt: builtAtIso,
   fileCount: zipEntries.length,
   sizeBytes: zipBuffer.length,

@@ -1,4 +1,4 @@
-# AvEsLuTion What-If-Born Chibi Studio (v4.3.2)
+# AvEsLuTion What-If-Born Chibi Studio (v4.3.3)
 
 A commercial-grade, 9-step visual production studio and **closed-loop Google Drive + headless Python pipeline** for creating **“What If You Were Born as…?”** animated Chibi documentary videos for YouTube (`16:9`) and Shorts (`9:16`). Run locally in your browser with zero API keys (Gemini Bridge), sync episodes and MP4 renders bidirectionally with any Google Drive folder you choose, or deploy self-hosted with Docker.
 
@@ -8,13 +8,25 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
 
 ---
 
-## What’s New in v4.3.2
+## What’s New in v4.3.3
+
+- **Real Headless QA Gates in `engine_v43/scripts/headless_runner.py`**:
+  - **Alpha Audit Gate**: Automatically runs `alpha_auditor.py` on `sprites/`, generates `output/alpha_audit_sheet.png`, records the real `alphaAuditPass` result in `RENDER_RECEIPT.json`, and fails the run if alpha audit fails (overrideable with `--skip-alpha-audit`).
+  - **Caption Alignment & Verbatim Audit Gate**: Runs `caption_aligner.py` (`--max-words 6 --max-chars 42`) against `work/exact_timeline.json`, injects aligned captions into `staged_storyboard.json`, computes real `missingCaptionWords` and `captionOverlaps`, and fails the build if any words are dropped or cues overlap.
+  - **Standard `output/captions.srt` Output**: Emits a valid `.srt` subtitle file from staged captions and populates `artifacts.captionsSrt` in `RENDER_RECEIPT.json`.
+  - **Live LUFS Loudness Measurement**: Measures `final_mix.wav` via `ffmpeg -af ebur128` instead of reporting a placeholder loudness value.
+- **Root Production `Dockerfile` & Font Registration**:
+  - Updated root `Dockerfile` on `node:20-slim` with `python3`, `python3-pip`, `ffmpeg`, `libcairo2-dev`, `pkg-config`, `fontconfig`, `fonts-liberation`, and `fonts-noto-cjk`, installing `shared_assets/fonts/` into `/usr/local/share/fonts/studio/` via `fc-cache -f`, `PYTHONDONTWRITEBYTECODE=1`, and `npm run start:prod`.
+- **Permanent `driveFolderIds` in `STUDIO_MANIFEST.json` & Sealed SHA-256 Vault**:
+  - Added canonical `driveFolderIds` (`root`, `engine`, `engineScripts`, `sharedAssets`, `fonts`, `episodes`, `archive`) alongside existing `folders`, and regenerated `engine_v43/INTEGRITY_SHA256.txt` with zero `__pycache__`.
+
+## Included from v4.3.2
 
 - **In-App Google Drive Starting Folder Picker**:
   - After clicking **Drive → Sign in with Google**, click **Change Folder** to browse your Google Drive folders (`My Drive` and subfolders), select any existing folder, **create a new folder** on the spot (with explicit confirmation), or paste any Drive folder link/ID — no `.env` folder configuration required.
   - Remembers your chosen starting folder preference locally while keeping OAuth access tokens strictly in memory.
 - **Visible Studio Version Tracking**:
-  - Added the current Studio version (`v4.3.2`) directly beside the **AvEsLuTion Chibi Studio** product title in the Top Bar and browser tab for effortless version tracking across web, Docker, and Windows offline builds.
+  - Displays the current Studio version (`v4.3.3`) directly beside the **AvEsLuTion Chibi Studio** product title in the Top Bar and browser tab for effortless version tracking across web, Docker, and Windows offline builds.
 - **Zero-Friction Environment Setup & Mobile Polish**:
   - Optional Service Account credentials and Drive root folder overrides are commented out in `.env.example` for browser-first users, and Step 9 Export controls wrap cleanly with zero horizontal overflow on mobile viewports.
 
