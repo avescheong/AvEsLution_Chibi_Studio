@@ -191,7 +191,7 @@ pause
  * Generates the Windows plain-language README (CRLF line endings).
  */
 export function buildWindowsReadmeTxt(meta: { builtAtIso: string; version?: string }): string {
-  const version = meta.version || '4.3.1';
+  const version = meta.version || '4.3.2';
   return toCrlf(`AvEsLuTion What-If-Born Chibi Studio (v${version}) - Windows Offline Package
 ========================================================================
 Built: ${meta.builtAtIso}
@@ -240,8 +240,9 @@ A) Local 1080p H.264 MP4 + 9:16 Short Rendering (Python + FFmpeg)
 
 B) Closed-Loop Google Drive Sync (When Online)
    - Click "Drive" in the top bar (or open Projects -> Google Drive) to sign in with Google,
-     browse episodes/, sync lightweight manifests, and upload rendered MP4s & receipts.
-   - For headless self-hosted servers, set GOOGLE_SERVICE_ACCOUNT_JSON in .env.
+     pick or create any starting folder in your Drive via "Change Folder", browse episodes/,
+     sync lightweight manifests, and upload rendered MP4s & receipts.
+   - For headless self-hosted servers, uncomment GOOGLE_SERVICE_ACCOUNT_JSON in .env.
 
 C) Optional Direct Gemini API Mode
    - By default, the Studio runs in Gemini Bridge mode (copy/paste prompts, no API key).

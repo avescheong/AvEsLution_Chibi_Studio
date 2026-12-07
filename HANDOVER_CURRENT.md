@@ -1,8 +1,8 @@
-# AvEsLuTion Chibi Studio — Handover Status (v4.3.1)
+# AvEsLuTion Chibi Studio — Handover Status (v4.3.2)
 
 - **Date:** 2026-12-07
-- **Version:** `v4.3.1` (Closed-Loop Self-Hosted Google Drive Edition)
-- **Drive Root Folder ID:** `1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS`
+- **Version:** `v4.3.2` (Closed-Loop Self-Hosted Google Drive + Folder Picker Edition)
+- **Default Drive Root Folder ID:** `1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS` (overrideable in-app via Drive folder picker)
 
 ## Completed Closed-Loop Architecture Upgrades
 

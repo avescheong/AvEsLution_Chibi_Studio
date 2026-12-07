@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ThemeMode } from '../types/studio';
 import { playUiClick } from '../utils/sfx';
+import { STUDIO_VERSION } from '../utils/episodeManifest';
 
 export interface WizardStepMeta {
   step: number;
@@ -96,8 +97,16 @@ export function TopBar({
               height={28}
               className="w-7 h-7 rounded-[7px] shrink-0 ring-1 ring-slate-900/10 dark:ring-white/15 transition-transform duration-150 group-hover:scale-105"
             />
-            <span className="truncate">
-              AvEsLuTion<span className="hidden sm:inline"> Chibi Studio</span>
+            <span className="flex flex-col sm:flex-row sm:items-baseline sm:gap-2 leading-tight min-w-0 text-left">
+              <span className="truncate text-[13px] sm:text-[17px]">
+                AvEsLuTion<span className="hidden sm:inline"> Chibi Studio</span>
+              </span>
+              <span
+                className="text-[10px] sm:text-[11px] font-mono font-semibold text-slate-400 dark:text-slate-500 tracking-normal shrink-0"
+                aria-label={`Version ${STUDIO_VERSION}`}
+              >
+                v{STUDIO_VERSION}
+              </span>
             </span>
           </button>
 
@@ -124,7 +133,7 @@ export function TopBar({
               onClick={onToggleSfx}
               title={sfxEnabled ? 'Mute UI sound effects' : 'Enable UI sound effects'}
               aria-label={sfxEnabled ? 'Mute UI sound effects' : 'Enable UI sound effects'}
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
             >
               {sfxEnabled ? (
                 <Volume2 className="w-4 h-4" aria-hidden="true" />
@@ -140,7 +149,7 @@ export function TopBar({
               }}
               title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />

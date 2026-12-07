@@ -1,6 +1,6 @@
-# AvEsLuTion What-If-Born Chibi Studio (v4.3.1)
+# AvEsLuTion What-If-Born Chibi Studio (v4.3.2)
 
-A commercial-grade, 9-step visual production studio and **closed-loop Google Drive + headless Python pipeline** for creating **“What If You Were Born as…?”** animated Chibi documentary videos for YouTube (`16:9`) and Shorts (`9:16`). Run locally in your browser with zero API keys (Gemini Bridge), sync episodes and MP4 renders bidirectionally with Google Drive, or deploy self-hosted with Docker.
+A commercial-grade, 9-step visual production studio and **closed-loop Google Drive + headless Python pipeline** for creating **“What If You Were Born as…?”** animated Chibi documentary videos for YouTube (`16:9`) and Shorts (`9:16`). Run locally in your browser with zero API keys (Gemini Bridge), sync episodes and MP4 renders bidirectionally with any Google Drive folder you choose, or deploy self-hosted with Docker.
 
 - **Product Landing Page**: [avescheong.github.io/AvEsLution_Chibi_Studio](https://avescheong.github.io/AvEsLution_Chibi_Studio/) (hosted via GitHub Pages from `Product_website/`)
 - **Aves Cheong Ecosystem Hub**: [avescheong.github.io/GitHub_Aves_Cheong](https://avescheong.github.io/GitHub_Aves_Cheong/)
@@ -8,12 +8,22 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
 
 ---
 
-## What’s New in v4.3.1 (Closed-Loop Self-Hosted Google Drive Edition)
+## What’s New in v4.3.2
+
+- **In-App Google Drive Starting Folder Picker**:
+  - After clicking **Drive → Sign in with Google**, click **Change Folder** to browse your Google Drive folders (`My Drive` and subfolders), select any existing folder, **create a new folder** on the spot (with explicit confirmation), or paste any Drive folder link/ID — no `.env` folder configuration required.
+  - Remembers your chosen starting folder preference locally while keeping OAuth access tokens strictly in memory.
+- **Visible Studio Version Tracking**:
+  - Added the current Studio version (`v4.3.2`) directly beside the **AvEsLuTion Chibi Studio** product title in the Top Bar and browser tab for effortless version tracking across web, Docker, and Windows offline builds.
+- **Zero-Friction Environment Setup & Mobile Polish**:
+  - Optional Service Account credentials and Drive root folder overrides are commented out in `.env.example` for browser-first users, and Step 9 Export controls wrap cleanly with zero horizontal overflow on mobile viewports.
+
+## Included from v4.3.1 (Closed-Loop Self-Hosted Google Drive Edition)
 
 - **Bidirectional Google Drive Persistence & Sync (`server/driveClient.ts` + `src/utils/driveStorage.ts`)**:
-  - Sign in with Google directly from the Top Bar or **Projects → Google Drive** tab (or configure a headless Service Account via `GOOGLE_SERVICE_ACCOUNT_JSON` for self-hosted Docker deployments).
+  - Sign in with Google directly from the Top Bar or **Projects → Google Drive** tab (or configure an optional headless Service Account via `GOOGLE_SERVICE_ACCOUNT_JSON` for self-hosted Docker deployments).
   - Browse `episodes/<slug>/` directly from Drive, open AI-authored episodes inside the Studio UI, and sync edits back using **incremental SHA-256 diff uploads** (unchanged sprites and scenes are skipped).
-  - Explicit user confirmation dialog before creating, updating, or uploading files to Google Drive.
+  - Explicit user confirmation dialog before creating folders, updating manifests, or uploading renders to Google Drive.
   - **Resumable Large-File MP4 Uploads & QA Receipts**: Local 1080p MP4 masters (`>4 MB`) upload via Google Drive API v3 resumable chunks (8 MB) alongside 9:16 Shorts, `<6.4 MB` previews, 24-frame contact sheets, `captions.srt`, and `RENDER_RECEIPT.json` with SHA-256 checksums.
 - **Headless Python Orchestrator & 1-to-1 Schema Parity (`engine_v43/scripts/`)**:
   - `schema_adapter.py` brings exact 1-to-1 parity with TypeScript `stageStoryboardForEngine()` (moods, SFX cues, actor motions/facings/emotes, foreground parallax, transitions, and confined `/assets/...` overlay resolution) plus SHA-256 script provenance and 5-part cardinality logging.
