@@ -6,4 +6,4 @@ Place canonical `.ttf` / `.otf` studio fonts in this directory so headless Pytho
 - `Bangers-Regular.ttf` — Comic SFX bursts & callout banners
 - `NotoSansCJKtc-Bold.otf` — Traditional/Simplified Chinese & multilingual captions
 
-When running inside Docker (`Dockerfile`), system Liberation/Noto fonts are installed automatically and any `.ttf`/`.otf` placed here are mounted directly into `/app/shared_assets/fonts` and registered via `fc-cache`.
+When running inside Docker (`Dockerfile`), system `fonts-liberation` and `fonts-noto-cjk` are installed automatically, and any `.ttf`/`.otf` files placed in `shared_assets/fonts/` are copied into `/usr/local/share/fonts/studio/` and registered via `fc-cache -f`.

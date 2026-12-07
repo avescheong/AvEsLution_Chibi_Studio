@@ -47,7 +47,7 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
 - **Root AI Agent Bootstrapper & Canonical Workspace**:
   - Added [`agent.md`](agent.md), [`STUDIO_MANIFEST.json`](STUDIO_MANIFEST.json), [`HANDOVER_CURRENT.md`](HANDOVER_CURRENT.md), and canonical folders (`episodes/`, `shared_assets/`, `shared_assets/fonts/`, `99_Archive/`) so AI agents locate the render engine in O(1) without scanning React source files.
 - **Turnkey Self-Hosted Docker Stack & Production Server Build**:
-  - Added `npm run build:server` (`dist/server.mjs`), `npm run start:prod`, multi-stage `Dockerfile`, and `docker-compose.yml` bundling Node 20, Python 3, FFmpeg, `libcairo2`, and persistent render disk staging (never RAM-backed `/tmp`).
+  - Added `npm run build:server` (`dist/server.mjs`), `npm run start:prod`, root `Dockerfile` (`node:20-slim`, Python 3, FFmpeg, `libcairo2-dev`, Liberation & Noto CJK fonts, `/usr/local/share/fonts/studio/` via `fc-cache -f`), and `docker-compose.yml` with persistent render disk staging (never RAM-backed `/tmp`).
 
 ---
 
@@ -110,20 +110,20 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Verify container health at `http://localhost:3000/api/health`.
+The root `Dockerfile` builds on `node:20-slim` with Python 3, FFmpeg, Cairo, Liberation & Noto CJK fonts, cached studio fonts (`/usr/local/share/fonts/studio/`), `PYTHONDONTWRITEBYTECODE=1`, and `npm run start:prod`. Verify container health at `http://localhost:3000/api/health`.
 
 ### Headless CLI Video Pipeline
 
-Validate or render any `episodes/<slug>/` workspace directly from the terminal without opening a browser:
+Validate or render any `episodes/<slug>/` workspace directly from the terminal without opening a browser. Every run automatically enforces real **Alpha Audit** (`alpha_auditor.py`, overrideable with `--skip-alpha-audit`), **Verbatim Caption Alignment** (`caption_aligner.py`, fails if `missingCaptionWords > 0` or `captionOverlaps > 0`), **`output/captions.srt` generation**, and live **FFmpeg `ebur128` LUFS measurement** inside `output/RENDER_RECEIPT.json`:
 
 ```bash
-# Fast validation + storyboard schema staging (no rendering)
+# Fast validation + storyboard schema staging + captions.srt (no rendering)
 PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
   --episode-dir ./episodes/<episode_slug> \
   --assets-dir ./shared_assets \
   --validate-only
 
-# Full 1080p MP4 + 9:16 Short + <6.4 MB Drive preview + RENDER_RECEIPT.json
+# Full 1080p MP4 + 9:16 Short + <6.4 MB Drive preview + captions.srt + RENDER_RECEIPT.json
 PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
   --episode-dir ./episodes/<episode_slug> \
   --assets-dir ./shared_assets \
@@ -143,20 +143,20 @@ PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
 | `npm start` | Start Node server directly (`server.ts`) |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
 | `npm run build:win` | Package standalone Windows offline bundle (`release_windows_offline/` + `.zip`) |
-| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated studio, TS↔Python parity, Drive & security test suite |
+| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated studio, TS↔Python parity, Drive, QA gate & security test suite |
 | `PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/check_env.py` | Verify Python runtime, FFmpeg, fonts, and `engine_v43` SHA-256 integrity |
 
 ---
 
 ## Project Structure
 
-- `agent.md` & `STUDIO_MANIFEST.json` — O(1) AI agent entrypoint and machine-readable workspace contract
+- `agent.md` & `STUDIO_MANIFEST.json` — O(1) AI agent entrypoint and machine-readable workspace contract (including `folders` and permanent `driveFolderIds`)
 - `HANDOVER_CURRENT.md` — Session continuity & release status log
 - `src/App.tsx` — Root workspace state, IndexedDB + Google Drive sync, audio sync, and 9-step router
 - `src/components/` — `TopBar`, `ProjectsDrawer` (Local + Google Drive), `DriveConfirmModal`, `GoogleSignInButton`, `LiveChibiPreview`, `VisualTimeline`, and Steps 1–9 views
 - `src/utils/` — `driveStorage.ts`, `episodeManifest.ts`, `storyboardStaging.ts`, `serverSecurity.ts`, Gemini Bridge prompt compilers/parsers, grid slicer, alpha processor, Smart Chroma & IP guard, VAD audio/caption aligner, Web Audio SFX/music engine, PKZIP vault, and unit tests
 - `server.ts` & `server/driveClient.ts` — Single Express server handling `/api/drive/*` closed-loop sync, optional Gemini endpoints, and sealed v4.3 render jobs with SSE progress & `RENDER_RECEIPT.json`
-- `engine_v43/` — Sealed Python v4.3 engine (`engine.py`, `schema_adapter.py`, `headless_runner.py`, `check_env.py`, `requirements.txt`, `INTEGRITY_SHA256.txt`)
+- `engine_v43/` — Sealed Python v4.3 engine (`engine.py`, `schema_adapter.py`, `headless_runner.py`, `alpha_auditor.py`, `caption_aligner.py`, `check_env.py`, `requirements.txt`, `INTEGRITY_SHA256.txt`)
 - `shared_assets/` — Canonical studio `callouts/`, `comic-fx/`, `sfx/`, and offline `fonts/`
 - `episodes/` & `99_Archive/` — Canonical multi-episode workspace and archive-never-delete vault
 - `Dockerfile` & `docker-compose.yml` — Turnkey self-hosted container stack
