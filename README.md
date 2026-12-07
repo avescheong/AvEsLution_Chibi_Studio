@@ -16,10 +16,10 @@ A commercial-grade, 9-step visual production studio for creating **“What If Yo
   1. **Hero (`1. Hero`)** — Set aspect ratio (`YouTube + Short`, `16:9`, `9:16`) and runtime (`60s`–`5 min`), scout 20 fresh legends in Gemini, pick from the curated Hero Catalog, or type any custom historical/mythological figure.
   2. **Story Blueprint (`2. Story`)** — Generate an all-in-one Episode Pack (cast, starter scenes, and spoken narration script) in one Gemini prompt, inspect/edit cast & scenes, and auto-fix trademarked terms with **IP-Safe Prompt Guard**.
   3. **Voice & Music (`3. Voice`)** — Copy a ready-to-run Voiceover generation prompt or clean narration-only script, upload single or multi-clip VO audio with **automatic acoustic pause-span DP caption sync** (plus `.SRT`/`.VTT` import and offset/stretch sliders), audition 4 built-in background scores, upload custom music, and stamp **8 playable Comic SFX pads** (`Boom`, `Clang`, `Whoosh`, `Pop`, `Boing`, `Chime`, `Scratch`, `Dramatic Dun`) onto the timeline.
-  4. **Scene Planner (`4. Scene Plan`)** — Break your locked voiceover timeline into ~2s–5s visual beats (9 to 45 scenes across 1–5 clean `3×3` batches) aligned 1-to-1 with your script.
+  4. **Scenes Planning (`4. Scenes Planning`)** — Break your locked voiceover timeline into ~2s–5s visual beats (9 to 45 scenes across 1–5 clean `3×3` batches) aligned 1-to-1 with your script.
   5. **Background Scenes (`5. Scenes`)** — Bulk-generate `16:9` background sheets in Gemini (`All-in-One` grid, `Exact 2×2` batches, or `3×3` multi-batches), then upload a single sheet to **auto-slice** into individual scene slots or paste directly with `Ctrl+V`.
-  6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, fine-tune chroma/despill/erosion/feather controls, and **Zero-Drift Expression Cloning**.
-  7. **AI Stage Plan (`7. Stage Plan`)** — Choreograph character placements, scales, speech bubbles, Comic FX, callouts, props, camera moves, and SFX aligned 1-to-1 with your locked scenes (supports full-episode or 9-shot batch merge).
+  6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, fine-tune chroma/despill/erosion/feather controls (single or bulk all-at-once), and **Zero-Drift Expression Cloning**.
+  7. **Stage Planning (`7. Stage Planning`)** — Choreograph character placements, scales, speech bubbles, Comic FX, callouts, props, camera moves, and SFX aligned 1-to-1 with your locked scenes (supports full-episode or 9-shot batch merge).
   8. **Stage Editor (`8. Editor`)** — Interactive drag-and-resize Live Stage Canvas with `9:16 Safe Guide`, speech bubbles, Studio FX/callout overlays, actor movement & anime emotes, camera presets, audio/SFX controls, and a zoomable **Visual Multi-Track Timeline** with shot trimming & splitting.
   9. **Pre-Flight QA & Export (`9. Export`)** — 5 automated quality gates (Sealed Skill Pack Vault, 100% Cast Alpha QA, 0-Missing-Words Verbatim Captions, IP-Safe Guard, Shot Asset Resolution), **1-Click Protected Episode `.zip` Export**, and **1-Click Local 1080p MP4 + 9:16 Short Render**.
 - **IndexedDB + JSON Backup Persistence**: Automatically persists large multi-batch scene sheets, cast sprites, and uploaded voiceover audio in browser IndexedDB, with 1-click `Save Work` JSON backup download and `Projects` drawer management.
@@ -66,7 +66,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
 | `npm start` | Start production Node server (`server.ts`) |
 | `npm run build:win` | Package standalone Windows offline bundle (`release_windows_offline/` + `.zip`) |
-| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the 21-test core studio logic suite |
+| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated core studio & security test suite |
 
 ---
 

@@ -201,8 +201,12 @@ export function LiveChibiPreview({
 
     const t = currentTimeRef.current;
     if (isPlaying) {
-      if (Number.isFinite(audio.duration) && audio.duration > 0 && t < audio.duration - 0.1) {
-        if (Math.abs(audio.currentTime - t) > 0.45) {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        if (audio.ended || t >= audio.duration - 0.1) {
+          audio.currentTime = 0;
+          currentTimeRef.current = 0;
+          onTimeChangeRef.current(0);
+        } else if (Math.abs(audio.currentTime - t) > 0.45) {
           audio.currentTime = t;
         }
         if (audio.paused) {
@@ -305,6 +309,11 @@ export function LiveChibiPreview({
       onSelectShotIndex(activeShotIndex);
     }
   }, [isPlaying, activeShotIndex, selectedShotIndex, onSelectShotIndex]);
+
+  // Clear inline bubble edit mode if the user switches shots or projects
+  useEffect(() => {
+    setEditingBubbleIdx(null);
+  }, [activeShotIndex, project.id]);
 
   const activeShot: StoryboardShot | undefined = project.storyboard.shots[activeShotIndex];
   const shotTiming = useMemo(() => {

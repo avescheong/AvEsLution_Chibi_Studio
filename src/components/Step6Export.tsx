@@ -58,6 +58,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
   const [browserResult, setBrowserResult] = useState<BrowserRenderResult | null>(null);
   const [browserError, setBrowserError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
 
   // Local 1080p MP4 Render State (Open Local Engine)
   const [renderJob, setRenderJob] = useState<RenderJobProgress | null>(null);
@@ -92,10 +93,20 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       .catch(() => setWinPkgStatus(null));
   }, []);
 
+  // Abort any in-flight browser render or SSE listener ONLY on component unmount
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
-      if (browserResult?.url) URL.revokeObjectURL(browserResult.url);
+      eventSourceRef.current?.close();
+      eventSourceRef.current = null;
+    };
+  }, []);
+
+  // Revoke previous rendered video blob URL when replaced or unmounted (without aborting a new render)
+  useEffect(() => {
+    const urlToRevoke = browserResult?.url;
+    return () => {
+      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
     };
   }, [browserResult?.url]);
 
@@ -177,11 +188,12 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       type: 'application/zip',
     });
     const url = URL.createObjectURL(blob);
+    const safeSlug = (project.storyboard.meta.slug || 'episode').replace(/[^a-zA-Z0-9_-]/g, '_');
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${project.storyboard.meta.slug}_episode_package.zip`;
+    a.download = `${safeSlug}_episode_package.zip`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setZipSummary({
       fileCount: bundle.fileCount,
       kb: Math.max(1, Math.round(bundle.bytes.length / 1024)),
@@ -190,13 +202,14 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
 
   const handleDownloadSingleFile = (kind: 'srt' | 'story_bible' | 'storyboard') => {
     playUiClick('soft');
+    const safeSlug = (project.storyboard.meta.slug || 'episode').replace(/[^a-zA-Z0-9_-]/g, '_');
     let content = '';
     let mime = 'application/json';
     let filename = `${kind}.json`;
     if (kind === 'srt') {
       content = buildCaptionsSrt(project.storyboard.captions || []);
       mime = 'text/plain;charset=utf-8';
-      filename = `${project.storyboard.meta.slug}_captions.srt`;
+      filename = `${safeSlug}_captions.srt`;
     } else if (kind === 'story_bible') {
       content = JSON.stringify(serializeStoryBibleForEngine(project.storyBible), null, 2);
     } else {
@@ -208,14 +221,13 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
     a.href = url;
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleStartBrowserRender = async () => {
     if (isBrowserRendering) return;
     playUiClick('confirm');
     setBrowserError(null);
-    if (browserResult?.url) URL.revokeObjectURL(browserResult.url);
     setBrowserResult(null);
 
     const controller = new AbortController();
@@ -296,13 +308,16 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
         return;
       }
 
-      const es = new EventSource(`/api/chibi/jobs/${data.jobId}`);
+      eventSourceRef.current?.close();
+      const es = new EventSource(`/api/chibi/jobs/${encodeURIComponent(String(data.jobId))}`);
+      eventSourceRef.current = es;
       es.onmessage = (evt) => {
         try {
           const parsed = JSON.parse(evt.data) as RenderJobProgress;
           setRenderJob(parsed);
           if (parsed.stage === 'done' || parsed.stage === 'error') {
             es.close();
+            if (eventSourceRef.current === es) eventSourceRef.current = null;
           }
         } catch {
           // ignore malformed SSE chunk
@@ -310,6 +325,7 @@ export function Step6Export({ project, onJumpToStep }: Step6ExportProps) {
       };
       es.onerror = () => {
         es.close();
+        if (eventSourceRef.current === es) eventSourceRef.current = null;
       };
     } catch (err) {
       setRenderJob({

@@ -173,21 +173,20 @@ export function Step2StoryBlueprint({
     setPackSummary(null);
     playUiClick('soft');
     try {
-      const res = await fetch('/api/ideas', {
+      const res = await fetch('/api/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          track: project.track,
-          trackLabel: targetHeroTitle,
-          runtimeSec: format.runtimeSec,
+          track: targetHeroTitle || project.track,
+          targetSeconds: format.runtimeSec,
           wpm: format.wpm,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.error || 'Direct API generation unavailable — switch to Gemini Bridge.');
-      } else if (Array.isArray(data.ideas) && data.ideas.length > 0 && data.ideas[0].storyBible) {
-        const idea = data.ideas[0];
+      } else if (Array.isArray(data.heroes) && data.heroes.length > 0 && data.heroes[0].storyBible) {
+        const idea = data.heroes[0];
         onApplyGeneratedHero(idea);
         setPackSummary(
           `Loaded "${idea.title}" (${idea.storyBible.characters.length} cast · ${idea.storyBible.locations.length} scenes) via Direct API.`,

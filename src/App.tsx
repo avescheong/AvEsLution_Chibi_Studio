@@ -1232,7 +1232,7 @@ export default function App() {
     a.href = url;
     a.download = `${safeSlug}_project.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setJustSaved(true);
     setTimeout(() => setJustSaved(false), 2200);
     showToast(`Saved "${activeProject.name}" locally & downloaded .json backup.`);
@@ -1310,16 +1310,49 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result || '')) as ChibiProject;
-        if (!parsed.storyBible || !parsed.storyboard) {
+        const parsed = JSON.parse(String(reader.result || '')) as Partial<ChibiProject>;
+        if (
+          !parsed ||
+          typeof parsed !== 'object' ||
+          !parsed.storyBible ||
+          typeof parsed.storyBible !== 'object' ||
+          !Array.isArray(parsed.storyBible.characters) ||
+          !Array.isArray(parsed.storyBible.locations) ||
+          !parsed.storyboard ||
+          typeof parsed.storyboard !== 'object' ||
+          !parsed.storyboard.meta ||
+          !Array.isArray(parsed.storyboard.shots)
+        ) {
           throw new Error('File is not a valid AvEsLuTion Chibi Studio project JSON.');
         }
+        const safeFormat = parsed.format || activeProject.format;
+        const safeVo: ChibiProject['vo'] = {
+          ...activeProject.vo,
+          ...(parsed.vo || {}),
+          segments: Array.isArray(parsed.vo?.segments) ? parsed.vo.segments : [],
+        };
+        const safeStoryboard: ChibiProject['storyboard'] = {
+          ...parsed.storyboard,
+          captions: Array.isArray(parsed.storyboard.captions) ? parsed.storyboard.captions : [],
+          audio_acts: Array.isArray(parsed.storyboard.audio_acts) ? parsed.storyboard.audio_acts : [],
+          sfx: Array.isArray(parsed.storyboard.sfx) ? parsed.storyboard.sfx : [],
+          impacts: Array.isArray(parsed.storyboard.impacts) ? parsed.storyboard.impacts : [],
+          shakes: Array.isArray(parsed.storyboard.shakes) ? parsed.storyboard.shakes : [],
+          corkboard_notes: parsed.storyboard.corkboard_notes || {},
+        };
         const hydrated = hydrateProjectMedia({
           ...parsed,
           id: `loaded-${Date.now()}`,
+          name: String(parsed.name || parsed.storyBible.story_title || 'Imported Episode'),
+          track: parsed.track || 'greek_myth',
+          updatedAt: new Date().toISOString(),
+          format: safeFormat,
+          storyBible: parsed.storyBible,
+          vo: safeVo,
+          storyboard: safeStoryboard,
           sprites: parsed.sprites || buildSpriteAssetsFromBible(parsed.storyBible),
           sets: parsed.sets || buildSetAssetsFromBible(parsed.storyBible),
-        });
+        } as ChibiProject);
         setProjects((prev) => [hydrated, ...prev]);
         setActiveProjectId(hydrated.id);
         setCurrentTime(0.2);
@@ -1677,13 +1710,16 @@ export default function App() {
           showToast(`Duplicated ${orig.name}`);
         }}
         onDeleteProject={(id) => {
-          setProjects((prev) => {
-            const next = prev.filter((p) => p.id !== id);
-            if (activeProjectId === id && next[0]) {
-              setActiveProjectId(next[0].id);
-            }
-            return next;
-          });
+          if (projects.length <= 1) return;
+          const next = projects.filter((p) => p.id !== id);
+          if (next.length === 0) return;
+          setProjects(next);
+          if (activeProjectId === id) {
+            setActiveProjectId(next[0].id);
+            setSelectedShotIndex(0);
+            setSelectedActorIndex(0);
+            setSelectedOverlayIndex(null);
+          }
         }}
         onCreateFromTrackPreset={handleCreateFromTrackPreset}
         onOpenCleopatraSample={(forceReload) => handleOpenWorkingSample('cleopatra', forceReload)}

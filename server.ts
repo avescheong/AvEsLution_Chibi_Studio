@@ -16,6 +16,12 @@ import {
   getPythonCandidates,
   type PythonBinarySpec,
 } from './src/utils/windowsOfflinePackager.ts';
+import {
+  clampRenderBounds,
+  inspectVaultRequestPath,
+  resolveConfinedAssetPath,
+  resolveSafeClipPath,
+} from './src/utils/serverSecurity.ts';
 import type {
   RenderJobProgress,
   StoryBible,
@@ -316,11 +322,8 @@ function stageStoryboardForEngine(
                   };
                 }
                 if (ov.type === 'graphic_asset' && typeof ov.src === 'string' && ov.src.startsWith('/assets/')) {
-                  const rel = ov.src.replace(/^\/+/, '');
-                  const pubPath = path.resolve(ROOT_DIR, 'public', rel);
-                  const distPath = path.resolve(ROOT_DIR, 'dist', rel);
-                  const resolved = fs.existsSync(pubPath) ? pubPath : fs.existsSync(distPath) ? distPath : ov.src;
-                  return { ...ov, abs_path: resolved };
+                  const resolved = resolveConfinedAssetPath(ROOT_DIR, ov.src);
+                  return resolved ? { ...ov, abs_path: resolved } : ov;
                 }
                 return ov;
               })
@@ -357,17 +360,54 @@ function stageStoryboardForEngine(
 
 // In-memory render job store + SSE listeners
 const jobs = new Map<string, RenderJobProgress>();
+const jobCreatedAt = new Map<string, number>();
 const jobSubscribers = new Map<string, Set<Response>>();
+const MAX_CONCURRENT_RENDERS = 2;
+const JOB_RETENTION_MS = 2 * 60 * 60 * 1000;
+
+function countActiveRenderJobs(): number {
+  let active = 0;
+  for (const job of jobs.values()) {
+    if (job.stage !== 'done' && job.stage !== 'error') {
+      active++;
+    }
+  }
+  return active;
+}
+
+function pruneStaleRenderJobs(): void {
+  const cutoff = Date.now() - JOB_RETENTION_MS;
+  for (const [jobId, created] of jobCreatedAt.entries()) {
+    const job = jobs.get(jobId);
+    if (created < cutoff && (!job || job.stage === 'done' || job.stage === 'error')) {
+      jobs.delete(jobId);
+      jobCreatedAt.delete(jobId);
+      jobSubscribers.delete(jobId);
+      const dir = safeJobDir(jobId);
+      if (dir) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }
+}
 
 function emitJobUpdate(job: RenderJobProgress): void {
   jobs.set(job.jobId, job);
   const subs = jobSubscribers.get(job.jobId);
   if (!subs) return;
   const payload = `data: ${JSON.stringify(job)}\n\n`;
-  for (const res of subs) {
-    res.write(payload);
-    if (job.stage === 'done' || job.stage === 'error') {
-      res.end();
+  for (const res of Array.from(subs)) {
+    if (res.writableEnded || res.destroyed) {
+      subs.delete(res);
+      continue;
+    }
+    try {
+      res.write(payload);
+      if (job.stage === 'done' || job.stage === 'error') {
+        res.end();
+      }
+    } catch {
+      subs.delete(res);
     }
   }
   if (job.stage === 'done' || job.stage === 'error') {
@@ -389,13 +429,22 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '30mb' }));
 
-  // Vault protection: never expose proprietary engine_v43 scripts or skill packs over HTTP
+  // Baseline HTTP security headers (leave X-Frame-Options unset for AI Studio iframe)
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // Vault protection: never expose proprietary engine_v43 scripts, secrets, or server code over HTTP
   app.use((req: Request, res: Response, next) => {
-    const p = decodeURIComponent(req.path || '');
-    if (
-      /(^|\/)(engine_v43|INTEGRITY_SHA256|SKILL\.md)/i.test(p) ||
-      /\.py$/i.test(p)
-    ) {
+    const verdict = inspectVaultRequestPath(req.path || '');
+    if (verdict.malformed) {
+      res.status(400).json({ error: 'Malformed request path.' });
+      return;
+    }
+    if (verdict.blocked) {
       res.status(403).json({ error: 'Protected AvEsLuTion studio engine asset.' });
       return;
     }
@@ -608,7 +657,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
       return;
     }
 
-    const text = String(req.body?.text || '').trim();
+    const text = String(req.body?.text || '').trim().slice(0, 5000);
     if (!text) {
       res.status(400).json({ error: 'Text is required for TTS synthesis.' });
       return;
@@ -674,26 +723,30 @@ Each segment must have spoken narration text only (zero stage directions or brac
     if (scriptPath && resolvePythonBinary()) {
       const jobId = crypto.randomUUID();
       const dir = safeJobDir(jobId)!;
-      fs.mkdirSync(dir, { recursive: true });
-      const biblePath = path.join(dir, 'story_bible.json');
-      const outPath = path.join(dir, 'scout_out.json');
-      fs.writeFileSync(biblePath, JSON.stringify(bible, null, 2));
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        const biblePath = path.join(dir, 'story_bible.json');
+        const outPath = path.join(dir, 'scout_out.json');
+        fs.writeFileSync(biblePath, JSON.stringify(bible, null, 2));
 
-      const result = await runPythonScript(scriptPath, [
-        '--bible',
-        biblePath,
-        '--out',
-        outPath,
-      ]);
+        const result = await runPythonScript(scriptPath, [
+          '--bible',
+          biblePath,
+          '--out',
+          outPath,
+        ]);
 
-      if (result.code === 0 && fs.existsSync(outPath)) {
-        try {
-          const parsed = JSON.parse(fs.readFileSync(outPath, 'utf-8'));
-          res.json({ ...parsed, engineSource: 'python_reference_scout' });
-          return;
-        } catch {
-          // Fall through to deterministic v4.3 scout compiler
+        if (result.code === 0 && fs.existsSync(outPath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(outPath, 'utf-8'));
+            res.json({ ...parsed, engineSource: 'python_reference_scout' });
+            return;
+          } catch {
+            // Fall through to deterministic v4.3 scout compiler
+          }
         }
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
       }
     }
 
@@ -746,89 +799,93 @@ Each segment must have spoken narration text only (zero stage directions or brac
 
     const jobId = crypto.randomUUID();
     const dir = safeJobDir(jobId)!;
-    const spritesDir = path.join(dir, 'sprites');
-    fs.mkdirSync(spritesDir, { recursive: true });
-    const rawPath = path.join(dir, 'raw.png');
-    const cleanPath = path.join(spritesDir, 'sprite.png');
-    const sheetPath = path.join(dir, 'alpha_audit_sheet.png');
-    const cleanB64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
-    fs.writeFileSync(rawPath, Buffer.from(cleanB64, 'base64'));
+    try {
+      const spritesDir = path.join(dir, 'sprites');
+      fs.mkdirSync(spritesDir, { recursive: true });
+      const rawPath = path.join(dir, 'raw.png');
+      const cleanPath = path.join(spritesDir, 'sprite.png');
+      const sheetPath = path.join(dir, 'alpha_audit_sheet.png');
+      const cleanB64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
+      fs.writeFileSync(rawPath, Buffer.from(cleanB64, 'base64'));
 
-    const cleanArgs =
-      assetMode === 'set'
-        ? ['--mode', 'set', '--input', rawPath, '--output', cleanPath, '--lighting', lighting]
-        : [
-            '--mode',
-            'sprite',
-            '--key',
-            keyArg,
-            '--input',
-            rawPath,
-            '--output',
-            cleanPath,
-            '--tol',
-            String(tol),
-          ];
+      const cleanArgs =
+        assetMode === 'set'
+          ? ['--mode', 'set', '--input', rawPath, '--output', cleanPath, '--lighting', lighting]
+          : [
+              '--mode',
+              'sprite',
+              '--key',
+              keyArg,
+              '--input',
+              rawPath,
+              '--output',
+              cleanPath,
+              '--tol',
+              String(tol),
+            ];
 
-    const cleanRes = await runPythonScript(cleanScript, cleanArgs, undefined, dir);
-    if (cleanRes.code !== 0 || !fs.existsSync(cleanPath)) {
-      res.status(500).json({ error: 'Sealed alpha cleanup failed for this sprite.' });
-      return;
-    }
-
-    const detectedMatch = cleanRes.stdout.match(/\((chroma_green|chroma_magenta|white_smart)\)/);
-    const keyDetected =
-      detectedMatch?.[1] === 'chroma_magenta'
-        ? 'magenta'
-        : detectedMatch?.[1] === 'white_smart'
-          ? 'white'
-          : 'green';
-
-    const auditRes = await runPythonScript(
-      auditScript,
-      ['--sprites-dir', spritesDir, '--out-sheet', sheetPath],
-      undefined,
-      dir,
-    );
-
-    let auditPayload: Record<string, unknown> = {
-      passed: auditRes.code === 0,
-      status: auditRes.code === 0 ? 'PASS' : 'FAIL',
-      keyDetected,
-      rimSpillPixels: 0,
-      rimSpillPct: 0,
-      whiteHaloPct: 0,
-      eyeZonePreserved: true,
-      trappedPocketsRemoved: 0,
-      notes: ['Verified by Sealed Studio Alpha QA Engine'],
-    };
-
-    const jsonStart = auditRes.stdout.indexOf('{');
-    if (jsonStart !== -1) {
-      try {
-        const parsed = JSON.parse(auditRes.stdout.slice(jsonStart));
-        const failedFirst = Array.isArray(parsed.failed) ? parsed.failed[0] : null;
-        if (failedFirst) {
-          auditPayload = {
-            ...auditPayload,
-            passed: false,
-            status: 'FAIL',
-            rimSpillPixels: Number(failedFirst.green_spill || 0) + Number(failedFirst.magenta_spill || 0),
-            whiteHaloPct: Number(failedFirst.halo_pct || 0),
-            trappedPocketsRemoved: Number(failedFirst.trapped_pockets || 0),
-            notes: Array.isArray(failedFirst.issues) ? failedFirst.issues : auditPayload.notes,
-          };
-        }
-      } catch {
-        // keep structured fallback
+      const cleanRes = await runPythonScript(cleanScript, cleanArgs, undefined, dir);
+      if (cleanRes.code !== 0 || !fs.existsSync(cleanPath)) {
+        res.status(500).json({ error: 'Sealed alpha cleanup failed for this sprite.' });
+        return;
       }
-    }
 
-    const cleanPngBase64 = `data:image/png;base64,${fs.readFileSync(cleanPath).toString('base64')}`;
-    const auditSheetBase64 = fs.existsSync(sheetPath)
-      ? `data:image/png;base64,${fs.readFileSync(sheetPath).toString('base64')}`
-      : undefined;
-    res.json({ cleanPngBase64, auditSheetBase64, audit: auditPayload });
+      const detectedMatch = cleanRes.stdout.match(/\((chroma_green|chroma_magenta|white_smart)\)/);
+      const keyDetected =
+        detectedMatch?.[1] === 'chroma_magenta'
+          ? 'magenta'
+          : detectedMatch?.[1] === 'white_smart'
+            ? 'white'
+            : 'green';
+
+      const auditRes = await runPythonScript(
+        auditScript,
+        ['--sprites-dir', spritesDir, '--out-sheet', sheetPath],
+        undefined,
+        dir,
+      );
+
+      let auditPayload: Record<string, unknown> = {
+        passed: auditRes.code === 0,
+        status: auditRes.code === 0 ? 'PASS' : 'FAIL',
+        keyDetected,
+        rimSpillPixels: 0,
+        rimSpillPct: 0,
+        whiteHaloPct: 0,
+        eyeZonePreserved: true,
+        trappedPocketsRemoved: 0,
+        notes: ['Verified by Sealed Studio Alpha QA Engine'],
+      };
+
+      const jsonStart = auditRes.stdout.indexOf('{');
+      if (jsonStart !== -1) {
+        try {
+          const parsed = JSON.parse(auditRes.stdout.slice(jsonStart));
+          const failedFirst = Array.isArray(parsed.failed) ? parsed.failed[0] : null;
+          if (failedFirst) {
+            auditPayload = {
+              ...auditPayload,
+              passed: false,
+              status: 'FAIL',
+              rimSpillPixels: Number(failedFirst.green_spill || 0) + Number(failedFirst.magenta_spill || 0),
+              whiteHaloPct: Number(failedFirst.halo_pct || 0),
+              trappedPocketsRemoved: Number(failedFirst.trapped_pockets || 0),
+              notes: Array.isArray(failedFirst.issues) ? failedFirst.issues : auditPayload.notes,
+            };
+          }
+        } catch {
+          // keep structured fallback
+        }
+      }
+
+      const cleanPngBase64 = `data:image/png;base64,${fs.readFileSync(cleanPath).toString('base64')}`;
+      const auditSheetBase64 = fs.existsSync(sheetPath)
+        ? `data:image/png;base64,${fs.readFileSync(sheetPath).toString('base64')}`
+        : undefined;
+      res.json({ cleanPngBase64, auditSheetBase64, audit: auditPayload });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // 7. POST /api/chibi/sync-vo — Backed by vo_stitcher.py + caption_aligner.py
@@ -840,6 +897,10 @@ Each segment must have spoken narration text only (zero stage directions or brac
 
     if (!manifest || !Array.isArray(manifest.segments)) {
       res.status(400).json({ error: 'manifest.segments array is required.' });
+      return;
+    }
+    if (manifest.segments.length > 200) {
+      res.status(400).json({ error: 'manifest.segments cannot exceed 200 segments.' });
       return;
     }
 
@@ -895,6 +956,24 @@ Each segment must have spoken narration text only (zero stage directions or brac
       return;
     }
 
+    pruneStaleRenderJobs();
+    if (countActiveRenderJobs() >= MAX_CONCURRENT_RENDERS) {
+      res.status(429).json({
+        error: 'A local render is already in progress. Wait for it to finish before starting another.',
+      });
+      return;
+    }
+
+    const bounds = clampRenderBounds(storyboard.meta.duration, storyboard.meta.fps);
+    const boundedStoryboard = {
+      ...storyboard,
+      meta: {
+        ...storyboard.meta,
+        duration: bounds.duration,
+        fps: bounds.fps,
+      },
+    };
+
     const jobId = crypto.randomUUID();
     const jobDir = safeJobDir(jobId)!;
     const workDir = path.join(jobDir, 'work');
@@ -902,10 +981,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
     fs.mkdirSync(workDir, { recursive: true });
     fs.mkdirSync(outDir, { recursive: true });
 
-    const totalFrames = Math.max(
-      1,
-      Math.round((Number(storyboard.meta.duration) || 60) * (Number(storyboard.meta.fps) || 30)),
-    );
+    const totalFrames = bounds.totalFrames;
 
     const initialJob: RenderJobProgress = {
       jobId,
@@ -917,6 +993,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
       logs: ['[AvEsLuTion v4.3] Render job queued.'],
     };
     jobs.set(jobId, initialJob);
+    jobCreatedAt.set(jobId, Date.now());
 
     res.json({ jobId });
 
@@ -942,7 +1019,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
           }
         }
 
-        const stagedStoryboard = stageStoryboardForEngine(storyboard, writtenSprites, writtenSets);
+        const stagedStoryboard = stageStoryboardForEngine(boundedStoryboard, writtenSprites, writtenSets);
         const sbPath = path.join(jobDir, 'storyboard.json');
         fs.writeFileSync(sbPath, JSON.stringify(stagedStoryboard, null, 2));
 
@@ -1018,19 +1095,21 @@ Each segment must have spoken narration text only (zero stage directions or brac
         }
 
         // Otherwise stitch attached VO segment clips via vo_stitcher.py if provided
-        const audioSegs = voSegments.filter(
-          (s) => typeof s.audioDataUrl === 'string' && s.audioDataUrl.startsWith('data:'),
-        );
+        const audioSegs = voSegments
+          .filter((s) => typeof s.audioDataUrl === 'string' && s.audioDataUrl.startsWith('data:'))
+          .slice(0, 120);
         if (!fs.existsSync(masterVoPath) && audioSegs.length > 0 && voStitcherPy) {
           const manifestSegs = [];
-          for (const seg of audioSegs) {
-            const clipPath = path.join(workDir, `clip_${String(seg.id).padStart(2, '0')}.wav`);
-            if (writeDataUrlToFile(seg.audioDataUrl!, clipPath)) {
+          for (let segIdx = 0; segIdx < audioSegs.length; segIdx++) {
+            const seg = audioSegs[segIdx];
+            const safeClip = resolveSafeClipPath(workDir, seg.id, segIdx);
+            if (!safeClip) continue;
+            if (writeDataUrlToFile(seg.audioDataUrl!, safeClip.clipPath)) {
               manifestSegs.push({
-                id: seg.id,
-                audio: clipPath,
-                text: seg.text || '',
-                gap_after: Number(seg.gap_after ?? 0.25),
+                id: safeClip.safeId,
+                audio: safeClip.clipPath,
+                text: String(seg.text || ''),
+                gap_after: Math.max(0, Math.min(5, Number(seg.gap_after ?? 0.25) || 0.25)),
               });
             }
           }
@@ -1056,7 +1135,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
 
         // Create silent fallback master_vo.wav via ffmpeg if user did not attach WAVs
         if (!fs.existsSync(masterVoPath) && checkBinary('ffmpeg', ['-version'])) {
-          const dur = Math.max(5, Number(storyboard.meta.duration) || 30);
+          const dur = Math.max(5, Math.min(900, bounds.duration));
           spawnSync('ffmpeg', [
             '-y',
             '-f',
@@ -1455,6 +1534,27 @@ Each segment must have spoken narration text only (zero stage directions or brac
       return;
     }
     res.json(readWindowsPackageStatus());
+  });
+
+  // Return clean JSON 404 for unknown API routes in both dev and production
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  // Clean JSON error handler for malformed JSON bodies or oversized payloads
+  app.use((err: unknown, _req: Request, res: Response, next: (e?: unknown) => void) => {
+    if (err && typeof err === 'object') {
+      const status = Number((err as { status?: number; statusCode?: number }).status || (err as { statusCode?: number }).statusCode || 0);
+      if (status === 400 || err instanceof SyntaxError) {
+        res.status(400).json({ error: 'Invalid JSON request body.' });
+        return;
+      }
+      if (status === 413) {
+        res.status(413).json({ error: 'Request payload is too large.' });
+        return;
+      }
+    }
+    next(err);
   });
 
   // Mount Vite middleware in dev or static dist/ in production

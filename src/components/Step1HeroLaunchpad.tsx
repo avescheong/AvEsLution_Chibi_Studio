@@ -169,23 +169,22 @@ export function Step1HeroLaunchpad({
     setLoadedPackDirect(false);
     playUiClick('soft');
     try {
-      const res = await fetch('/api/ideas', {
+      const res = await fetch('/api/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          track: project.track,
-          trackLabel: customHero.trim() || 'Historical & Mythological Legends',
-          runtimeSec: format.runtimeSec,
+          track: customHero.trim() || project.track,
+          targetSeconds: format.runtimeSec,
           wpm: format.wpm,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.error || 'Direct API scout unavailable — switch to Gemini Bridge.');
-      } else if (Array.isArray(data.ideas) && data.ideas.length > 0 && data.ideas[0].storyBible) {
-        onApplyGeneratedHero(data.ideas[0]);
+      } else if (Array.isArray(data.heroes) && data.heroes.length > 0 && data.heroes[0].storyBible) {
+        onApplyGeneratedHero(data.heroes[0]);
         setLoadedPackDirect(true);
-        setStatusMsg(`Loaded "${data.ideas[0].title}" via Direct API.`);
+        setStatusMsg(`Loaded "${data.heroes[0].title}" via Direct API.`);
         playUiClick('confirm');
       }
     } catch (err) {

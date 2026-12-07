@@ -1031,7 +1031,12 @@ export async function renderEpisodeInBrowser(
         const { cx, cy } = mapOverlayCoords(ov.x, ov.y);
         const bAnim = ov.animation || 'pop';
         const animTransform = {
-          scale: bAnim === 'pop' ? timing.popScale : 1,
+          scale:
+            bAnim === 'pop'
+              ? timing.popScale
+              : bAnim === 'pulse'
+                ? 1 + Math.sin(t * 5) * 0.06
+                : 1,
           dy: bAnim === 'float' ? Math.sin(t * 3) * 6 : 0,
           rotDeg: bAnim === 'shake' ? Math.sin(t * 28) * 4.5 : 0,
         };
@@ -1154,6 +1159,7 @@ export async function renderEpisodeInBrowser(
 
     const cleanup = () => {
       if (rafId) cancelAnimationFrame(rafId);
+      options.signal?.removeEventListener('abort', onAbort);
       scheduledSources.forEach((src) => {
         try {
           src.stop();
@@ -1161,6 +1167,7 @@ export async function renderEpisodeInBrowser(
           // ignore if already stopped
         }
       });
+      audioDest?.stream.getAudioTracks().forEach((tr) => tr.stop());
       audioCtx?.close().catch(() => {});
       videoStream.getTracks().forEach((tr) => tr.stop());
     };

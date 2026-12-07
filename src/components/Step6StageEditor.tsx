@@ -180,6 +180,8 @@ export function Step6StageEditor({
 
   const spriteIds = Object.keys(project.sprites);
   const setIds = Object.keys(project.sets);
+  const resolvedAddSpriteId =
+    addSpriteId && project.sprites[addSpriteId] ? addSpriteId : spriteIds[0] || '';
 
   const activeVoFile =
     project.vo.masterAudioFileName ||
@@ -810,7 +812,7 @@ export function Step6StageEditor({
                     <div className="flex gap-2 pt-1">
                       <select
                         aria-label="Choose sprite to add"
-                        value={addSpriteId}
+                        value={resolvedAddSpriteId}
                         onChange={(e) => setAddSpriteId(e.target.value)}
                         className="flex-1 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-2 py-1.5"
                       >
@@ -822,7 +824,7 @@ export function Step6StageEditor({
                       </select>
                       <button
                         type="button"
-                        onClick={() => handleAddActorToShot(addSpriteId || spriteIds[0])}
+                        onClick={() => handleAddActorToShot(resolvedAddSpriteId)}
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />

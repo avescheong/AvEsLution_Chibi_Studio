@@ -148,10 +148,17 @@ export function StageOverlayStudio({
   const activeOverlay =
     selectedOverlayIndex !== null ? overlays[selectedOverlayIndex] : undefined;
 
-  const targetSpeaker: StageActor | undefined =
+  const resolvedSpeakerIdx: number | 'free' =
     speakerIdx === 'free'
+      ? 'free'
+      : speakerIdx < activeShot.actors.length
+        ? speakerIdx
+        : 0;
+
+  const targetSpeaker: StageActor | undefined =
+    resolvedSpeakerIdx === 'free'
       ? undefined
-      : activeShot.actors[speakerIdx] || activeActor;
+      : activeShot.actors[resolvedSpeakerIdx] || activeActor;
 
   const voSuggestions = useMemo(
     () =>
@@ -283,10 +290,13 @@ export function StageOverlayStudio({
   };
 
   const handleUploadCustomSticker = (file: File) => {
+    if (!file.type.startsWith('image/') || file.size > 4 * 1024 * 1024) {
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
-      if (!dataUrl) return;
+      if (!dataUrl.startsWith('data:image/')) return;
       const baseName = file.name.replace(/\.[^.]+$/, '').slice(0, 22);
       const sticker: PropStickerOverlay = {
         type: 'prop_sticker',
@@ -833,7 +843,7 @@ export function StageOverlayStudio({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {activeShot.actors.map((act, idx) => {
-                  const selected = speakerIdx === idx;
+                  const selected = resolvedSpeakerIdx === idx;
                   return (
                     <button
                       key={`${act.id}-${idx}`}
@@ -853,7 +863,7 @@ export function StageOverlayStudio({
                   type="button"
                   onClick={() => handleSelectSpeaker('free')}
                   className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-                    speakerIdx === 'free'
+                    resolvedSpeakerIdx === 'free'
                       ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-500 dark:text-slate-400'
                   }`}

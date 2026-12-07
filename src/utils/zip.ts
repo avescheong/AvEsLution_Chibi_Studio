@@ -126,22 +126,26 @@ export function buildZipArchive(entries: ZipFileEntry[]): Uint8Array {
 }
 
 export function dataUrlToBytes(dataUrl: string): Uint8Array | null {
-  const commaIdx = dataUrl.indexOf(',');
-  if (commaIdx === -1) return null;
-  const meta = dataUrl.slice(0, commaIdx);
-  const payload = dataUrl.slice(commaIdx + 1);
-  if (meta.includes(';base64')) {
-    const binary =
-      typeof atob === 'function'
-        ? atob(payload)
-        : Buffer.from(payload, 'base64').toString('binary');
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const meta = dataUrl.slice(0, commaIdx);
+    const payload = dataUrl.slice(commaIdx + 1);
+    if (meta.includes(';base64')) {
+      const binary =
+        typeof atob === 'function'
+          ? atob(payload)
+          : Buffer.from(payload, 'base64').toString('binary');
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
     }
-    return bytes;
+    return new TextEncoder().encode(decodeURIComponent(payload));
+  } catch {
+    return null;
   }
-  return new TextEncoder().encode(decodeURIComponent(payload));
 }
 
 export function buildGeminiWebchatPrompt(project: ChibiProject): string {
@@ -175,6 +179,20 @@ function guessAudioExt(fileName?: string, dataUrl?: string): string {
   if (fromMime === 'mpeg') return 'mp3';
   if (fromMime === 'x-wav' || fromMime === 'wave') return 'wav';
   return fromMime || 'wav';
+}
+
+function guessImageExt(dataUrl: string): string {
+  const fromMime = dataUrl.match(/^data:image\/([a-z0-9+.-]+)/i)?.[1]?.toLowerCase();
+  if (fromMime === 'jpeg' || fromMime === 'jpg') return 'jpg';
+  if (fromMime === 'webp') return 'webp';
+  if (fromMime === 'svg+xml') return 'svg';
+  return 'png';
+}
+
+function sanitizeZipFileSegment(name: string, fallback: string): string {
+  const base = name.replace(/\\/g, '/').split('/').pop() || '';
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
+  return cleaned || fallback;
 }
 
 export function buildProjectZipBundle(project: ChibiProject): {
@@ -236,7 +254,9 @@ export function buildProjectZipBundle(project: ChibiProject): {
     if (src) {
       const bin = dataUrlToBytes(src);
       if (bin) {
-        entries.push({ name: `sprites/${id}.png`, data: bin });
+        const safeId = sanitizeZipFileSegment(id, 'sprite');
+        const ext = guessImageExt(src);
+        entries.push({ name: `sprites/${safeId}.${ext}`, data: bin });
       }
     }
   }
@@ -245,26 +265,35 @@ export function buildProjectZipBundle(project: ChibiProject): {
     if (setAsset.dataUrl) {
       const bin = dataUrlToBytes(setAsset.dataUrl);
       if (bin) {
-        entries.push({ name: `sets/${id}.png`, data: bin });
+        const safeId = sanitizeZipFileSegment(id, 'scene');
+        const ext = guessImageExt(setAsset.dataUrl);
+        entries.push({ name: `sets/${safeId}.${ext}`, data: bin });
       }
     }
   }
 
-  if (project.vo.masterAudioDataUrl) {
-    const bin = dataUrlToBytes(project.vo.masterAudioDataUrl);
+  const masterVoDataUrl = project.vo.masterAudioDataUrl;
+  if (masterVoDataUrl) {
+    const bin = dataUrlToBytes(masterVoDataUrl);
     if (bin) {
-      const ext = guessAudioExt(project.vo.masterAudioFileName, project.vo.masterAudioDataUrl);
+      const ext = guessAudioExt(project.vo.masterAudioFileName, masterVoDataUrl);
       entries.push({ name: `vo/master_voiceover.${ext}`, data: bin });
     }
   }
 
+  const usedVoNames = new Set(entries.map((e) => e.name));
   for (const seg of project.vo.segments) {
-    if (seg.audioDataUrl) {
+    // Skip segments that simply mirror the unified masterAudioDataUrl to avoid doubling ZIP size
+    if (seg.audioDataUrl && seg.audioDataUrl !== masterVoDataUrl) {
       const bin = dataUrlToBytes(seg.audioDataUrl);
       if (bin) {
-        const fname = seg.audioFileName || `seg_${String(seg.id).padStart(2, '0')}.wav`;
-        const normalized = fname.startsWith('vo/') ? fname : `vo/${fname}`;
-        entries.push({ name: normalized, data: bin });
+        const fallbackName = `seg_${String(seg.id).padStart(2, '0')}.${guessAudioExt(seg.audioFileName, seg.audioDataUrl)}`;
+        const safeName = sanitizeZipFileSegment(seg.audioFileName || fallbackName, fallbackName);
+        const normalized = `vo/${safeName}`;
+        if (!usedVoNames.has(normalized)) {
+          usedVoNames.add(normalized);
+          entries.push({ name: normalized, data: bin });
+        }
       }
     }
   }

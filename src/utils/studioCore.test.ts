@@ -47,7 +47,13 @@ import {
   getPythonCandidates,
   shouldIncludeInWindowsOfflinePackage,
 } from './windowsOfflinePackager';
-import { buildCaptionsSrt, buildProjectZipBundle, buildZipArchive, crc32 } from './zip';
+import { buildCaptionsSrt, buildProjectZipBundle, buildZipArchive, crc32, dataUrlToBytes } from './zip';
+import {
+  clampRenderBounds,
+  inspectVaultRequestPath,
+  resolveConfinedAssetPath,
+  resolveSafeClipPath,
+} from './serverSecurity';
 import {
   auditBridgeExportSafety,
   buildBatchArtPrompts,
@@ -84,6 +90,7 @@ import {
 import { buildManualGridCells, detectContactSheetGrid } from './gridSlicer';
 import {
   createBlankProjectFromPreset,
+  createHerculesSampleProject,
   HERCULES_STORY_BIBLE,
   HERCULES_VO_SEGMENTS,
 } from '../data/sampleProjects';
@@ -1754,5 +1761,137 @@ test('Windows offline packager resolves win32/posix Python, blocks secrets/scrat
   assert.equal(zipBuf.readUInt16LE(8), 8);
   assert.ok(zipBuf.length < textPayload.length, 'DEFLATE should compress repetitive text payload');
 });
+
+test('serverSecurity: vault path inspection blocks traversal, dotfiles, double-encoding, and malformed URLs', () => {
+  // Normal routes pass
+  assert.deepEqual(inspectVaultRequestPath('/'), { malformed: false, blocked: false, normalizedPath: '/' });
+  assert.deepEqual(inspectVaultRequestPath('/api/health'), {
+    malformed: false,
+    blocked: false,
+    normalizedPath: '/api/health',
+  });
+  assert.equal(inspectVaultRequestPath('/.env.example').blocked, false);
+
+  // Malformed percent-encoding returns malformed: true (400 instead of 500 crash)
+  const badPct = inspectVaultRequestPath('/%E0%A4%A');
+  assert.equal(badPct.malformed, true);
+  assert.equal(badPct.blocked, true);
+
+  // Proprietary engine, nested encoding, backslashes, secrets, server code, and offline releases are blocked
+  for (const blockedPath of [
+    '/engine_v43/scripts/engine.py',
+    '/%2565ngine_v43/scripts/engine.py',
+    '/\\engine_v43\\SKILL.md',
+    '/INTEGRITY_SHA256',
+    '/.env',
+    '/.env.local',
+    '/.git/config',
+    '/server.ts',
+    '/server.cjs',
+    '/package.json',
+    '/release_windows_offline/AvEsLuTion_Chibi_Studio_Windows_Offline.zip',
+    '/anything/script.py',
+  ]) {
+    const res = inspectVaultRequestPath(blockedPath);
+    assert.equal(res.blocked, true, `Expected ${blockedPath} to be blocked`);
+  }
+});
+
+test('serverSecurity: resolveConfinedAssetPath confines /assets/ lookups and blocks traversal', () => {
+  const rootDir = '/workspace/app';
+  const existing = new Set([
+    path.resolve(rootDir, 'public', 'assets', 'fx', 'pow.png'),
+    path.resolve(rootDir, 'dist', 'assets', 'fx', 'boom.png'),
+    path.resolve(rootDir, '.env'),
+  ]);
+  const existsFn = (p: string) => existing.has(p);
+
+  assert.equal(
+    resolveConfinedAssetPath(rootDir, '/assets/fx/pow.png', existsFn),
+    path.resolve(rootDir, 'public', 'assets', 'fx', 'pow.png'),
+  );
+  assert.equal(
+    resolveConfinedAssetPath(rootDir, '/assets/fx/boom.png', existsFn),
+    path.resolve(rootDir, 'dist', 'assets', 'fx', 'boom.png'),
+  );
+
+  // Path traversal attempts must return null even if target exists
+  assert.equal(resolveConfinedAssetPath(rootDir, '/assets/../../.env', existsFn), null);
+  assert.equal(resolveConfinedAssetPath(rootDir, '/assets/..\\..\\.env', existsFn), null);
+  assert.equal(resolveConfinedAssetPath(rootDir, '/assets/fx/pow.png\0.txt', existsFn), null);
+  assert.equal(resolveConfinedAssetPath(rootDir, '/etc/passwd', existsFn), null);
+});
+
+test('serverSecurity: clampRenderBounds and resolveSafeClipPath enforce safe upper bounds and workDir confinement', () => {
+  const clamped = clampRenderBounds(9999999, 500);
+  assert.equal(clamped.duration, 900);
+  assert.equal(clamped.fps, 60);
+  assert.equal(clamped.totalFrames, 54000);
+
+  const fallback = clampRenderBounds('not-a-number', undefined);
+  assert.equal(fallback.duration, 60);
+  assert.equal(fallback.fps, 30);
+
+  const workDir = '/tmp/aveslution-job/work';
+  const safe = resolveSafeClipPath(workDir, '../../evil', 2);
+  assert.ok(safe);
+  assert.equal(safe.safeId, 3);
+  assert.equal(safe.clipPath, path.resolve(workDir, 'clip_03.wav'));
+  assert.ok(safe.clipPath.startsWith(path.resolve(workDir) + path.sep));
+});
+
+test('zip export: handles malformed data URLs safely, preserves true image extensions, sanitizes names, and deduplicates master VO', () => {
+  assert.equal(dataUrlToBytes('data:text/plain,%E0%A4%A'), null);
+  assert.equal(dataUrlToBytes('not-a-data-url'), null);
+
+  const proj = createHerculesSampleProject();
+  const fakeJpg = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64')}`;
+  const fakePng = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}`;
+  const fakeMp3 = `data:audio/mpeg;base64,${Buffer.from('ID3fakevo').toString('base64')}`;
+
+  proj.sets = {
+    '../evil_scene': {
+      id: '../evil_scene',
+      name: 'Evil Scene',
+      lighting: 'day',
+      source: 'uploaded',
+      dataUrl: fakeJpg,
+    },
+  };
+  proj.sprites = {
+    hero_idle: {
+      id: 'hero_idle',
+      label: 'Hero',
+      source: 'uploaded',
+      cleanDataUrl: fakePng,
+      config: DEFAULT_ALPHA_CONFIG,
+      audit: {
+        passed: true,
+        status: 'PASS',
+        keyDetected: 'green',
+        rimSpillPixels: 0,
+        rimSpillPct: 0,
+        whiteHaloPct: 0,
+        eyeZonePreserved: true,
+        trappedPocketsRemoved: 0,
+        notes: [],
+      },
+    },
+  };
+  proj.vo.masterAudioDataUrl = fakeMp3;
+  proj.vo.masterAudioFileName = 'master.mp3';
+  // Mirror masterAudioDataUrl onto segment 0 (matching App.tsx upload behavior)
+  proj.vo.segments[0].audioDataUrl = fakeMp3;
+  proj.vo.segments[0].audioFileName = '../../dup.mp3';
+
+  const bundle = buildProjectZipBundle(proj);
+  assert.equal(bundle.sealed, true);
+  assert.ok(bundle.fileNames.includes('sets/evil_scene.jpg'), 'JPEG set should keep .jpg extension and sanitized name');
+  assert.ok(bundle.fileNames.includes('sprites/hero_idle.png'), 'PNG sprite should keep .png extension');
+  assert.ok(bundle.fileNames.includes('vo/master_voiceover.mp3'), 'Master VO should be included once');
+  const voFiles = bundle.fileNames.filter((n) => n.startsWith('vo/'));
+  assert.equal(voFiles.length, 1, 'Mirrored master VO on segment 0 must not be duplicated in ZIP');
+});
+
 
 
