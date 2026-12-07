@@ -32,6 +32,56 @@ export function isValidDriveFileId(rawId: string): boolean {
 }
 
 /**
+ * Validates a Google Drive root folder selector: either 'root' (My Drive) or a valid Drive folder ID.
+ */
+export function isValidDriveRootFolderId(rawId: string): boolean {
+  if (typeof rawId !== 'string') return false;
+  const trimmed = rawId.trim();
+  return trimmed === 'root' || isValidDriveFileId(trimmed);
+}
+
+/**
+ * Extracts a valid Google Drive folder ID from either a raw ID, 'root', or a Drive folder URL.
+ * Returns null if the input is malformed or not a valid Drive folder reference.
+ */
+export function parseDriveFolderId(input: string): string | null {
+  if (typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (trimmed === 'root') return 'root';
+  if (isValidDriveFileId(trimmed)) return trimmed;
+
+  // Match https://drive.google.com/drive/folders/<ID> or /u/0/folders/<ID>
+  const folderUrlMatch = trimmed.match(
+    /^https?:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([a-zA-Z0-9_-]{10,128})(?:[/?#].*)?$/i,
+  );
+  if (folderUrlMatch && isValidDriveFileId(folderUrlMatch[1])) {
+    return folderUrlMatch[1];
+  }
+  // Match ?id=<ID> style Drive open links
+  const openUrlMatch = trimmed.match(
+    /^https?:\/\/drive\.google\.com\/open\?(?:.*&)?id=([a-zA-Z0-9_-]{10,128})(?:&.*|#.*)?$/i,
+  );
+  if (openUrlMatch && isValidDriveFileId(openUrlMatch[1])) {
+    return openUrlMatch[1];
+  }
+  return null;
+}
+
+/**
+ * Sanitizes a user-provided Google Drive folder name (1–80 chars, strips path separators/control chars).
+ */
+export function sanitizeDriveFolderName(raw: string): string {
+  const cleaned = String(raw || '')
+    .replace(/[\u0000-\u001f\u007f/\\<>:"|?*]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  if (!cleaned || cleaned === '.' || cleaned === '..') return '';
+  return cleaned;
+}
+
+/**
  * Enforces Graft Rule 6 raw Drive upload MIME hygiene so Google Drive preserves
  * raw bytes and extensions instead of auto-converting Markdown/HTML/TOML.
  */

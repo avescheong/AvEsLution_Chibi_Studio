@@ -68,9 +68,8 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
     PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/check_env.py
     ```
 - **Optional (Google Drive Sync & Direct API mode)**:
-  - Copy `.env.example` to `.env`.
-  - In the browser, click **Drive** (or **Projects → Google Drive**) to sign in with Google.
-  - For headless self-hosted servers, configure `GOOGLE_SERVICE_ACCOUNT_JSON` (or `GOOGLE_APPLICATION_CREDENTIALS`) and `GOOGLE_DRIVE_ROOT_FOLDER_ID`.
+  - In the browser, click **Drive** (or **Projects → Google Drive**) to sign in with Google, then use **Change Folder** to browse your Drive, create a new studio folder, or paste any Drive folder link as your starting workspace — no `.env` editing required.
+  - For headless self-hosted servers, copy `.env.example` to `.env` and uncomment `GOOGLE_SERVICE_ACCOUNT_JSON` (or `GOOGLE_APPLICATION_CREDENTIALS`) and optionally `GOOGLE_DRIVE_ROOT_FOLDER_ID`.
   - For optional Direct Gemini API mode, set `GEMINI_API_KEY`. *(Not required for default Gemini Bridge mode.)*
 
 ### Local Development

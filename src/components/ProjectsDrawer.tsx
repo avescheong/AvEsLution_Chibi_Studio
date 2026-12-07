@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
+  ChevronRight,
   Cloud,
   CloudUpload,
   Copy,
   Download,
+  Folder,
   FolderOpen,
+  FolderPlus,
   Loader2,
   LogOut,
   Play,
@@ -19,6 +23,12 @@ import {
 import type { ChibiProject, DriveEpisodeSummary, HeroTrack } from '../types/studio';
 import { CURATED_HERO_TRACKS } from '../data/sampleProjects';
 import { playUiClick } from '../utils/sfx';
+import {
+  browseDriveFoldersClient,
+  type DriveFolderBrowseResult,
+  type DriveRootFolderPref,
+} from '../utils/driveStorage';
+import { parseDriveFolderId, sanitizeDriveFolderName } from '../utils/episodeManifest';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface ProjectsDrawerProps {
@@ -41,7 +51,10 @@ interface ProjectsDrawerProps {
   driveConnected?: boolean;
   driveAuthMode?: 'bearer_oauth' | 'service_account' | 'none';
   driveUserEmail?: string | null;
+  driveRootFolderId?: string | null;
   driveRootFolderName?: string | null;
+  driveFolderAccessible?: boolean;
+  driveHasCustomFolder?: boolean;
   driveEpisodes?: DriveEpisodeSummary[];
   driveLoading?: boolean;
   driveSyncing?: boolean;
@@ -51,6 +64,13 @@ interface ProjectsDrawerProps {
   onRefreshDriveEpisodes?: () => void;
   onOpenDriveEpisode?: (slug: string) => void;
   onSyncActiveToDrive?: () => void;
+  onSelectDriveFolder?: (folder: DriveRootFolderPref | null) => void;
+  onRequestCreateDriveFolder?: (
+    name: string,
+    parentId: string,
+    parentName: string,
+    onCreated?: () => void,
+  ) => void;
 }
 
 export function ProjectsDrawer({
@@ -72,7 +92,10 @@ export function ProjectsDrawer({
   driveConnected = false,
   driveAuthMode = 'none',
   driveUserEmail = null,
+  driveRootFolderId = null,
   driveRootFolderName = null,
+  driveFolderAccessible = true,
+  driveHasCustomFolder = false,
   driveEpisodes = [],
   driveLoading = false,
   driveSyncing = false,
@@ -82,15 +105,56 @@ export function ProjectsDrawer({
   onRefreshDriveEpisodes,
   onOpenDriveEpisode,
   onSyncActiveToDrive,
+  onSelectDriveFolder,
+  onRequestCreateDriveFolder,
 }: ProjectsDrawerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<'local' | 'drive'>(initialTab);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
+  const [folderTrail, setFolderTrail] = useState<Array<{ id: string; name: string }>>([
+    { id: 'root', name: 'My Drive' },
+  ]);
+  const [browseData, setBrowseData] = useState<DriveFolderBrowseResult | null>(null);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseError, setBrowseError] = useState<string | null>(null);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [manualFolderInput, setManualFolderInput] = useState('');
+  const [manualFolderError, setManualFolderError] = useState<string | null>(null);
+
+  const loadFolderLevel = useCallback(async (parentId: string) => {
+    setBrowseLoading(true);
+    setBrowseError(null);
+    try {
+      const result = await browseDriveFoldersClient(parentId);
+      setBrowseData(result);
+    } catch (err) {
+      setBrowseError(err instanceof Error ? err.message : 'Unable to load Drive folders.');
+    } finally {
+      setBrowseLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (open) {
       setActiveTab(initialTab);
+    } else {
+      setFolderPickerOpen(false);
     }
   }, [open, initialTab]);
+
+  // Automatically open folder chooser if user signed in but default folder isn't accessible
+  useEffect(() => {
+    if (open && activeTab === 'drive' && driveConnected && !driveFolderAccessible) {
+      setFolderPickerOpen(true);
+    }
+  }, [open, activeTab, driveConnected, driveFolderAccessible]);
+
+  useEffect(() => {
+    if (folderPickerOpen && driveConnected) {
+      const current = folderTrail[folderTrail.length - 1] || { id: 'root', name: 'My Drive' };
+      void loadFolderLevel(current.id);
+    }
+  }, [folderPickerOpen, driveConnected, folderTrail, loadFolderLevel]);
 
   useEffect(() => {
     if (!open) return;
@@ -261,9 +325,9 @@ export function ProjectsDrawer({
                         }`}
                         aria-hidden="true"
                       />
-                      <span>
+                      <span className="truncate">
                         {driveConnected
-                          ? driveRootFolderName || 'AvEsLuTion_Chibi_Studio'
+                          ? driveRootFolderName || 'Choose Starting Drive Folder'
                           : 'Closed-Loop Google Drive Workspace'}
                       </span>
                     </div>
@@ -271,8 +335,8 @@ export function ProjectsDrawer({
                       {driveConnected
                         ? driveAuthMode === 'service_account'
                           ? 'Connected via self-hosted Service Account. Sync episodes & renders directly to Drive.'
-                          : `Signed in${driveUserEmail ? ` as ${driveUserEmail}` : ''}. Open, edit, and save lightweight episode manifests.`
-                        : 'Sign in with Google to browse episodes/, open AI-generated drafts, and save updated manifests & renders back to Drive.'}
+                          : `Signed in${driveUserEmail ? ` as ${driveUserEmail}` : ''}. Pick any folder in your Drive to store episodes and renders.`
+                        : 'Sign in with Google to choose any starting folder in your Drive, open AI-generated drafts, and save manifests & renders.'}
                     </p>
                   </div>
                   {driveConnected && driveAuthMode === 'bearer_oauth' && onDriveSignOut && (
@@ -298,43 +362,283 @@ export function ProjectsDrawer({
                     label="Sign in with Google"
                   />
                 ) : (
-                  <div className="flex items-center gap-2">
-                    {onSyncActiveToDrive && (
-                      <button
-                        type="button"
-                        disabled={driveSyncing}
-                        onClick={() => {
-                          playUiClick('confirm');
-                          onSyncActiveToDrive();
-                        }}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 disabled:opacity-60 transition-colors cursor-pointer"
-                      >
-                        {driveSyncing ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <div className="space-y-2.5">
+                    {/* Active Starting Folder Selector Row */}
+                    {onSelectDriveFolder && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-950/60">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FolderOpen
+                            className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                              Starting Folder
+                            </div>
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {driveRootFolderName ||
+                                (driveRootFolderId === 'root' ? 'My Drive' : 'Select a folder…')}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playUiClick('soft');
+                            setFolderTrail([{ id: 'root', name: 'My Drive' }]);
+                            setFolderPickerOpen((prev) => !prev);
+                          }}
+                          className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+                        >
+                          {folderPickerOpen ? 'Hide' : 'Change Folder'}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Interactive Drive Folder Browser & Creator */}
+                    {folderPickerOpen && onSelectDriveFolder && (
+                      <div className="p-3 rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-white dark:bg-slate-950/80 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {folderTrail.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playUiClick('soft');
+                                  setFolderTrail((prev) => prev.slice(0, -1));
+                                }}
+                                aria-label="Go up one folder"
+                                className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                              >
+                                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                            <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {folderTrail[folderTrail.length - 1]?.name || 'My Drive'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playUiClick('confirm');
+                              const curr = folderTrail[folderTrail.length - 1] || {
+                                id: 'root',
+                                name: 'My Drive',
+                              };
+                              onSelectDriveFolder({ id: curr.id, name: curr.name });
+                              setFolderPickerOpen(false);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-bold rounded-md bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white shrink-0 cursor-pointer"
+                          >
+                            Use This Folder
+                          </button>
+                        </div>
+
+                        {/* Folder List */}
+                        <div className="max-h-44 overflow-y-auto studio-scroll divide-y divide-slate-100 dark:divide-slate-800/80 border border-slate-200/80 dark:border-slate-800 rounded-lg">
+                          {browseLoading ? (
+                            <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              <span>Loading folders…</span>
+                            </div>
+                          ) : browseError ? (
+                            <div className="p-3 text-[11px] text-rose-600 dark:text-rose-400">
+                              {browseError}
+                            </div>
+                          ) : !browseData || browseData.folders.length === 0 ? (
+                            <div className="p-3 text-[11px] text-slate-500 text-center">
+                              No subfolders here. Click <strong>Use This Folder</strong> or create one below.
+                            </div>
+                          ) : (
+                            browseData.folders.map((folder) => {
+                              const isSelected = driveRootFolderId === folder.id;
+                              return (
+                                <div
+                                  key={folder.id}
+                                  className={`px-2.5 py-2 flex items-center justify-between gap-2 ${
+                                    isSelected
+                                      ? 'bg-amber-50/70 dark:bg-amber-950/25'
+                                      : 'hover:bg-slate-50 dark:hover:bg-slate-900/60'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      playUiClick('soft');
+                                      setFolderTrail((prev) => [
+                                        ...prev,
+                                        { id: folder.id, name: folder.name },
+                                      ]);
+                                    }}
+                                    className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                                  >
+                                    <Folder
+                                      className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="text-xs font-medium text-slate-800 dark:text-slate-100 truncate">
+                                      {folder.name}
+                                    </span>
+                                    <ChevronRight
+                                      className="w-3 h-3 text-slate-400 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      playUiClick('confirm');
+                                      onSelectDriveFolder({ id: folder.id, name: folder.name });
+                                      setFolderPickerOpen(false);
+                                    }}
+                                    className={`px-2 py-1 text-[11px] font-semibold rounded-md shrink-0 cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    }`}
+                                  >
+                                    {isSelected ? 'Active' : 'Use'}
+                                  </button>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        {/* Create New Folder Inside Current Directory */}
+                        {onRequestCreateDriveFolder && (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={newFolderName}
+                              onChange={(e) => setNewFolderName(e.target.value)}
+                              placeholder="New folder (e.g. AvEsLuTion_Chibi_Studio)"
+                              aria-label="New Google Drive folder name"
+                              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                            />
+                            <button
+                              type="button"
+                              disabled={!sanitizeDriveFolderName(newFolderName)}
+                              onClick={() => {
+                                const safeName = sanitizeDriveFolderName(newFolderName);
+                                if (!safeName) return;
+                                playUiClick('confirm');
+                                const curr = folderTrail[folderTrail.length - 1] || {
+                                  id: 'root',
+                                  name: 'My Drive',
+                                };
+                                onRequestCreateDriveFolder(safeName, curr.id, curr.name, () => {
+                                  setNewFolderName('');
+                                  setFolderPickerOpen(false);
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 shrink-0 cursor-pointer"
+                            >
+                              <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                              Create
+                            </button>
+                          </div>
                         )}
-                        <span>{driveSyncing ? 'Syncing Episode…' : 'Sync Active Episode to Drive'}</span>
-                      </button>
+
+                        {/* Or Paste a Drive Folder URL / ID */}
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={manualFolderInput}
+                              onChange={(e) => {
+                                setManualFolderInput(e.target.value);
+                                setManualFolderError(null);
+                              }}
+                              placeholder="Or paste Drive folder link / ID"
+                              aria-label="Paste Google Drive folder link or ID"
+                              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                            />
+                            <button
+                              type="button"
+                              disabled={!manualFolderInput.trim()}
+                              onClick={() => {
+                                const parsed = parseDriveFolderId(manualFolderInput);
+                                if (!parsed) {
+                                  setManualFolderError(
+                                    'Paste a valid Google Drive folder URL or folder ID.',
+                                  );
+                                  return;
+                                }
+                                playUiClick('confirm');
+                                onSelectDriveFolder({
+                                  id: parsed,
+                                  name: parsed === 'root' ? 'My Drive' : 'Selected Drive Folder',
+                                });
+                                setManualFolderInput('');
+                                setManualFolderError(null);
+                                setFolderPickerOpen(false);
+                              }}
+                              className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 shrink-0 cursor-pointer"
+                            >
+                              Set
+                            </button>
+                          </div>
+                          {manualFolderError && (
+                            <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                              {manualFolderError}
+                            </p>
+                          )}
+                          {driveHasCustomFolder && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playUiClick('soft');
+                                onSelectDriveFolder(null);
+                                setFolderPickerOpen(false);
+                              }}
+                              className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
+                            >
+                              Reset to default studio folder
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     )}
-                    {onRefreshDriveEpisodes && (
-                      <button
-                        type="button"
-                        disabled={driveLoading}
-                        onClick={() => {
-                          playUiClick('soft');
-                          onRefreshDriveEpisodes();
-                        }}
-                        aria-label="Refresh Drive episodes"
-                        title="Refresh Drive episodes"
-                        className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white cursor-pointer disabled:opacity-60"
-                      >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 ${driveLoading ? 'animate-spin' : ''}`}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    )}
+
+                    <div className="flex items-center gap-2">
+                      {onSyncActiveToDrive && driveFolderAccessible && (
+                        <button
+                          type="button"
+                          disabled={driveSyncing}
+                          onClick={() => {
+                            playUiClick('confirm');
+                            onSyncActiveToDrive();
+                          }}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          {driveSyncing ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>{driveSyncing ? 'Syncing Episode…' : 'Sync Active Episode to Drive'}</span>
+                        </button>
+                      )}
+                      {onRefreshDriveEpisodes && (
+                        <button
+                          type="button"
+                          disabled={driveLoading}
+                          onClick={() => {
+                            playUiClick('soft');
+                            onRefreshDriveEpisodes();
+                          }}
+                          aria-label="Refresh Drive episodes"
+                          title="Refresh Drive episodes"
+                          className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${driveLoading ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -346,7 +650,7 @@ export function ProjectsDrawer({
               </div>
 
               {/* Remote Episodes List */}
-              {driveConnected && (
+              {driveConnected && driveFolderAccessible && (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">

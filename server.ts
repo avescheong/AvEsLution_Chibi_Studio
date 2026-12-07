@@ -22,16 +22,24 @@ import {
   resolveSafeClipPath,
 } from './src/utils/serverSecurity.ts';
 import { stageStoryboardForEngine } from './src/utils/storyboardStaging.ts';
-import { isValidDriveFileId, sanitizeEpisodeSlug } from './src/utils/episodeManifest.ts';
+import {
+  isValidDriveFileId,
+  isValidDriveRootFolderId,
+  sanitizeDriveFolderName,
+  sanitizeEpisodeSlug,
+} from './src/utils/episodeManifest.ts';
 import { buildCaptionsSrt } from './src/utils/zip.ts';
 import {
+  createDriveFolder,
   fetchDriveAssetBinary,
   getConfiguredDriveRootFolderId,
   getDriveStatus,
   hasServiceAccountConfigured,
   listDriveEpisodes,
+  listDriveFolders,
   loadEpisodeFromDrive,
   resolveDriveAccessToken,
+  resolveEffectiveDriveRootFolderId,
   saveEpisodeToDrive,
   uploadRenderOutputsToDrive,
 } from './server/driveClient.ts';
@@ -869,6 +877,18 @@ Each segment must have spoken narration text only (zero stage directions or brac
     const requestedEpisodeSlug =
       typeof req.body?.episodeSlug === 'string' ? req.body.episodeSlug : '';
     const renderAuthHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined;
+    const rawRenderDriveRoot =
+      (typeof req.headers['x-drive-root-folder-id'] === 'string'
+        ? req.headers['x-drive-root-folder-id']
+        : typeof req.body?.driveRootFolderId === 'string'
+          ? req.body.driveRootFolderId
+          : ''
+      ).trim();
+    if (rawRenderDriveRoot && !isValidDriveRootFolderId(rawRenderDriveRoot)) {
+      res.status(400).json({ error: 'Invalid Google Drive root folder ID.' });
+      return;
+    }
+    const renderDriveRootFolderId = rawRenderDriveRoot || undefined;
 
     if (!storyboard || !storyboard.meta) {
       res.status(400).json({ error: 'Valid storyboard payload is required.' });
@@ -1351,6 +1371,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
                 outDir,
                 token: auth.token,
                 receipt,
+                rootFolderId: renderDriveRootFolderId,
               });
               if (synced.receipt) receipt = synced.receipt;
               driveUploadStatus = 'synced';
@@ -1442,23 +1463,106 @@ Each segment must have spoken narration text only (zero stage directions or brac
 
   // 9B. Google Drive Closed-Loop Sync Routes (G-01 & G-07)
   // Supports client-side Firebase Google Sign-In Bearer tokens and self-hosted Service Accounts.
+  const extractDriveRootOverride = (
+    req: Request,
+  ): { ok: true; rootFolderId?: string } | { ok: false; error: string } => {
+    const headerVal =
+      typeof req.headers['x-drive-root-folder-id'] === 'string'
+        ? req.headers['x-drive-root-folder-id'].trim()
+        : '';
+    const queryVal =
+      typeof req.query.rootFolderId === 'string' ? req.query.rootFolderId.trim() : '';
+    const bodyVal =
+      typeof req.body?.rootFolderId === 'string' ? req.body.rootFolderId.trim() : '';
+    const raw = headerVal || queryVal || bodyVal;
+    if (!raw) return { ok: true };
+    if (!isValidDriveRootFolderId(raw)) {
+      return { ok: false, error: 'Invalid Google Drive folder ID.' };
+    }
+    return { ok: true, rootFolderId: raw };
+  };
+
   app.get('/api/drive/status', async (req: Request, res: Response) => {
+    const rootCheck = extractDriveRootOverride(req);
+    if (!rootCheck.ok) {
+      res.status(400).json({ error: rootCheck.error });
+      return;
+    }
     try {
-      const status = await getDriveStatus(req.headers.authorization);
+      const status = await getDriveStatus(req.headers.authorization, rootCheck.rootFolderId);
       res.json(status);
     } catch (err) {
       res.status(500).json({
         connected: false,
         authMode: 'none',
-        rootFolderId: getConfiguredDriveRootFolderId(),
+        rootFolderId: resolveEffectiveDriveRootFolderId(rootCheck.rootFolderId),
         rootFolderName: null,
         episodeCount: 0,
+        folderAccessible: false,
         error: err instanceof Error ? err.message : 'Failed to inspect Google Drive status.',
       });
     }
   });
 
+  app.get('/api/drive/folders', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({
+          error: 'Google Drive sign-in required. Sign in with Google to browse your Drive folders.',
+        });
+        return;
+      }
+      const rawParent =
+        typeof req.query.parentId === 'string' ? req.query.parentId.trim() : 'root';
+      if (rawParent && !isValidDriveRootFolderId(rawParent)) {
+        res.status(400).json({ error: 'Invalid parent folder ID.' });
+        return;
+      }
+      const listing = await listDriveFolders(auth.token, rawParent || 'root');
+      res.json(listing);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to list Google Drive folders.',
+      });
+    }
+  });
+
+  app.post('/api/drive/folders', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({ error: 'Google Drive sign-in required.' });
+        return;
+      }
+      const rawParent =
+        typeof req.body?.parentId === 'string' && req.body.parentId.trim()
+          ? req.body.parentId.trim()
+          : 'root';
+      if (!isValidDriveRootFolderId(rawParent)) {
+        res.status(400).json({ error: 'Invalid parent folder ID.' });
+        return;
+      }
+      const safeName = sanitizeDriveFolderName(String(req.body?.name || ''));
+      if (!safeName) {
+        res.status(400).json({ error: 'Please provide a valid folder name.' });
+        return;
+      }
+      const folder = await createDriveFolder(auth.token, rawParent, safeName);
+      res.json({ folder });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to create Google Drive folder.',
+      });
+    }
+  });
+
   app.get('/api/drive/episodes', async (req: Request, res: Response) => {
+    const rootCheck = extractDriveRootOverride(req);
+    if (!rootCheck.ok) {
+      res.status(400).json({ error: rootCheck.error });
+      return;
+    }
     try {
       const auth = await resolveDriveAccessToken(req.headers.authorization);
       if (!auth) {
@@ -1467,9 +1571,9 @@ Each segment must have spoken narration text only (zero stage directions or brac
         });
         return;
       }
-      const episodes = await listDriveEpisodes(auth.token);
+      const episodes = await listDriveEpisodes(auth.token, rootCheck.rootFolderId);
       res.json({
-        rootFolderId: getConfiguredDriveRootFolderId(),
+        rootFolderId: resolveEffectiveDriveRootFolderId(rootCheck.rootFolderId),
         authMode: auth.authMode,
         episodes,
       });
@@ -1481,6 +1585,11 @@ Each segment must have spoken narration text only (zero stage directions or brac
   });
 
   app.get('/api/drive/episodes/:slug', async (req: Request, res: Response) => {
+    const rootCheck = extractDriveRootOverride(req);
+    if (!rootCheck.ok) {
+      res.status(400).json({ error: rootCheck.error });
+      return;
+    }
     try {
       const auth = await resolveDriveAccessToken(req.headers.authorization);
       if (!auth) {
@@ -1492,7 +1601,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
         res.status(400).json({ error: 'Invalid episode slug.' });
         return;
       }
-      const loaded = await loadEpisodeFromDrive(slug, auth.token);
+      const loaded = await loadEpisodeFromDrive(slug, auth.token, rootCheck.rootFolderId);
       if (!loaded) {
         res.status(404).json({ error: `Episode '${slug}' was not found in Google Drive.` });
         return;
@@ -1506,6 +1615,11 @@ Each segment must have spoken narration text only (zero stage directions or brac
   });
 
   app.post('/api/drive/episodes/:slug/save', async (req: Request, res: Response) => {
+    const rootCheck = extractDriveRootOverride(req);
+    if (!rootCheck.ok) {
+      res.status(400).json({ error: rootCheck.error });
+      return;
+    }
     try {
       const auth = await resolveDriveAccessToken(req.headers.authorization);
       if (!auth) {
@@ -1518,7 +1632,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
         res.status(400).json({ error: 'Valid episode slug and project payload are required.' });
         return;
       }
-      const saved = await saveEpisodeToDrive(slug, project, auth.token);
+      const saved = await saveEpisodeToDrive(slug, project, auth.token, rootCheck.rootFolderId);
       res.json(saved);
     } catch (err) {
       res.status(502).json({
@@ -1555,6 +1669,11 @@ Each segment must have spoken narration text only (zero stage directions or brac
   });
 
   app.post('/api/drive/episodes/:slug/upload-render/:jobId', async (req: Request, res: Response) => {
+    const rootCheck = extractDriveRootOverride(req);
+    if (!rootCheck.ok) {
+      res.status(400).json({ error: rootCheck.error });
+      return;
+    }
     try {
       const auth = await resolveDriveAccessToken(req.headers.authorization);
       if (!auth) {
@@ -1576,6 +1695,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
         slug,
         outDir,
         token: auth.token,
+        rootFolderId: rootCheck.rootFolderId,
       });
       res.json(result);
     } catch (err) {

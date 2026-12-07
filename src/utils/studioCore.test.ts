@@ -60,7 +60,10 @@ import { stageStoryboardForEngine } from './storyboardStaging';
 import {
   buildEpisodeManifest,
   isValidDriveFileId,
+  isValidDriveRootFolderId,
+  parseDriveFolderId,
   resolveDriveUploadMime,
+  sanitizeDriveFolderName,
   sanitizeEpisodeSlug,
 } from './episodeManifest';
 import {
@@ -2062,6 +2065,25 @@ test('G-03 & G-01 helpers: episode manifest, Drive MIME hygiene, slug/fileId gua
   assert.equal(sanitizeEpisodeSlug('../evil/path'), 'evil_path');
   assert.equal(isValidDriveFileId('1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS'), true);
   assert.equal(isValidDriveFileId('../etc/passwd'), false);
+  assert.equal(isValidDriveRootFolderId('root'), true);
+  assert.equal(isValidDriveRootFolderId('1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS'), true);
+  assert.equal(isValidDriveRootFolderId('../root'), false);
+  assert.equal(parseDriveFolderId('root'), 'root');
+  assert.equal(
+    parseDriveFolderId('https://drive.google.com/drive/folders/1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS?usp=sharing'),
+    '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS',
+  );
+  assert.equal(
+    parseDriveFolderId('https://drive.google.com/drive/u/0/folders/1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS'),
+    '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS',
+  );
+  assert.equal(
+    parseDriveFolderId('https://drive.google.com/open?id=1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS'),
+    '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS',
+  );
+  assert.equal(parseDriveFolderId('https://evil.example.com/drive/folders/1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS'), null);
+  assert.equal(sanitizeDriveFolderName('My Chibi Studio / 2026: Episodes'), 'My Chibi Studio 2026 Episodes');
+  assert.equal(sanitizeDriveFolderName('..'), '');
   assert.equal(resolveDriveUploadMime('agent.md'), 'application/x-markdown');
   assert.equal(resolveDriveUploadMime('index.html'), 'application/octet-stream');
   assert.equal(resolveDriveUploadMime('config.toml'), 'application/toml');

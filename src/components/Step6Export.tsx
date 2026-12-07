@@ -40,7 +40,11 @@ import {
   type BrowserRenderResult,
 } from '../utils/browserVideoExporter';
 import { playUiClick } from '../utils/sfx';
-import { getDriveAccessToken, uploadRenderJobToDrive } from '../utils/driveStorage';
+import {
+  getDriveAccessToken,
+  getSelectedDriveRootFolder,
+  uploadRenderJobToDrive,
+} from '../utils/driveStorage';
 import { sanitizeEpisodeSlug } from '../utils/episodeManifest';
 import type { DriveConfirmPayload } from './DriveConfirmModal';
 
@@ -48,6 +52,7 @@ interface Step6ExportProps {
   project: ChibiProject;
   onJumpToStep: (step: number) => void;
   driveConnected?: boolean;
+  driveRootFolderName?: string | null;
   onOpenDriveConnect?: () => void;
   onRequestDriveConfirm?: (payload: DriveConfirmPayload) => void;
 }
@@ -58,6 +63,7 @@ export function Step6Export({
   project,
   onJumpToStep,
   driveConnected = false,
+  driveRootFolderName = null,
   onOpenDriveConnect,
   onRequestDriveConfirm,
 }: Step6ExportProps) {
@@ -294,6 +300,10 @@ export function Step6Export({
       if (syncToDrive && token) {
         headers.Authorization = `Bearer ${token}`;
       }
+      const selectedDriveFolder = getSelectedDriveRootFolder();
+      if (syncToDrive && selectedDriveFolder?.id) {
+        headers['X-Drive-Root-Folder-Id'] = selectedDriveFolder.id;
+      }
       const episodeSlug = sanitizeEpisodeSlug(
         project.driveSync?.slug || project.storyboard.meta.slug || project.name,
       );
@@ -378,7 +388,7 @@ export function Step6Export({
         title: 'Render & Save Outputs to Google Drive?',
         description:
           'When this local 1080p MP4 render finishes, the Studio will upload or update the rendered videos, subtitles, contact sheet, and QA receipt in your Google Drive studio folder.',
-        targetPath: `AvEsLuTion_Chibi_Studio/episodes/${episodeSlug}/output/`,
+        targetPath: `${driveRootFolderName || 'AvEsLuTion_Chibi_Studio'}/episodes/${episodeSlug}/output/`,
         affectedItems: [
           '16:9 1080p MP4 master & 9:16 Short (resumable upload)',
           '<6.4 MB Drive preview MP4 & 24-frame contact sheet',
@@ -438,7 +448,7 @@ export function Step6Export({
         title: 'Upload Finished Render to Google Drive?',
         description:
           'This will upload or overwrite the rendered video files and QA receipt in your Google Drive episode output folder.',
-        targetPath: `AvEsLuTion_Chibi_Studio/episodes/${episodeSlug}/output/`,
+        targetPath: `${driveRootFolderName || 'AvEsLuTion_Chibi_Studio'}/episodes/${episodeSlug}/output/`,
         affectedItems: [
           'Rendered MP4 video(s) & Drive preview',
           '24-frame QA contact sheet & captions.srt',

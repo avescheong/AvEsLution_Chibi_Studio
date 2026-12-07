@@ -19,9 +19,54 @@ import type {
   StoryboardV43,
 } from '../types/studio';
 import { DEFAULT_ALPHA_CONFIG } from './alphaProcessor';
-import { sanitizeEpisodeSlug } from './episodeManifest';
+import {
+  isValidDriveRootFolderId,
+  sanitizeDriveFolderName,
+  sanitizeEpisodeSlug,
+} from './episodeManifest';
 
 export const DRIVE_OAUTH_SCOPES = ['https://www.googleapis.com/auth/drive'];
+const DRIVE_ROOT_PREF_KEY = 'aveslution_drive_root_folder_v1';
+
+export interface DriveRootFolderPref {
+  id: string;
+  name: string;
+}
+
+export function getSelectedDriveRootFolder(): DriveRootFolderPref | null {
+  try {
+    const raw = localStorage.getItem(DRIVE_ROOT_PREF_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DriveRootFolderPref>;
+    if (
+      parsed &&
+      typeof parsed.id === 'string' &&
+      isValidDriveRootFolderId(parsed.id) &&
+      typeof parsed.name === 'string'
+    ) {
+      return { id: parsed.id.trim(), name: parsed.name.trim() || 'Drive Folder' };
+    }
+  } catch {
+    // ignore corrupted local preference
+  }
+  return null;
+}
+
+export function setSelectedDriveRootFolder(pref: DriveRootFolderPref | null): void {
+  try {
+    if (!pref) {
+      localStorage.removeItem(DRIVE_ROOT_PREF_KEY);
+      return;
+    }
+    if (!isValidDriveRootFolderId(pref.id)) return;
+    localStorage.setItem(
+      DRIVE_ROOT_PREF_KEY,
+      JSON.stringify({ id: pref.id.trim(), name: pref.name.trim() || 'Drive Folder' }),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -41,7 +86,13 @@ export interface DriveStatusSnapshot {
   rootFolderId: string;
   rootFolderName: string | null;
   episodeCount: number;
+  folderAccessible?: boolean;
   error?: string;
+}
+
+export interface DriveFolderBrowseResult {
+  currentFolder: { id: string; name: string; parentId: string | null };
+  folders: Array<{ id: string; name: string; modifiedTime?: string }>;
 }
 
 export function initDriveAuth(
@@ -90,6 +141,10 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
   if (cachedAccessToken) {
     headers.Authorization = `Bearer ${cachedAccessToken}`;
   }
+  const selectedRoot = getSelectedDriveRootFolder();
+  if (selectedRoot?.id) {
+    headers['X-Drive-Root-Folder-Id'] = selectedRoot.id;
+  }
   return headers;
 }
 
@@ -98,6 +153,41 @@ export async function fetchDriveStatus(): Promise<DriveStatusSnapshot> {
     headers: buildAuthHeaders(),
   });
   return (await res.json()) as DriveStatusSnapshot;
+}
+
+export async function browseDriveFoldersClient(
+  parentId = 'root',
+): Promise<DriveFolderBrowseResult> {
+  const safeParent = isValidDriveRootFolderId(parentId) ? parentId.trim() : 'root';
+  const res = await fetch(`/api/drive/folders?parentId=${encodeURIComponent(safeParent)}`, {
+    headers: buildAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not browse Google Drive folders.');
+  }
+  return data as DriveFolderBrowseResult;
+}
+
+export async function createDriveFolderClient(
+  name: string,
+  parentId = 'root',
+): Promise<{ id: string; name: string; parentId: string }> {
+  const safeName = sanitizeDriveFolderName(name);
+  if (!safeName) {
+    throw new Error('Please enter a valid folder name.');
+  }
+  const safeParent = isValidDriveRootFolderId(parentId) ? parentId.trim() : 'root';
+  const res = await fetch('/api/drive/folders', {
+    method: 'POST',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ parentId: safeParent, name: safeName }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.folder) {
+    throw new Error(data?.error || 'Could not create Google Drive folder.');
+  }
+  return data.folder as { id: string; name: string; parentId: string };
 }
 
 export async function listDriveEpisodesClient(): Promise<DriveEpisodeSummary[]> {

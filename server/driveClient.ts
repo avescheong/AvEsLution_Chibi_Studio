@@ -10,7 +10,9 @@ import type {
 import {
   buildEpisodeManifest,
   isValidDriveFileId,
+  isValidDriveRootFolderId,
   resolveDriveUploadMime,
+  sanitizeDriveFolderName,
   sanitizeEpisodeSlug,
 } from '../src/utils/episodeManifest.ts';
 import { serializeStoryBibleForEngine } from '../src/utils/chromaGuard.ts';
@@ -69,10 +71,17 @@ function loadServiceAccountCredentials(): ServiceAccountCreds | null {
 
 export function getConfiguredDriveRootFolderId(): string {
   const envId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID?.trim();
-  if (envId && isValidDriveFileId(envId)) {
+  if (envId && isValidDriveRootFolderId(envId)) {
     return envId;
   }
   return DEFAULT_DRIVE_ROOT_FOLDER_ID;
+}
+
+export function resolveEffectiveDriveRootFolderId(override?: string | null): string {
+  if (typeof override === 'string' && override.trim() && isValidDriveRootFolderId(override.trim())) {
+    return override.trim();
+  }
+  return getConfiguredDriveRootFolderId();
 }
 
 export function hasServiceAccountConfigured(): boolean {
@@ -380,15 +389,19 @@ function decodeDataUrlBuffer(dataUrl: string): { buffer: Buffer; mime: string } 
   }
 }
 
-export async function getDriveStatus(authHeader?: string): Promise<{
+export async function getDriveStatus(
+  authHeader?: string,
+  rootFolderIdOverride?: string | null,
+): Promise<{
   connected: boolean;
   authMode: 'bearer_oauth' | 'service_account' | 'none';
   rootFolderId: string;
   rootFolderName: string | null;
   episodeCount: number;
+  folderAccessible: boolean;
   error?: string;
 }> {
-  const rootFolderId = getConfiguredDriveRootFolderId();
+  const rootFolderId = resolveEffectiveDriveRootFolderId(rootFolderIdOverride);
   let resolved: { token: string; authMode: 'bearer_oauth' | 'service_account' } | null = null;
   try {
     resolved = await resolveDriveAccessToken(authHeader);
@@ -399,6 +412,7 @@ export async function getDriveStatus(authHeader?: string): Promise<{
       rootFolderId,
       rootFolderName: null,
       episodeCount: 0,
+      folderAccessible: false,
       error: err instanceof Error ? err.message : 'Drive authentication failed.',
     };
   }
@@ -410,6 +424,7 @@ export async function getDriveStatus(authHeader?: string): Promise<{
       rootFolderId,
       rootFolderName: null,
       episodeCount: 0,
+      folderAccessible: false,
     };
   }
 
@@ -419,7 +434,7 @@ export async function getDriveStatus(authHeader?: string): Promise<{
       resolved.token,
     );
     const episodesFolder = await findChildByName(
-      rootFolderId,
+      rootMeta.id || rootFolderId,
       'episodes',
       resolved.token,
       DRIVE_FOLDER_MIME,
@@ -430,24 +445,119 @@ export async function getDriveStatus(authHeader?: string): Promise<{
     return {
       connected: true,
       authMode: resolved.authMode,
-      rootFolderId,
-      rootFolderName: rootMeta.name || 'AvEsLuTion_Chibi_Studio',
+      rootFolderId: rootFolderId === 'root' ? 'root' : rootMeta.id || rootFolderId,
+      rootFolderName:
+        rootFolderId === 'root' ? 'My Drive' : rootMeta.name || 'AvEsLuTion_Chibi_Studio',
       episodeCount: epFolders.length,
+      folderAccessible: true,
     };
   } catch (err) {
-    return {
-      connected: false,
-      authMode: resolved.authMode,
-      rootFolderId,
-      rootFolderName: null,
-      episodeCount: 0,
-      error: err instanceof Error ? err.message : 'Unable to reach Google Drive root folder.',
-    };
+    // If the user's token works on My Drive ('root'), keep them connected so they can pick a folder!
+    try {
+      await driveJsonFetch<DriveFileMeta>(
+        `${DRIVE_API_BASE}/files/root?fields=id,name`,
+        resolved.token,
+      );
+      return {
+        connected: true,
+        authMode: resolved.authMode,
+        rootFolderId,
+        rootFolderName: null,
+        episodeCount: 0,
+        folderAccessible: false,
+        error: 'Choose or create a starting folder in your Google Drive below.',
+      };
+    } catch {
+      return {
+        connected: false,
+        authMode: resolved.authMode,
+        rootFolderId,
+        rootFolderName: null,
+        episodeCount: 0,
+        folderAccessible: false,
+        error: err instanceof Error ? err.message : 'Unable to reach Google Drive.',
+      };
+    }
   }
 }
 
-export async function listDriveEpisodes(token: string): Promise<DriveEpisodeSummary[]> {
-  const rootFolderId = getConfiguredDriveRootFolderId();
+export interface DriveFolderItem {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+}
+
+export async function listDriveFolders(
+  token: string,
+  parentIdRaw?: string | null,
+): Promise<{
+  currentFolder: { id: string; name: string; parentId: string | null };
+  folders: DriveFolderItem[];
+}> {
+  const parentId =
+    parentIdRaw && isValidDriveRootFolderId(parentIdRaw) ? parentIdRaw.trim() : 'root';
+
+  const currentMeta = await driveJsonFetch<DriveFileMeta & { parents?: string[] }>(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(parentId)}?fields=id,name,parents&supportsAllDrives=true`,
+    token,
+  );
+  const queryParentId = parentId === 'root' ? 'root' : currentMeta.id || parentId;
+  const clauses = [
+    `'${escapeDriveQuery(queryParentId)}' in parents`,
+    `mimeType = '${DRIVE_FOLDER_MIME}'`,
+    'trashed = false',
+  ];
+  const params = new URLSearchParams({
+    q: clauses.join(' and '),
+    fields: 'files(id,name,modifiedTime)',
+    orderBy: 'name',
+    pageSize: '100',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true',
+  });
+  const data = await driveJsonFetch<{ files?: DriveFolderItem[] }>(
+    `${DRIVE_API_BASE}/files?${params.toString()}`,
+    token,
+  );
+
+  return {
+    currentFolder: {
+      id: parentId === 'root' ? 'root' : currentMeta.id || parentId,
+      name: parentId === 'root' ? 'My Drive' : currentMeta.name || 'Folder',
+      parentId: parentId === 'root' ? null : currentMeta.parents?.[0] || 'root',
+    },
+    folders: (data.files || []).map((f) => ({
+      id: f.id,
+      name: f.name,
+      modifiedTime: f.modifiedTime,
+    })),
+  };
+}
+
+export async function createDriveFolder(
+  token: string,
+  parentIdRaw: string | null | undefined,
+  folderNameRaw: string,
+): Promise<{ id: string; name: string; parentId: string }> {
+  const parentId =
+    parentIdRaw && isValidDriveRootFolderId(parentIdRaw) ? parentIdRaw.trim() : 'root';
+  const safeName = sanitizeDriveFolderName(folderNameRaw);
+  if (!safeName) {
+    throw new Error('Please enter a valid folder name.');
+  }
+  const created = await ensureSubfolder(parentId, safeName, token);
+  return {
+    id: created.id,
+    name: created.name || safeName,
+    parentId,
+  };
+}
+
+export async function listDriveEpisodes(
+  token: string,
+  rootFolderIdOverride?: string | null,
+): Promise<DriveEpisodeSummary[]> {
+  const rootFolderId = resolveEffectiveDriveRootFolderId(rootFolderIdOverride);
   const episodesFolder = await ensureSubfolder(rootFolderId, 'episodes', token);
   const subFolders = await listChildren(episodesFolder.id, token, DRIVE_FOLDER_MIME);
 
@@ -487,6 +597,7 @@ export async function listDriveEpisodes(token: string): Promise<DriveEpisodeSumm
 export async function loadEpisodeFromDrive(
   slugRaw: string,
   token: string,
+  rootFolderIdOverride?: string | null,
 ): Promise<{
   slug: string;
   folderId: string;
@@ -504,7 +615,7 @@ export async function loadEpisodeFromDrive(
   };
 } | null> {
   const slug = sanitizeEpisodeSlug(slugRaw);
-  const rootFolderId = getConfiguredDriveRootFolderId();
+  const rootFolderId = resolveEffectiveDriveRootFolderId(rootFolderIdOverride);
   const episodesFolder = await findChildByName(rootFolderId, 'episodes', token, DRIVE_FOLDER_MIME);
   if (!episodesFolder) return null;
 
@@ -620,6 +731,7 @@ export async function saveEpisodeToDrive(
   slugRaw: string,
   project: ChibiProject,
   token: string,
+  rootFolderIdOverride?: string | null,
 ): Promise<{
   slug: string;
   folderId: string;
@@ -630,7 +742,7 @@ export async function saveEpisodeToDrive(
   manifest: EpisodeManifestV43;
 }> {
   const slug = sanitizeEpisodeSlug(slugRaw || project.storyboard.meta.slug || project.name);
-  const rootFolderId = getConfiguredDriveRootFolderId();
+  const rootFolderId = resolveEffectiveDriveRootFolderId(rootFolderIdOverride);
   const episodesFolder = await ensureSubfolder(rootFolderId, 'episodes', token);
   const epFolder = await ensureSubfolder(episodesFolder.id, slug, token);
   const [spritesFolder, setsFolder, voFolder, outputFolder] = await Promise.all([
@@ -810,13 +922,14 @@ export async function uploadRenderOutputsToDrive(options: {
   outDir: string;
   token: string;
   receipt?: RenderReceipt;
+  rootFolderId?: string | null;
 }): Promise<{
   outputFolderId: string;
   uploadedFiles: Record<string, string>;
   receipt?: RenderReceipt;
 }> {
   const slug = sanitizeEpisodeSlug(options.slug);
-  const rootFolderId = getConfiguredDriveRootFolderId();
+  const rootFolderId = resolveEffectiveDriveRootFolderId(options.rootFolderId);
   const episodesFolder = await ensureSubfolder(rootFolderId, 'episodes', options.token);
   const epFolder = await ensureSubfolder(episodesFolder.id, slug, options.token);
   const outputFolder = await ensureSubfolder(epFolder.id, 'output', options.token);

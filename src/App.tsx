@@ -38,13 +38,17 @@ import {
 } from './utils/audioSync';
 import { loadProjectsFromIdb, saveProjectsToIdb } from './utils/projectStorage';
 import {
+  createDriveFolderClient,
   fetchDriveStatus,
+  getSelectedDriveRootFolder,
   initDriveAuth,
   listDriveEpisodesClient,
   loadDriveEpisodeAsProject,
   saveProjectToDrive,
+  setSelectedDriveRootFolder,
   signInWithGoogleDrive,
   signOutGoogleDrive,
+  type DriveRootFolderPref,
 } from './utils/driveStorage';
 import { sanitizeEpisodeSlug } from './utils/episodeManifest';
 import {
@@ -209,7 +213,16 @@ export default function App() {
   const [driveConnected, setDriveConnected] = useState<boolean>(false);
   const [driveAuthMode, setDriveAuthMode] = useState<'bearer_oauth' | 'service_account' | 'none'>('none');
   const [driveUserEmail, setDriveUserEmail] = useState<string | null>(null);
-  const [driveRootFolderName, setDriveRootFolderName] = useState<string | null>(null);
+  const [driveRootFolderId, setDriveRootFolderId] = useState<string | null>(
+    () => getSelectedDriveRootFolder()?.id || null,
+  );
+  const [driveRootFolderName, setDriveRootFolderName] = useState<string | null>(
+    () => getSelectedDriveRootFolder()?.name || null,
+  );
+  const [driveFolderAccessible, setDriveFolderAccessible] = useState<boolean>(true);
+  const [driveHasCustomFolder, setDriveHasCustomFolder] = useState<boolean>(
+    () => Boolean(getSelectedDriveRootFolder()),
+  );
   const [driveEpisodes, setDriveEpisodes] = useState<DriveEpisodeSummary[]>([]);
   const [driveLoading, setDriveLoading] = useState<boolean>(false);
   const [driveSyncing, setDriveSyncing] = useState<boolean>(false);
@@ -278,13 +291,16 @@ export default function App() {
     setDriveError(null);
     try {
       const status = await fetchDriveStatus();
+      const accessible = status.folderAccessible !== false;
       setDriveConnected(Boolean(status.connected));
       setDriveAuthMode(status.authMode || 'none');
+      setDriveRootFolderId(status.rootFolderId || null);
       setDriveRootFolderName(status.rootFolderName || null);
+      setDriveFolderAccessible(accessible);
       if (status.error) {
         setDriveError(status.error);
       }
-      if (status.connected) {
+      if (status.connected && accessible) {
         const list = await listDriveEpisodesClient();
         setDriveEpisodes(list);
       } else {
@@ -308,10 +324,13 @@ export default function App() {
         setDriveUserEmail(null);
         void fetchDriveStatus()
           .then((status) => {
+            const accessible = status.folderAccessible !== false;
             setDriveConnected(Boolean(status.connected));
             setDriveAuthMode(status.authMode || 'none');
+            setDriveRootFolderId(status.rootFolderId || null);
             setDriveRootFolderName(status.rootFolderName || null);
-            if (status.connected) {
+            setDriveFolderAccessible(accessible);
+            if (status.connected && accessible) {
               return listDriveEpisodesClient().then(setDriveEpisodes).catch(() => {});
             }
             setDriveEpisodes([]);
@@ -321,6 +340,62 @@ export default function App() {
     );
     return () => unsubscribe();
   }, [refreshDriveState]);
+
+  const handleSelectDriveFolder = useCallback(
+    async (folder: DriveRootFolderPref | null) => {
+      setSelectedDriveRootFolder(folder);
+      setDriveHasCustomFolder(Boolean(folder));
+      setDriveRootFolderId(folder?.id || null);
+      setDriveRootFolderName(folder?.name || null);
+      await refreshDriveState();
+      showToast(
+        folder
+          ? `Google Drive starting folder set to "${folder.name}".`
+          : 'Reset Google Drive starting folder to default.',
+      );
+    },
+    [refreshDriveState, showToast],
+  );
+
+  const handleRequestCreateDriveFolder = useCallback(
+    (name: string, parentId: string, parentName: string, onCreated?: () => void) => {
+      setDriveConfirmRequest({
+        title: 'Create New Google Drive Folder?',
+        description: `This will create "${name}" inside "${parentName}" and set it as your starting Google Drive workspace folder.`,
+        targetPath: `${parentName}/${name}/`,
+        affectedItems: [
+          `New folder: ${name}`,
+          'Will store episodes/ manifests, assets, and rendered outputs when you sync',
+        ],
+        confirmLabel: 'Create & Use Folder',
+        onConfirm: () => {
+          setDriveConfirmRequest(null);
+          setDriveLoading(true);
+          setDriveError(null);
+          void createDriveFolderClient(name, parentId)
+            .then(async (created) => {
+              setSelectedDriveRootFolder({ id: created.id, name: created.name });
+              setDriveHasCustomFolder(true);
+              setDriveRootFolderId(created.id);
+              setDriveRootFolderName(created.name);
+              await refreshDriveState();
+              onCreated?.();
+              showToast(`Created and selected "${created.name}" in Google Drive.`);
+            })
+            .catch((err) => {
+              const msg =
+                err instanceof Error ? err.message : 'Could not create Google Drive folder.';
+              setDriveError(msg);
+              showToast(msg);
+            })
+            .finally(() => {
+              setDriveLoading(false);
+            });
+        },
+      });
+    },
+    [refreshDriveState, showToast],
+  );
 
   const handleDriveSignIn = useCallback(async () => {
     setDriveLoading(true);
@@ -429,7 +504,7 @@ export default function App() {
     setDriveConfirmRequest({
       title: 'Sync Episode to Google Drive?',
       description: `This will create or update "${activeProject.name}" in your Google Drive studio workspace using an incremental SHA-256 diff so unchanged assets are skipped.`,
-      targetPath: `AvEsLuTion_Chibi_Studio/episodes/${slug}/`,
+      targetPath: `${driveRootFolderName || 'AvEsLuTion_Chibi_Studio'}/episodes/${slug}/`,
       affectedItems: [
         'episode.manifest.json, storyboard.json, story_bible.json, vo_manifest.json & aligned_captions.json',
         `${spriteCount} cast sprite(s) in sprites/ & ${setCount} background scene(s) in sets/`,
@@ -441,7 +516,7 @@ export default function App() {
         void executeSaveActiveToDrive(activeProject);
       },
     });
-  }, [activeProject, driveConnected, executeSaveActiveToDrive]);
+  }, [activeProject, driveConnected, driveRootFolderName, executeSaveActiveToDrive]);
 
   const updateActiveProject = useCallback(
     (updater: (proj: ChibiProject) => ChibiProject) => {
@@ -1729,6 +1804,7 @@ export default function App() {
                   project={activeProject}
                   onJumpToStep={setActiveStep}
                   driveConnected={driveConnected}
+                  driveRootFolderName={driveRootFolderName}
                   onOpenDriveConnect={() => {
                     setDrawerInitialTab('drive');
                     setDrawerOpen(true);
@@ -1909,7 +1985,10 @@ export default function App() {
         driveConnected={driveConnected}
         driveAuthMode={driveAuthMode}
         driveUserEmail={driveUserEmail}
+        driveRootFolderId={driveRootFolderId}
         driveRootFolderName={driveRootFolderName}
+        driveFolderAccessible={driveFolderAccessible}
+        driveHasCustomFolder={driveHasCustomFolder}
         driveEpisodes={driveEpisodes}
         driveLoading={driveLoading}
         driveSyncing={driveSyncing}
@@ -1919,6 +1998,8 @@ export default function App() {
         onRefreshDriveEpisodes={refreshDriveState}
         onOpenDriveEpisode={handleOpenDriveEpisode}
         onSyncActiveToDrive={handleRequestSyncActiveToDrive}
+        onSelectDriveFolder={handleSelectDriveFolder}
+        onRequestCreateDriveFolder={handleRequestCreateDriveFolder}
         onSelectProject={(id) => {
           setActiveProjectId(id);
           setSelectedIdeaTitle(null);
