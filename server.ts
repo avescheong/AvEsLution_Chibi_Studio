@@ -12,7 +12,8 @@ import {
   auditVerbatimCaptions,
 } from './src/utils/captionAligner.ts';
 import {
-  WINDOWS_OFFLINE_ZIP_NAME,
+  MACOS_PORTABLE_ZIP_NAME,
+  WINDOWS_PORTABLE_ZIP_NAME,
   getPythonCandidates,
   type PythonBinarySpec,
 } from './src/utils/windowsOfflinePackager.ts';
@@ -141,6 +142,15 @@ function checkBinary(cmd: string, args: string[]): boolean {
 let cachedPythonSpec: PythonBinarySpec | null | undefined;
 function resolvePythonBinary(): PythonBinarySpec | null {
   if (cachedPythonSpec !== undefined) return cachedPythonSpec;
+  // Prefer a portable .venv inside ROOT_DIR when present (created by setup_mp4_renderer)
+  const localVenvPy =
+    process.platform === 'win32'
+      ? path.resolve(ROOT_DIR, '.venv', 'Scripts', 'python.exe')
+      : path.resolve(ROOT_DIR, '.venv', 'bin', 'python');
+  if (fs.existsSync(localVenvPy) && checkBinary(localVenvPy, ['--version'])) {
+    cachedPythonSpec = { cmd: localVenvPy, prefixArgs: [] };
+    return cachedPythonSpec;
+  }
   for (const candidate of getPythonCandidates(process.platform)) {
     if (checkBinary(candidate.cmd, [...candidate.prefixArgs, '--version'])) {
       cachedPythonSpec = candidate;
@@ -1801,122 +1811,159 @@ Each segment must have spoken narration text only (zero stage directions or brac
     }
   });
 
-  // 10. Windows Offline Studio Package (.zip) — strictly confined status, download & rebuild endpoints
-  const windowsZipPath = path.resolve(ROOT_DIR, WINDOWS_OFFLINE_ZIP_NAME);
-  const windowsManifestPath = path.resolve(ROOT_DIR, 'release_windows_offline', 'PACKAGE_MANIFEST.json');
-  const buildScriptPath = path.resolve(ROOT_DIR, 'scripts', 'build-windows-offline.mjs');
-  let activeWindowsBuild: Promise<{ ok: boolean; error?: string }> | null = null;
+  // 10. Desktop Portable Studio Packages (Windows & macOS .zip) — strictly confined status, download & rebuild endpoints
+  const createPortablePackageHandlers = (cfg: {
+    platform: 'windows' | 'macos';
+    label: string;
+    zipName: string;
+    releaseDirName: string;
+    buildScriptName: string;
+  }) => {
+    const zipPath = path.resolve(ROOT_DIR, cfg.zipName);
+    const manifestPath = path.resolve(ROOT_DIR, cfg.releaseDirName, 'PACKAGE_MANIFEST.json');
+    const buildScriptPath = path.resolve(ROOT_DIR, 'scripts', cfg.buildScriptName);
+    let activeBuild: Promise<{ ok: boolean; error?: string }> | null = null;
 
-  const readWindowsPackageStatus = () => {
-    const isConfinedZip = windowsZipPath.startsWith(ROOT_DIR + path.sep);
-    const exists = isConfinedZip && fs.existsSync(windowsZipPath);
-    if (!exists) {
+    const readStatus = () => {
+      const isConfinedZip = zipPath.startsWith(ROOT_DIR + path.sep);
+      const exists = isConfinedZip && fs.existsSync(zipPath);
+      if (!exists) {
+        return {
+          platform: cfg.platform,
+          ready: false,
+          building: Boolean(activeBuild),
+          filename: cfg.zipName,
+          sizeBytes: 0,
+          sizeMb: 0,
+          fileCount: 0,
+          builtAt: null as string | null,
+          includesSamples: ['Cleopatra VII', 'Sun Wukong'],
+          includesLocalMp4Engine: fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43')),
+          canRebuild: fs.existsSync(buildScriptPath),
+        };
+      }
+      const stat = fs.statSync(zipPath);
+      let manifest: Record<string, unknown> = {};
+      if (manifestPath.startsWith(ROOT_DIR + path.sep) && fs.existsSync(manifestPath)) {
+        try {
+          manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+        } catch {
+          manifest = {};
+        }
+      }
       return {
-        ready: false,
-        building: Boolean(activeWindowsBuild),
-        filename: WINDOWS_OFFLINE_ZIP_NAME,
-        sizeBytes: 0,
-        sizeMb: 0,
-        fileCount: 0,
-        builtAt: null as string | null,
-        includesSamples: ['Cleopatra VII', 'Sun Wukong'],
-        includesLocalMp4Engine: fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43')),
+        platform: cfg.platform,
+        ready: true,
+        building: Boolean(activeBuild),
+        filename: cfg.zipName,
+        sizeBytes: stat.size,
+        sizeMb: Number((stat.size / (1024 * 1024)).toFixed(2)),
+        fileCount: Number(manifest.fileCount || 0),
+        builtAt: typeof manifest.builtAt === 'string' ? manifest.builtAt : stat.mtime.toISOString(),
+        includesSamples: Array.isArray(manifest.includesSamples)
+          ? (manifest.includesSamples as string[])
+          : ['Cleopatra VII', 'Sun Wukong'],
+        includesLocalMp4Engine: Boolean(
+          manifest.includesLocalMp4Engine ?? fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43')),
+        ),
         canRebuild: fs.existsSync(buildScriptPath),
       };
-    }
-    const stat = fs.statSync(windowsZipPath);
-    let manifest: Record<string, unknown> = {};
-    if (
-      windowsManifestPath.startsWith(ROOT_DIR + path.sep) &&
-      fs.existsSync(windowsManifestPath)
-    ) {
-      try {
-        manifest = JSON.parse(fs.readFileSync(windowsManifestPath, 'utf-8'));
-      } catch {
-        manifest = {};
-      }
-    }
-    return {
-      ready: true,
-      building: Boolean(activeWindowsBuild),
-      filename: WINDOWS_OFFLINE_ZIP_NAME,
-      sizeBytes: stat.size,
-      sizeMb: Number((stat.size / (1024 * 1024)).toFixed(2)),
-      fileCount: Number(manifest.fileCount || 0),
-      builtAt: typeof manifest.builtAt === 'string' ? manifest.builtAt : stat.mtime.toISOString(),
-      includesSamples: Array.isArray(manifest.includesSamples)
-        ? (manifest.includesSamples as string[])
-        : ['Cleopatra VII', 'Sun Wukong'],
-      includesLocalMp4Engine: Boolean(
-        manifest.includesLocalMp4Engine ?? fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43')),
-      ),
-      canRebuild: fs.existsSync(buildScriptPath),
     };
+
+    const handleStatus = (_req: Request, res: Response) => {
+      res.json(readStatus());
+    };
+
+    const handleDownload = (_req: Request, res: Response) => {
+      if (!zipPath.startsWith(ROOT_DIR + path.sep) || !fs.existsSync(zipPath)) {
+        res.status(404).json({
+          error: `${cfg.label} package has not been built yet. Click "Build ${cfg.label} Package" first.`,
+        });
+        return;
+      }
+      res.setHeader('Content-Type', 'application/zip');
+      res.download(zipPath, cfg.zipName);
+    };
+
+    const handleBuild = async (_req: Request, res: Response) => {
+      if (!buildScriptPath.startsWith(ROOT_DIR + path.sep) || !fs.existsSync(buildScriptPath)) {
+        res.status(404).json({ error: 'Portable packager script is not available in this runtime.' });
+        return;
+      }
+      if (!activeBuild) {
+        activeBuild = new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          const tsxBin = path.resolve(
+            ROOT_DIR,
+            'node_modules',
+            '.bin',
+            process.platform === 'win32' ? 'tsx.cmd' : 'tsx',
+          );
+          const cmd = fs.existsSync(tsxBin) ? tsxBin : 'npx';
+          const args = fs.existsSync(tsxBin)
+            ? [buildScriptPath]
+            : ['--yes', 'tsx', buildScriptPath];
+          const child = spawn(cmd, args, {
+            cwd: ROOT_DIR,
+            shell: false,
+            env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+          });
+          let stderr = '';
+          child.stderr.on('data', (chunk: Buffer) => {
+            stderr += chunk.toString();
+          });
+          child.on('close', (code) => {
+            resolve(
+              code === 0
+                ? { ok: true }
+                : { ok: false, error: stderr.trim().slice(-300) || `Packager exited with code ${code}` },
+            );
+          });
+          child.on('error', (err) => {
+            resolve({ ok: false, error: err.message });
+          });
+        }).finally(() => {
+          activeBuild = null;
+        });
+      }
+
+      const result = await activeBuild;
+      if (!result.ok) {
+        res.status(500).json({ error: result.error || `Failed to build ${cfg.label} package.` });
+        return;
+      }
+      res.json(readStatus());
+    };
+
+    return { handleStatus, handleDownload, handleBuild };
   };
 
-  app.get('/api/export/windows-offline-package/status', (_req: Request, res: Response) => {
-    res.json(readWindowsPackageStatus());
+  const winPortable = createPortablePackageHandlers({
+    platform: 'windows',
+    label: 'Windows Portable',
+    zipName: WINDOWS_PORTABLE_ZIP_NAME,
+    releaseDirName: 'release_windows_portable',
+    buildScriptName: 'build-windows-offline.mjs',
+  });
+  const macPortable = createPortablePackageHandlers({
+    platform: 'macos',
+    label: 'macOS Portable',
+    zipName: MACOS_PORTABLE_ZIP_NAME,
+    releaseDirName: 'release_macos_portable',
+    buildScriptName: 'build-macos-portable.mjs',
   });
 
-  app.get('/api/export/windows-offline-package', (_req: Request, res: Response) => {
-    if (!windowsZipPath.startsWith(ROOT_DIR + path.sep) || !fs.existsSync(windowsZipPath)) {
-      res.status(404).json({
-        error: 'Windows offline package has not been built yet. Click "Build Windows Package" first.',
-      });
-      return;
-    }
-    res.setHeader('Content-Type', 'application/zip');
-    res.download(windowsZipPath, WINDOWS_OFFLINE_ZIP_NAME);
-  });
+  // Windows Portable endpoints (plus backward-compatible /windows-offline-package aliases)
+  app.get('/api/export/windows-portable-package/status', winPortable.handleStatus);
+  app.get('/api/export/windows-portable-package', winPortable.handleDownload);
+  app.post('/api/export/windows-portable-package/build', winPortable.handleBuild);
+  app.get('/api/export/windows-offline-package/status', winPortable.handleStatus);
+  app.get('/api/export/windows-offline-package', winPortable.handleDownload);
+  app.post('/api/export/windows-offline-package/build', winPortable.handleBuild);
 
-  app.post('/api/export/windows-offline-package/build', async (_req: Request, res: Response) => {
-    if (!buildScriptPath.startsWith(ROOT_DIR + path.sep) || !fs.existsSync(buildScriptPath)) {
-      res.status(404).json({ error: 'Offline packager script is not available in this runtime.' });
-      return;
-    }
-    if (!activeWindowsBuild) {
-      activeWindowsBuild = new Promise<{ ok: boolean; error?: string }>((resolve) => {
-        const tsxBin = path.resolve(
-          ROOT_DIR,
-          'node_modules',
-          '.bin',
-          process.platform === 'win32' ? 'tsx.cmd' : 'tsx',
-        );
-        const cmd = fs.existsSync(tsxBin) ? tsxBin : 'npx';
-        const args = fs.existsSync(tsxBin)
-          ? [buildScriptPath]
-          : ['--yes', 'tsx', buildScriptPath];
-        const child = spawn(cmd, args, {
-          cwd: ROOT_DIR,
-          shell: false,
-          env: { ...process.env },
-        });
-        let stderr = '';
-        child.stderr.on('data', (chunk: Buffer) => {
-          stderr += chunk.toString();
-        });
-        child.on('close', (code) => {
-          resolve(
-            code === 0
-              ? { ok: true }
-              : { ok: false, error: stderr.trim().slice(-300) || `Packager exited with code ${code}` },
-          );
-        });
-        child.on('error', (err) => {
-          resolve({ ok: false, error: err.message });
-        });
-      }).finally(() => {
-        activeWindowsBuild = null;
-      });
-    }
-
-    const result = await activeWindowsBuild;
-    if (!result.ok) {
-      res.status(500).json({ error: result.error || 'Failed to build Windows offline package.' });
-      return;
-    }
-    res.json(readWindowsPackageStatus());
-  });
+  // macOS Portable endpoints
+  app.get('/api/export/macos-portable-package/status', macPortable.handleStatus);
+  app.get('/api/export/macos-portable-package', macPortable.handleDownload);
+  app.post('/api/export/macos-portable-package/build', macPortable.handleBuild);
 
   // Return clean JSON 404 for unknown API routes in both dev and production
   app.all('/api/*', (_req: Request, res: Response) => {

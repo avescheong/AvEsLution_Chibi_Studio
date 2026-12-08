@@ -42,9 +42,14 @@ import {
   wrapTextToLines,
 } from './stageFrameMath';
 import {
+  MACOS_PORTABLE_ZIP_NAME,
+  WINDOWS_PORTABLE_ZIP_NAME,
   buildDeflateZip,
+  buildMacReadmeTxt,
   buildSetupMp4RendererBat,
+  buildSetupMp4RendererMacCommand,
   buildStartStudioBat,
+  buildStartStudioMacCommand,
   buildWindowsReadmeTxt,
   getPythonCandidates,
   shouldIncludeInWindowsOfflinePackage,
@@ -2513,3 +2518,91 @@ test('Audit regression: ZIP README uses live STUDIO_VERSION and server.ts tracks
   assert.ok(serverSrc.includes("ebur128"), 'server.ts must measure real LUFS via ffmpeg ebur128');
   assert.ok(serverSrc.includes("alpha_auditor.py"), 'server.ts must run real alpha_auditor.py gate');
 });
+
+test('Windows & macOS Portable editions: launchers, USB runtime/node detection, .venv isolation, POSIX 0755 ZIP mode, and vault security', () => {
+  assert.equal(WINDOWS_PORTABLE_ZIP_NAME, 'AvEsLuTion_Chibi_Studio_Windows_Portable.zip');
+  assert.equal(MACOS_PORTABLE_ZIP_NAME, 'AvEsLuTion_Chibi_Studio_macOS_Portable.zip');
+
+  // Windows Portable launcher checks
+  const winStart = buildStartStudioBat();
+  assert.ok(winStart.includes('runtime\\node\\node.exe'), 'Windows launcher must detect portable runtime\\node\\node.exe');
+  assert.ok(winStart.includes('PYTHONDONTWRITEBYTECODE=1'));
+  const winSetup = buildSetupMp4RendererBat();
+  assert.ok(winSetup.includes('.venv\\Scripts\\python.exe'), 'Windows setup must create portable .venv');
+  assert.ok(winSetup.includes('engine_v43\\requirements.txt'));
+
+  // macOS Portable launcher & README checks (strictly LF, no CRLF)
+  const macStart = buildStartStudioMacCommand();
+  assert.ok(macStart.startsWith('#!/usr/bin/env bash\n'));
+  assert.ok(!macStart.includes('\r'), 'macOS .command launcher must use LF-only line endings');
+  assert.ok(macStart.includes('runtime/node/bin/node'), 'macOS launcher must detect portable runtime/node/bin/node');
+  assert.ok(macStart.includes('/opt/homebrew/bin') && macStart.includes('/usr/local/bin'));
+  assert.ok(macStart.includes('server.cjs') && !macStart.includes('npm install'));
+
+  const macSetup = buildSetupMp4RendererMacCommand();
+  assert.ok(macSetup.startsWith('#!/usr/bin/env bash\n'));
+  assert.ok(!macSetup.includes('\r'), 'macOS MP4 setup script must use LF-only line endings');
+  assert.ok(macSetup.includes('.venv/bin/python') && macSetup.includes('cairo') && macSetup.includes('ffmpeg'));
+
+  const macReadme = buildMacReadmeTxt({ builtAtIso: '2026-12-08T00:00:00.000Z', version: STUDIO_VERSION });
+  assert.ok(!macReadme.includes('\r'));
+  assert.ok(macReadme.includes(`v${STUDIO_VERSION}`));
+  assert.ok(macReadme.includes('Start_Chibi_Studio.command'));
+  assert.ok(macReadme.includes('xattr -dr com.apple.quarantine'));
+  assert.ok(macReadme.includes('runtime/node/bin/node'));
+
+  // Filter excludes .venv & OS junk
+  assert.equal(shouldIncludeInWindowsOfflinePackage('.venv/bin/python'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('foo/.DS_Store'), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('Thumbs.db'), false);
+
+  // Vault security blocks portable release staging dirs and .venv
+  assert.equal(inspectVaultRequestPath('/release_windows_portable/server.cjs').blocked, true);
+  assert.equal(inspectVaultRequestPath('/release_macos_portable/Start_Chibi_Studio.command').blocked, true);
+  assert.equal(inspectVaultRequestPath('/.venv/bin/python').blocked, true);
+
+  // POSIX 0755 executable permissions inside buildDeflateZip verified with Python zipfile
+  const zipBuf = buildDeflateZip([
+    {
+      name: 'AvEsLuTion_Chibi_Studio_macOS_Portable/Start_Chibi_Studio.command',
+      data: Buffer.from(macStart, 'utf8'),
+      unixMode: 0o100755,
+    },
+    {
+      name: 'AvEsLuTion_Chibi_Studio_macOS_Portable/README_MACOS_PORTABLE.txt',
+      data: Buffer.from(macReadme, 'utf8'),
+      unixMode: 0o100644,
+    },
+    {
+      name: 'AvEsLuTion_Chibi_Studio_Windows_Portable/start_chibi_studio.bat',
+      data: Buffer.from(winStart, 'utf8'),
+    },
+  ]);
+
+  const tmpZip = path.join(os.tmpdir(), `chibi-portable-zip-test-${Date.now()}.zip`);
+  try {
+    fs.writeFileSync(tmpZip, zipBuf);
+    const pyCheck = spawnSync(
+      'python3',
+      [
+        '-c',
+        `import zipfile
+with zipfile.ZipFile(${JSON.stringify(tmpZip)}, 'r') as zf:
+    assert zf.testzip() is None
+    cmd = zf.getinfo('AvEsLuTion_Chibi_Studio_macOS_Portable/Start_Chibi_Studio.command')
+    readme = zf.getinfo('AvEsLuTion_Chibi_Studio_macOS_Portable/README_MACOS_PORTABLE.txt')
+    bat = zf.getinfo('AvEsLuTion_Chibi_Studio_Windows_Portable/start_chibi_studio.bat')
+    assert cmd.create_system == 3, f"expected UNIX system 3, got {cmd.create_system}"
+    assert ((cmd.external_attr >> 16) & 0o777) == 0o755, f"expected 0755, got {oct((cmd.external_attr >> 16) & 0o777)}"
+    assert ((readme.external_attr >> 16) & 0o777) == 0o644
+    assert bat.external_attr == 0x20
+print("OK")`,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(pyCheck.status, 0, `Python portable zipfile permission check failed: ${pyCheck.stderr}`);
+  } finally {
+    fs.rmSync(tmpZip, { force: true });
+  }
+});
+

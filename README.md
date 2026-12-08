@@ -38,7 +38,7 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
   - After clicking **Drive → Sign in with Google**, click **Change Folder** to browse your Google Drive folders (`My Drive` and subfolders), select any existing folder, **create a new folder** on the spot (with explicit confirmation), or paste any Drive folder link/ID — no `.env` folder configuration required.
   - Remembers your chosen starting folder preference locally while keeping OAuth access tokens strictly in memory.
 - **Visible Studio Version Tracking**:
-  - Displays the current Studio version (`v4.3.4`) directly beside the **AvEsLuTion Chibi Studio** product title in the Top Bar and browser tab for effortless version tracking across web, Docker, and Windows offline builds.
+  - Displays the current Studio version (`v4.3.4`) directly beside the **AvEsLuTion Chibi Studio** product title in the Top Bar and browser tab for effortless version tracking across web, Docker, and Windows/macOS portable builds.
 - **Zero-Friction Environment Setup & Mobile Polish**:
   - Optional Service Account credentials and Drive root folder overrides are commented out in `.env.example` for browser-first users, and Step 9 Export controls wrap cleanly with zero horizontal overflow on mobile viewports.
 
@@ -73,7 +73,7 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
 6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, single or bulk all-at-once alpha tuning, and **Zero-Drift Expression Cloning**.
 7. **Stage Planning (`7. Stage Planning`)** — Choreograph character placements, scales, speech bubbles, Comic FX, callouts, props, camera moves, and SFX aligned 1-to-1 with your locked scenes (supports full-episode or 9-shot batch merge).
 8. **Stage Editor (`8. Editor`)** — Interactive drag-and-resize Live Stage Canvas with `9:16 Safe Guide`, Speech Bubble Studio, Comic FX/sticker overlays, actor movement & anime emotes, camera presets, audio/SFX controls, and a zoomable **Visual Multi-Track Timeline**.
-9. **Export (`9. Export`)** — Instant free in-browser `16:9` / `9:16` video render (with 15s Test option), Local 1080p MP4 + 9:16 Short render with optional **Save to Google Drive** & `RENDER_RECEIPT.json`, **Episode Package (`.zip`)** with `episode.manifest.json` & `captions.srt`, and 1-click **Windows Offline Studio Package (`.zip`)**.
+9. **Export (`9. Export`)** — Instant free in-browser `16:9` / `9:16` video render (with 15s Test option), Local 1080p MP4 + 9:16 Short render with optional **Save to Google Drive** & `RENDER_RECEIPT.json`, **Episode Package (`.zip`)** with `episode.manifest.json` & `captions.srt`, and 1-click **Windows Portable (`.zip`)** & **macOS Portable (`.zip`)** desktop editions.
 
 ---
 
@@ -124,6 +124,40 @@ docker compose up --build
 
 The root `Dockerfile` builds on `node:20-slim` with Python 3, FFmpeg, Cairo, Liberation & Noto CJK fonts, cached studio fonts (`/usr/local/share/fonts/studio/`), `PYTHONDONTWRITEBYTECODE=1`, and `npm run start:prod`. Verify container health at `http://localhost:3000/api/health`.
 
+### Portable Editions (Windows & macOS)
+
+Run the entire Studio offline from any folder or USB drive with **zero `npm install`**, zero internet connection, and zero bundled API keys or secrets. Both editions include the pre-built Studio UI (`dist/`), a single bundled server (`server.cjs`), both working sample episodes (**Cleopatra VII** and **Sun Wukong**), built-in SFX/comic FX/fonts, and the sealed `engine_v43/` renderer.
+
+Download either archive directly from **Step 9 → Export → Desktop Portable Editions**, or build them from source:
+
+```bash
+# Build Windows Portable only -> AvEsLuTion_Chibi_Studio_Windows_Portable.zip
+npm run build:win
+
+# Build macOS Portable only -> AvEsLuTion_Chibi_Studio_macOS_Portable.zip
+npm run build:mac
+
+# Build both Windows & macOS Portable editions in one pass
+npm run build:portable
+```
+
+#### Windows Portable (`AvEsLuTion_Chibi_Studio_Windows_Portable.zip`)
+1. **Extract** the entire `.zip` to any folder or USB drive (e.g. `C:\AvEsLuTion_Studio\` or `D:\AvEsLuTion_Studio\`). *(Do not launch directly from inside the zipped preview window.)*
+2. **Double-click `start_chibi_studio.bat`** — automatically detects Node.js 18+ and opens `http://localhost:3000` in your default browser.
+   - **100% Zero-Install USB Drive option**: Extract the official Node.js Windows `.zip` binary into `runtime\node\` (so `runtime\node\node.exe` exists). `start_chibi_studio.bat` automatically prefers it over system Node.js.
+   - **Windows SmartScreen tip**: Right-click the `.zip` → **Properties** → check **Unblock** before extracting.
+3. **Optional Local 1080p MP4 Renderer**: Double-click **`setup_mp4_renderer.bat`** once to create a portable `.venv` inside the folder and install `engine_v43\requirements.txt` (plus check FFmpeg).
+
+#### macOS Portable (`AvEsLuTion_Chibi_Studio_macOS_Portable.zip`) — Apple Silicon & Intel
+1. **Double-click the `.zip` in Finder** to extract it anywhere on your Mac or external/USB drive (e.g. `~/Applications/AvEsLuTion_Studio/`). The archive preserves POSIX `0755` executable permissions on `.command` launchers.
+2. **Double-click `Start_Chibi_Studio.command`** — automatically checks `runtime/node/bin/node`, Homebrew (`/opt/homebrew/bin` on Apple Silicon & `/usr/local/bin` on Intel), `nvm`, `volta`, and `asdf`, then opens `http://localhost:3000`.
+   - **First-run macOS Gatekeeper tip**: Control-click (right-click) `Start_Chibi_Studio.command` → **Open** → **Open**, or run once in Terminal inside the extracted folder:
+     ```bash
+     xattr -dr com.apple.quarantine .
+     ```
+   - **100% Zero-Install USB Drive option**: Place the official macOS Node.js `.tar.gz` binary at `runtime/node/bin/node` — `Start_Chibi_Studio.command` automatically detects and prefers it.
+3. **Optional Local 1080p MP4 Renderer**: Double-click **`Setup_MP4_Renderer.command`** once to verify Homebrew `cairo`, `pkg-config`, and `ffmpeg` and create a PEP-668-safe portable `.venv` inside the folder.
+
 ### Headless CLI Video Pipeline
 
 Validate or render any `episodes/<slug>/` workspace directly from the terminal without opening a browser. Every run automatically enforces real **Alpha Audit** (`alpha_auditor.py`, overrideable with `--skip-alpha-audit`), **Verbatim Caption Alignment** (`caption_aligner.py`, fails if `missingCaptionWords > 0` or `captionOverlaps > 0`), **`output/captions.srt` generation**, and live **FFmpeg `ebur128` LUFS measurement** inside `output/RENDER_RECEIPT.json`:
@@ -154,8 +188,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
 | `npm run start:prod` | Run compiled production server (`dist/server.mjs`) |
 | `npm start` | Start Node server directly (`server.ts`) |
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
-| `npm run build:win` | Package standalone Windows offline bundle (`release_windows_offline/` + `.zip`) |
-| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated studio, TS↔Python parity, Drive, QA gate & security test suite |
+| `npm run build:win` | Package standalone Windows Portable edition (`release_windows_portable/` + `AvEsLuTion_Chibi_Studio_Windows_Portable.zip`) |
+| `npm run build:mac` | Package standalone macOS Portable edition (`release_macos_portable/` + `AvEsLuTion_Chibi_Studio_macOS_Portable.zip`) |
+| `npm run build:portable` | Build both Windows Portable and macOS Portable `.zip` releases in one command |
+| `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated studio, TS↔Python parity, Drive, QA gate, portable & security test suite |
 | `PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/check_env.py` | Verify Python runtime, FFmpeg, fonts, and `engine_v43` SHA-256 integrity |
 
 ---
@@ -172,7 +208,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
 - `shared_assets/` — Canonical studio `callouts/`, `comic-fx/`, `sfx/`, and offline `fonts/`
 - `episodes/` & `99_Archive/` — Canonical multi-episode workspace and archive-never-delete vault
 - `Dockerfile` & `docker-compose.yml` — Turnkey self-hosted container stack
-- `scripts/build-windows-offline.mjs` — Standalone Windows offline packager
+- `scripts/build-windows-offline.mjs` & `scripts/build-macos-portable.mjs` — Standalone Windows Portable & macOS Portable packagers (powered by `src/utils/windowsOfflinePackager.ts`)
 
 ---
 

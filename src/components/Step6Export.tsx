@@ -87,8 +87,7 @@ export function Step6Export({
   const [autoSyncRenderToDrive, setAutoSyncRenderToDrive] = useState(false);
   const [isUploadingToDrive, setIsUploadingToDrive] = useState(false);
 
-  // Windows Offline Studio Package (.zip) State
-  const [winPkgStatus, setWinPkgStatus] = useState<{
+  type PortablePackageStatus = {
     ready: boolean;
     building: boolean;
     filename: string;
@@ -98,21 +97,34 @@ export function Step6Export({
     includesSamples: string[];
     includesLocalMp4Engine: boolean;
     canRebuild: boolean;
-  } | null>(null);
+  };
+
+  // Windows & macOS Portable Studio Packages (.zip) State
+  const [winPkgStatus, setWinPkgStatus] = useState<PortablePackageStatus | null>(null);
   const [isBuildingWinPkg, setIsBuildingWinPkg] = useState(false);
   const [winPkgError, setWinPkgError] = useState<string | null>(null);
+
+  const [macPkgStatus, setMacPkgStatus] = useState<PortablePackageStatus | null>(null);
+  const [isBuildingMacPkg, setIsBuildingMacPkg] = useState(false);
+  const [macPkgError, setMacPkgError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
       .then((data) => setHealth(data))
       .catch(() => setHealth(null));
-    fetch('/api/export/windows-offline-package/status')
+    fetch('/api/export/windows-portable-package/status')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data) setWinPkgStatus(data);
       })
       .catch(() => setWinPkgStatus(null));
+    fetch('/api/export/macos-portable-package/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setMacPkgStatus(data);
+      })
+      .catch(() => setMacPkgStatus(null));
   }, []);
 
   // Abort any in-flight browser render or SSE listener ONLY on component unmount
@@ -475,25 +487,47 @@ export function Step6Export({
     health?.pythonReady && health?.ffmpegReady && health?.pythonDepsReady && health?.engineScriptsReady,
   );
 
-  const handleBuildWindowsOfflinePackage = async () => {
+  const handleBuildWindowsPortablePackage = async () => {
     if (isBuildingWinPkg) return;
     playUiClick('confirm');
     setIsBuildingWinPkg(true);
     setWinPkgError(null);
     try {
-      const res = await fetch('/api/export/windows-offline-package/build', {
+      const res = await fetch('/api/export/windows-portable-package/build', {
         method: 'POST',
       });
       const data = await res.json();
       if (!res.ok) {
-        setWinPkgError(data?.error || 'Could not build Windows offline package.');
+        setWinPkgError(data?.error || 'Could not build Windows Portable package.');
       } else {
         setWinPkgStatus(data);
       }
     } catch (err) {
-      setWinPkgError(err instanceof Error ? err.message : 'Network error building package.');
+      setWinPkgError(err instanceof Error ? err.message : 'Network error building Windows package.');
     } finally {
       setIsBuildingWinPkg(false);
+    }
+  };
+
+  const handleBuildMacPortablePackage = async () => {
+    if (isBuildingMacPkg) return;
+    playUiClick('confirm');
+    setIsBuildingMacPkg(true);
+    setMacPkgError(null);
+    try {
+      const res = await fetch('/api/export/macos-portable-package/build', {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMacPkgError(data?.error || 'Could not build macOS Portable package.');
+      } else {
+        setMacPkgStatus(data);
+      }
+    } catch (err) {
+      setMacPkgError(err instanceof Error ? err.message : 'Network error building macOS package.');
+    } finally {
+      setIsBuildingMacPkg(false);
     }
   };
 
@@ -1037,112 +1071,195 @@ export function Step6Export({
         </div>
       </div>
 
-      {/* Option 3: Standalone Windows Offline Studio Package (.zip) */}
+      {/* Option 3: Standalone Desktop Portable Studio Packages (Windows & macOS .zip) */}
       <div
-        data-testid="windows-offline-package-card"
+        data-testid="desktop-portable-packages-card"
         className="studio-card rounded-2xl p-5 sm:p-6 space-y-5"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-400">
-              <Laptop className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="text-xs font-semibold">Option 3 · Run Studio Offline on Windows</span>
-            </div>
-            <h2 className="font-display text-lg font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
-              Windows Offline Studio Package (.zip)
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
-              Download the complete Studio app to your Windows 10/11 PC — includes standalone server, both working samples (Cleopatra VII &amp; Sun Wukong), SFX &amp; Comic FX assets, and 1-click launcher with zero <span className="font-mono">npm install</span>.
-            </p>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-400">
+            <Laptop className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold">Option 3 · Run Studio Offline (Windows &amp; macOS)</span>
           </div>
-
-          {winPkgStatus?.ready && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 font-mono text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300 shrink-0">
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              Ready · {winPkgStatus.sizeMb} MB
-              {winPkgStatus.fileCount > 0 ? ` · ${winPkgStatus.fileCount} files` : ''}
-            </span>
-          )}
-        </div>
-
-        {/* 3-Step Windows Quick Start */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
-            <div className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
-              01 · Extract Folder
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Right-click the downloaded <span className="font-mono text-slate-800 dark:text-slate-200">.zip</span> and choose <strong>Extract All</strong> (e.g. <span className="font-mono text-slate-800 dark:text-slate-200">C:\AvEsLuTion_Studio\</span>).
-            </p>
-          </div>
-          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
-            <div className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
-              02 · Double-Click Launcher
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Run <span className="font-mono text-slate-800 dark:text-slate-200">start_chibi_studio.bat</span> (only requires Node.js 18+; zero internet or <span className="font-mono">npm install</span>).
-            </p>
-          </div>
-          <div className="p-3.5 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 space-y-1">
-            <div className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
-              03 · Create Offline
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Browser opens <span className="font-mono text-slate-800 dark:text-slate-200">localhost:3000</span> automatically. Optional <span className="font-mono text-slate-800 dark:text-slate-200">setup_mp4_renderer.bat</span> enables local 1080p MP4s.
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-2.5">
-          <div className="flex flex-col sm:flex-row gap-3">
-            {winPkgStatus?.ready ? (
-              <a
-                href="/api/export/windows-offline-package"
-                download={winPkgStatus.filename}
-                data-testid="download-windows-offline-btn"
-                onClick={() => playUiClick('confirm')}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:text-slate-950 dark:hover:bg-indigo-400 shadow-sm shadow-indigo-600/20 active:scale-[0.99] transition-all whitespace-nowrap cursor-pointer"
-              >
-                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Download Windows Offline Package (.zip)</span>
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled={isBuildingWinPkg || winPkgStatus?.canRebuild === false}
-                data-testid="build-windows-offline-btn"
-                onClick={handleBuildWindowsOfflinePackage}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition-all whitespace-nowrap cursor-pointer"
-              >
-                <RefreshCw className={`w-4 h-4 shrink-0 ${isBuildingWinPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{isBuildingWinPkg ? 'Building Windows Package…' : 'Build Windows Offline Package (.zip)'}</span>
-              </button>
-            )}
-
-            {winPkgStatus?.ready && winPkgStatus.canRebuild && (
-              <button
-                type="button"
-                disabled={isBuildingWinPkg}
-                onClick={handleBuildWindowsOfflinePackage}
-                className="sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isBuildingWinPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{isBuildingWinPkg ? 'Rebuilding…' : 'Rebuild Package'}</span>
-              </button>
-            )}
-          </div>
-
-          {winPkgError && (
-            <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
-              <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{winPkgError}</span>
-            </div>
-          )}
-
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Zero API keys or personal secrets are ever bundled — includes <span className="font-mono">.env.example</span> only, standalone <span className="font-mono">server.cjs</span>, pre-built offline UI, and <span className="font-mono">README_WINDOWS_OFFLINE.txt</span>.
+          <h2 className="font-display text-lg font-bold tracking-[-0.015em] text-slate-950 dark:text-slate-50">
+            Desktop Portable Editions (.zip)
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+            Take the complete Studio anywhere on your PC, Mac, or USB drive — includes standalone <span className="font-mono">server.cjs</span>, pre-built offline UI, both working samples (Cleopatra VII &amp; Sun Wukong), SFX &amp; Comic FX assets, local Python v4.3 engine, and 1-click launchers with zero <span className="font-mono">npm install</span>.
           </p>
         </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Windows 10/11 Portable Card */}
+          <div
+            data-testid="windows-offline-package-card"
+            className="p-4 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Monitor className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" aria-hidden="true" />
+                  <h3 className="font-display text-sm font-bold text-slate-950 dark:text-slate-50">
+                    Windows Portable (Win 10/11)
+                  </h3>
+                </div>
+                {winPkgStatus?.ready && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 font-mono text-[10.5px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                    {winPkgStatus.sizeMb} MB · {winPkgStatus.fileCount} files
+                  </span>
+                )}
+              </div>
+
+              <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1 leading-relaxed">
+                <li>
+                  1. Extract <span className="font-mono text-slate-800 dark:text-slate-200">.zip</span> to any folder or USB drive.
+                </li>
+                <li>
+                  2. Double-click <span className="font-mono text-slate-800 dark:text-slate-200">start_chibi_studio.bat</span> (auto-detects local <span className="font-mono">runtime\node\</span> or Node 18+).
+                </li>
+                <li>
+                  3. Optional <span className="font-mono text-slate-800 dark:text-slate-200">setup_mp4_renderer.bat</span> creates a portable <span className="font-mono">.venv</span> for 1080p MP4s.
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {winPkgStatus?.ready ? (
+                  <a
+                    href="/api/export/windows-portable-package"
+                    download={winPkgStatus.filename}
+                    data-testid="download-windows-offline-btn"
+                    onClick={() => playUiClick('confirm')}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:text-slate-950 dark:hover:bg-indigo-400 shadow-sm shadow-indigo-600/20 transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Download Windows Portable (.zip)</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBuildingWinPkg || winPkgStatus?.canRebuild === false}
+                    data-testid="build-windows-offline-btn"
+                    onClick={handleBuildWindowsPortablePackage}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isBuildingWinPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{isBuildingWinPkg ? 'Building Windows…' : 'Build Windows Portable'}</span>
+                  </button>
+                )}
+
+                {winPkgStatus?.ready && winPkgStatus.canRebuild && (
+                  <button
+                    type="button"
+                    disabled={isBuildingWinPkg}
+                    onClick={handleBuildWindowsPortablePackage}
+                    aria-label="Rebuild Windows Portable Package"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isBuildingWinPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{isBuildingWinPkg ? 'Rebuilding…' : 'Rebuild'}</span>
+                  </button>
+                )}
+              </div>
+
+              {winPkgError && (
+                <div className="p-2.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 text-[11px] text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                  <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{winPkgError}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* macOS Portable Card (Apple Silicon & Intel) */}
+          <div
+            data-testid="macos-portable-package-card"
+            className="p-4 rounded-xl border border-slate-200/85 dark:border-slate-800/85 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Laptop className="w-4 h-4 text-slate-800 dark:text-slate-200 shrink-0" aria-hidden="true" />
+                  <h3 className="font-display text-sm font-bold text-slate-950 dark:text-slate-50">
+                    macOS Portable (Apple Silicon &amp; Intel)
+                  </h3>
+                </div>
+                {macPkgStatus?.ready && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 font-mono text-[10.5px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                    {macPkgStatus.sizeMb} MB · {macPkgStatus.fileCount} files
+                  </span>
+                )}
+              </div>
+
+              <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1 leading-relaxed">
+                <li>
+                  1. Unzip in Finder anywhere on your Mac or USB drive (preserves <span className="font-mono">0755</span> permissions).
+                </li>
+                <li>
+                  2. Double-click <span className="font-mono text-slate-800 dark:text-slate-200">Start_Chibi_Studio.command</span> (auto-detects local <span className="font-mono">runtime/node/</span>, Homebrew, or nvm).
+                </li>
+                <li>
+                  3. Optional <span className="font-mono text-slate-800 dark:text-slate-200">Setup_MP4_Renderer.command</span> sets up Homebrew Cairo/FFmpeg + portable <span className="font-mono">.venv</span>.
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {macPkgStatus?.ready ? (
+                  <a
+                    href="/api/export/macos-portable-package"
+                    download={macPkgStatus.filename}
+                    data-testid="download-macos-portable-btn"
+                    onClick={() => playUiClick('confirm')}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white shadow-sm transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Download macOS Portable (.zip)</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBuildingMacPkg || macPkgStatus?.canRebuild === false}
+                    data-testid="build-macos-portable-btn"
+                    onClick={handleBuildMacPortablePackage}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 disabled:opacity-50 transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isBuildingMacPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{isBuildingMacPkg ? 'Building macOS…' : 'Build macOS Portable'}</span>
+                  </button>
+                )}
+
+                {macPkgStatus?.ready && macPkgStatus.canRebuild && (
+                  <button
+                    type="button"
+                    disabled={isBuildingMacPkg}
+                    onClick={handleBuildMacPortablePackage}
+                    aria-label="Rebuild macOS Portable Package"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isBuildingMacPkg ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{isBuildingMacPkg ? 'Rebuilding…' : 'Rebuild'}</span>
+                  </button>
+                )}
+              </div>
+
+              {macPkgError && (
+                <div className="p-2.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 text-[11px] text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                  <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{macPkgError}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Zero API keys or personal secrets are ever bundled — both portable archives include <span className="font-mono">.env.example</span> only, standalone <span className="font-mono">server.cjs</span>, pre-built offline UI, and OS-specific README guides.
+        </p>
       </div>
     </section>
   );

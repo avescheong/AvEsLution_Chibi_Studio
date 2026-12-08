@@ -30,7 +30,7 @@ export function inspectVaultRequestPath(rawPath: string): VaultCheckResult {
   // server entrypoints, and standalone release directories over HTTP.
   const isEnvExample = /(^|\/)\.env\.example$/i.test(normalized);
   const blocked =
-    /(^|\/)(engine_v43|INTEGRITY_SHA256|SKILL\.md|release_windows_offline|\.git|server)(\/|$)/i.test(
+    /(^|\/)(engine_v43|INTEGRITY_SHA256|SKILL\.md|release_windows_offline|release_windows_portable|release_macos_portable|\.venv|\.git|server)(\/|$)/i.test(
       normalized,
     ) ||
     (!isEnvExample && /(^|\/)\.env(\.[^/]*)?$/i.test(normalized)) ||

@@ -7,6 +7,11 @@ coverage/
 .env*
 !.env.example
 release_windows_offline/
+release_windows_portable/
+release_macos_portable/
 AvEsLuTion_Chibi_Studio_Windows_Offline.zip
+AvEsLuTion_Chibi_Studio_Windows_Portable.zip
+AvEsLuTion_Chibi_Studio_macOS_Portable.zip
+.venv/
 __pycache__/
 *.pyc

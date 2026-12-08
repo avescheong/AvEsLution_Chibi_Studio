@@ -1,10 +1,10 @@
 /**
- * AvEsLuTion What-If-Born Chibi Studio — Cross-Platform Windows Offline Packager
+ * AvEsLuTion What-If-Born Chibi Studio — Windows Portable Edition Packager
  *
- * Builds a completely self-contained Windows offline bundle requiring ONLY Node.js 18+
- * (zero `npm install`, zero internet connection, zero secrets embedded):
- *   - release_windows_offline/
- *   - AvEsLuTion_Chibi_Studio_Windows_Offline.zip
+ * Builds a completely self-contained Windows Portable bundle requiring zero `npm install`
+ * and zero internet connection (auto-detects local `runtime\node\node.exe` or system Node.js 18+):
+ *   - release_windows_portable/
+ *   - AvEsLuTion_Chibi_Studio_Windows_Portable.zip
  *
  * Usage: npm run build:win  (or: npx tsx scripts/build-windows-offline.mjs)
  */
@@ -12,8 +12,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  WINDOWS_OFFLINE_ROOT_FOLDER,
-  WINDOWS_OFFLINE_ZIP_NAME,
+  WINDOWS_PORTABLE_ROOT_FOLDER,
+  WINDOWS_PORTABLE_ZIP_NAME,
   buildDeflateZip,
   buildSetupMp4RendererBat,
   buildStartStudioBat,
@@ -22,15 +22,15 @@ import {
 } from '../src/utils/windowsOfflinePackager.ts';
 
 const ROOT = process.cwd();
-const RELEASE_DIR = path.resolve(ROOT, 'release_windows_offline');
-const ZIP_PATH = path.resolve(ROOT, WINDOWS_OFFLINE_ZIP_NAME);
+const RELEASE_DIR = path.resolve(ROOT, 'release_windows_portable');
+const ZIP_PATH = path.resolve(ROOT, WINDOWS_PORTABLE_ZIP_NAME);
 const skipVite = process.argv.includes('--skip-vite');
 
 function runTool(cmd, args, cwd) {
   execFileSync(cmd, args, {
     stdio: 'inherit',
     cwd,
-    env: { ...process.env, NODE_ENV: 'production' },
+    env: { ...process.env, NODE_ENV: 'production', PYTHONDONTWRITEBYTECODE: '1' },
   });
 }
 
@@ -87,13 +87,12 @@ if (!skipVite || !fs.existsSync(path.join(distDir, 'index.html'))) {
 }
 
 // 2. Stage clean release directory
-console.log(`[AvEsLuTion] Staging Windows offline bundle at ${RELEASE_DIR}...`);
+console.log(`[AvEsLuTion] Staging Windows Portable bundle at ${RELEASE_DIR}...`);
 fs.rmSync(RELEASE_DIR, { recursive: true, force: true });
 fs.mkdirSync(RELEASE_DIR, { recursive: true });
 
 // 3. Bundle Express server.ts + all runtime JS dependencies into a SINGLE self-contained server.cjs
-//    (Marks `vite` external since it is only dynamically imported in dev mode, never when NODE_ENV=production.)
-console.log('[AvEsLuTion] Bundling standalone offline server -> release_windows_offline/server.cjs...');
+console.log('[AvEsLuTion] Bundling standalone offline server -> release_windows_portable/server.cjs...');
 runTool(
   resolveBin('esbuild'),
   [
@@ -103,7 +102,7 @@ runTool(
     '--format=cjs',
     '--target=node18',
     '--external:vite',
-    '--outfile=release_windows_offline/server.cjs',
+    '--outfile=release_windows_portable/server.cjs',
   ],
   ROOT,
 );
@@ -122,9 +121,9 @@ if (fs.existsSync(envExample)) {
 
 // 6. Write minimal package.json (for convenience if a user runs `npm start`)
 const rootPkg = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'package.json'), 'utf-8'));
-const studioVersion = String(rootPkg.version || '4.3.3');
+const studioVersion = String(rootPkg.version || '4.3.4');
 const runtimePkg = {
-  name: 'aveslution-chibi-studio-windows-offline',
+  name: 'aveslution-chibi-studio-windows-portable',
   private: true,
   version: studioVersion,
   scripts: {
@@ -137,7 +136,7 @@ fs.writeFileSync(
   'utf-8',
 );
 
-// 7. Copy local Python v4.3 rendering engine if present (excluding __pycache__ / *.pyc)
+// 7. Copy local Python v4.3 rendering engine & offline fonts if present (excluding __pycache__ / *.pyc)
 const engineDir = path.resolve(ROOT, 'engine_v43');
 let includesLocalMp4Engine = false;
 if (fs.existsSync(engineDir)) {
@@ -146,6 +145,13 @@ if (fs.existsSync(engineDir)) {
   fs.mkdirSync(stagedEngine, { recursive: true });
   copyFilteredDir(engineDir, stagedEngine, 'engine_v43');
   includesLocalMp4Engine = true;
+}
+
+const fontsDir = path.resolve(ROOT, 'shared_assets', 'fonts');
+if (fs.existsSync(fontsDir)) {
+  const stagedFonts = path.join(RELEASE_DIR, 'shared_assets', 'fonts');
+  fs.mkdirSync(stagedFonts, { recursive: true });
+  copyFilteredDir(fontsDir, stagedFonts, 'shared_assets/fonts');
 }
 
 // 8. Write Windows CRLF launchers & README
@@ -157,15 +163,15 @@ fs.writeFileSync(
   'utf-8',
 );
 fs.writeFileSync(
-  path.join(RELEASE_DIR, 'README_WINDOWS_OFFLINE.txt'),
+  path.join(RELEASE_DIR, 'README_WINDOWS_PORTABLE.txt'),
   buildWindowsReadmeTxt({ builtAtIso, version: studioVersion }),
   'utf-8',
 );
 
 // 9. Package everything into a single DEFLATE .zip archive with a clean top-level folder
-console.log(`[AvEsLuTion] Packing ${WINDOWS_OFFLINE_ZIP_NAME} (DEFLATE)...`);
+console.log(`[AvEsLuTion] Packing ${WINDOWS_PORTABLE_ZIP_NAME} (DEFLATE)...`);
 const zipEntries = [];
-collectFilesForZip(RELEASE_DIR, WINDOWS_OFFLINE_ROOT_FOLDER, zipEntries);
+collectFilesForZip(RELEASE_DIR, WINDOWS_PORTABLE_ROOT_FOLDER, zipEntries);
 
 const zipBuffer = buildDeflateZip(zipEntries);
 const tmpZipPath = `${ZIP_PATH}.tmp`;
@@ -173,8 +179,9 @@ fs.writeFileSync(tmpZipPath, zipBuffer);
 fs.renameSync(tmpZipPath, ZIP_PATH);
 
 const manifest = {
-  filename: WINDOWS_OFFLINE_ZIP_NAME,
-  rootFolder: WINDOWS_OFFLINE_ROOT_FOLDER,
+  platform: 'windows',
+  filename: WINDOWS_PORTABLE_ZIP_NAME,
+  rootFolder: WINDOWS_PORTABLE_ROOT_FOLDER,
   version: studioVersion,
   builtAt: builtAtIso,
   fileCount: zipEntries.length,
@@ -182,6 +189,7 @@ const manifest = {
   sizeMb: Number((zipBuffer.length / (1024 * 1024)).toFixed(2)),
   requiresNodeInstallOnly: true,
   requiresNpmInstall: false,
+  supportsPortableNodeDir: 'runtime/node/node.exe',
   includesSamples: ['Cleopatra VII', 'Sun Wukong'],
   includesLocalMp4Engine,
 };
@@ -191,7 +199,7 @@ fs.writeFileSync(
   'utf-8',
 );
 
-console.log('[AvEsLuTion] Windows offline package ready:');
+console.log('[AvEsLuTion] Windows Portable package ready:');
 console.log(`  Folder:   ${RELEASE_DIR}`);
 console.log(`  Launcher: ${path.join(RELEASE_DIR, 'start_chibi_studio.bat')}`);
 console.log(`  Archive:  ${ZIP_PATH} (${manifest.sizeMb} MB, ${manifest.fileCount} files)`);
