@@ -55,6 +55,7 @@ interface Step6ExportProps {
   driveRootFolderName?: string | null;
   onOpenDriveConnect?: () => void;
   onRequestDriveConfirm?: (payload: DriveConfirmPayload) => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 const LOCAL_SETUP_CMD = 'pip install -r engine_v43/requirements.txt';
@@ -66,6 +67,7 @@ export function Step6Export({
   driveRootFolderName = null,
   onOpenDriveConnect,
   onRequestDriveConfirm,
+  onBusyChange,
 }: Step6ExportProps) {
   const [health, setHealth] = useState<ServerHealthStatus | null>(null);
   const [zipSummary, setZipSummary] = useState<{ fileCount: number; kb: number } | null>(null);
@@ -207,6 +209,23 @@ export function Step6Export({
     browserProgress?.stage === 'preparing' ||
     browserProgress?.stage === 'rendering' ||
     browserProgress?.stage === 'encoding';
+
+  const isExportWorkActive =
+    isBrowserRendering ||
+    isStartingRender ||
+    isUploadingToDrive ||
+    renderJob?.stage === 'queued' ||
+    renderJob?.stage === 'audio_engine' ||
+    renderJob?.stage === 'engine_render' ||
+    renderJob?.stage === 'shorts_export' ||
+    renderJob?.driveUploadStatus === 'uploading';
+
+  useEffect(() => {
+    onBusyChange?.(Boolean(isExportWorkActive));
+    return () => {
+      onBusyChange?.(false);
+    };
+  }, [isExportWorkActive, onBusyChange]);
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});

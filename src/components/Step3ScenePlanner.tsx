@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   Clock,
   ExternalLink,
   FileAudio,
@@ -382,14 +383,40 @@ export function Step3ScenePlanner({
                 <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
                   Updates your scenes, cast poses, and shot timings on the right.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => processPlanReply(geminiReply)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                  2. Apply Scenes Planning to Project
-                </button>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    data-testid="step4-paste-apply-btn"
+                    onClick={async () => {
+                      playUiClick('soft');
+                      try {
+                        const text = await navigator.clipboard.readText();
+                        if (!text.trim()) {
+                          setErrorMsg('Clipboard is empty. Copy Gemini’s Scenes Planning JSON first.');
+                          replyTextareaRef.current?.focus();
+                          return;
+                        }
+                        setGeminiReply(text);
+                        processPlanReply(text);
+                      } catch {
+                        setErrorMsg('Browser blocked clipboard read — click the box and press Ctrl+V (or Cmd+V).');
+                        replyTextareaRef.current?.focus();
+                      }
+                    }}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-xl border border-amber-400/70 dark:border-amber-500/50 bg-amber-50/80 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-500/20 whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Paste &amp; Apply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => processPlanReply(geminiReply)}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                    2. Apply Scenes Planning to Project
+                  </button>
+                </div>
               </div>
             </div>
 

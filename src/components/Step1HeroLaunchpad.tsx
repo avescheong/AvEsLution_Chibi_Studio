@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  ClipboardPaste,
   ExternalLink,
   RefreshCw,
   Sparkles,
@@ -401,14 +402,40 @@ export function Step1HeroLaunchpad({
                   placeholder="Paste Gemini’s numbered hero list here..."
                   className="flex-1 text-xs rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-[#0A0F1C] text-slate-900 dark:text-slate-100 p-3 leading-relaxed placeholder:text-slate-400"
                 />
-                <button
-                  type="button"
-                  onClick={() => processReplyText(geminiReply)}
-                  disabled={!geminiReply.trim()}
-                  className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white disabled:opacity-40 whitespace-nowrap shrink-0 self-start transition-colors cursor-pointer"
-                >
-                  Import Hero List
-                </button>
+                <div className="flex sm:flex-col gap-2 shrink-0 self-start">
+                  <button
+                    type="button"
+                    data-testid="step1-paste-apply-btn"
+                    onClick={async () => {
+                      playUiClick('soft');
+                      try {
+                        const text = await navigator.clipboard.readText();
+                        if (!text.trim()) {
+                          setErrorMsg('Clipboard is empty. Copy Gemini’s reply first, then click Paste & Apply.');
+                          replyTextareaRef.current?.focus();
+                          return;
+                        }
+                        setGeminiReply(text);
+                        processReplyText(text);
+                      } catch {
+                        setErrorMsg('Browser blocked clipboard read — click the box and press Ctrl+V (or Cmd+V).');
+                        replyTextareaRef.current?.focus();
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-amber-400/70 dark:border-amber-500/50 bg-amber-50/80 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-500/20 whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Paste &amp; Apply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => processReplyText(geminiReply)}
+                    disabled={!geminiReply.trim()}
+                    className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white disabled:opacity-40 whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    Import Hero List
+                  </button>
+                </div>
               </div>
             </div>
           )}

@@ -54,7 +54,21 @@ import {
   getPythonCandidates,
   shouldIncludeInWindowsOfflinePackage,
 } from './windowsOfflinePackager';
-import { buildCaptionsSrt, buildProjectZipBundle, buildZipArchive, crc32, dataUrlToBytes } from './zip';
+import {
+  buildCaptionsSrt,
+  buildProjectZipBundle,
+  buildZipArchive,
+  crc32,
+  dataUrlToBytes,
+  importEpisodeZipBytes,
+  parseZipEntries,
+} from './zip';
+import {
+  createHistoryStack,
+  recordHistorySnapshot,
+  stepRedo,
+  stepUndo,
+} from './historyStack';
 import {
   clampRenderBounds,
   inspectVaultRequestPath,
@@ -2605,4 +2619,135 @@ print("OK")`,
     fs.rmSync(tmpZip, { force: true });
   }
 });
+
+test('historyStack: bounded undo/redo, 450ms rapid-edit coalescing, and redo branch clearing', () => {
+  let stack = createHistoryStack<string>();
+  assert.equal(stepUndo(stack, 'v0'), null);
+  assert.equal(stepRedo(stack, 'v0'), null);
+
+  // First edit at t=1000 pushes base snapshot 'v0'
+  stack = recordHistorySnapshot(stack, 'v0', { nowMs: 1000, maxDepth: 3, coalesceWindowMs: 450 });
+  assert.deepEqual(stack.past, ['v0']);
+
+  // Rapid drag tick 120ms later coalesces into the same undo step (keeps 'v0' as base)
+  stack = recordHistorySnapshot(stack, 'v1', { nowMs: 1120, maxDepth: 3, coalesceWindowMs: 450 });
+  assert.deepEqual(stack.past, ['v0']);
+
+  // Edit after >450ms creates a separate undo step
+  stack = recordHistorySnapshot(stack, 'v2', { nowMs: 2000, maxDepth: 3, coalesceWindowMs: 450 });
+  stack = recordHistorySnapshot(stack, 'v3', { nowMs: 3000, maxDepth: 3, coalesceWindowMs: 450 });
+  stack = recordHistorySnapshot(stack, 'v4', { nowMs: 4000, maxDepth: 3, coalesceWindowMs: 450 });
+  // Bounded to maxDepth=3 -> oldest ('v0') evicted
+  assert.deepEqual(stack.past, ['v2', 'v3', 'v4']);
+
+  // Undo returns 'v4' and stores current 'v5' in future
+  const undo1 = stepUndo(stack, 'v5', 3);
+  assert.ok(undo1);
+  assert.equal(undo1.value, 'v4');
+  assert.deepEqual(undo1.stack.past, ['v2', 'v3']);
+  assert.deepEqual(undo1.stack.future, ['v5']);
+
+  // Redo returns 'v5'
+  const redo1 = stepRedo(undo1.stack, undo1.value, 3);
+  assert.ok(redo1);
+  assert.equal(redo1.value, 'v5');
+  assert.deepEqual(redo1.stack.past, ['v2', 'v3', 'v4']);
+  assert.deepEqual(redo1.stack.future, []);
+
+  // Making a new edit after an undo clears the redo branch
+  const undo2 = stepUndo(redo1.stack, 'v5', 3)!;
+  const branched = recordHistorySnapshot(undo2.stack, undo2.value, { nowMs: 9000, maxDepth: 3 });
+  assert.deepEqual(branched.future, []);
+  assert.equal(branched.past[branched.past.length - 1], 'v4');
+});
+
+test('zip.ts: Episode Package (.zip) round-trip import supports STORE, DEFLATE, wrapper folders, naturalFacing, and traversal safety', async () => {
+  const tinyPngDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+  const tinyWavDataUrl = `data:audio/wav;base64,${Buffer.from('RIFF....WAVEfmt ', 'utf8').toString('base64')}`;
+
+  const sample = createHerculesSampleProject();
+  sample.name = 'Hercules ZIP Roundtrip';
+  sample.storyBible.story_title = 'Hercules ZIP Roundtrip';
+  sample.storyboard.meta.title = 'Hercules ZIP Roundtrip';
+  sample.sets = {
+    s01_palace: {
+      id: 's01_palace',
+      name: 'Alexandria Palace',
+      lighting: 'day',
+      source: 'uploaded',
+      dataUrl: tinyPngDataUrl,
+    },
+  };
+  sample.sprites = {
+    cleopatra_neutral: {
+      id: 'cleopatra_neutral',
+      label: 'CLEOPATRA',
+      source: 'uploaded',
+      rawDataUrl: tinyPngDataUrl,
+      cleanDataUrl: tinyPngDataUrl,
+      naturalFacing: -1,
+      config: { ...DEFAULT_ALPHA_CONFIG },
+      audit: {
+        passed: true,
+        status: 'PASS',
+        keyDetected: 'green',
+        rimSpillPixels: 0,
+        rimSpillPct: 0,
+        whiteHaloPct: 0,
+        eyeZonePreserved: true,
+        trappedPocketsRemoved: 0,
+        notes: [],
+      },
+    },
+  };
+  sample.vo = {
+    ...sample.vo,
+    masterAudioDataUrl: tinyWavDataUrl,
+    masterAudioFileName: 'master_voiceover.wav',
+    masterDurationSec: 90,
+  };
+
+  // 1) Round-trip STORE ZIP created by buildProjectZipBundle
+  const bundle = buildProjectZipBundle(sample);
+  const imported = await importEpisodeZipBytes(bundle.bytes);
+  assert.equal(imported.name, 'Hercules ZIP Roundtrip');
+  assert.equal(imported.sprites.cleopatra_neutral?.naturalFacing, -1);
+  assert.ok(imported.sprites.cleopatra_neutral?.cleanDataUrl?.startsWith('data:image/png;base64,'));
+  assert.ok(imported.sets.s01_palace?.dataUrl?.startsWith('data:image/png;base64,'));
+  assert.equal(imported.vo.masterAudioFileName, 'master_voiceover.wav');
+  assert.ok(imported.vo.masterAudioDataUrl?.startsWith('data:audio/wav;base64,'));
+  assert.equal(imported.storyboard.shots.length, sample.storyboard.shots.length);
+
+  // 2) DEFLATE-compressed ZIP wrapped inside a single top-level folder + malicious traversal entry
+  const encoder = new TextEncoder();
+  const deflateZip = buildDeflateZip([
+    {
+      name: 'my_rezipped_episode/storyboard.json',
+      data: Buffer.from(JSON.stringify(sample.storyboard)),
+    },
+    {
+      name: 'my_rezipped_episode/episode.manifest.json',
+      data: Buffer.from(JSON.stringify(buildEpisodeManifest(sample, { updatedBy: 'studio-ui' }))),
+    },
+    {
+      name: 'my_rezipped_episode/sprites/cleopatra_neutral.png',
+      data: Buffer.from(dataUrlToBytes(tinyPngDataUrl)!),
+    },
+    {
+      name: '../escape_attempt.txt',
+      data: Buffer.from(encoder.encode('should-be-ignored')),
+    },
+  ]);
+
+  const parsedEntries = await parseZipEntries(new Uint8Array(deflateZip));
+  assert.equal(parsedEntries.has('../escape_attempt.txt'), false, 'path traversal entries must be rejected');
+  assert.equal(parsedEntries.has('escape_attempt.txt'), false);
+  assert.equal(parsedEntries.has('storyboard.json'), true, 'single top-level folder should be unwrapped');
+
+  const importedDeflate = await importEpisodeZipBytes(new Uint8Array(deflateZip));
+  assert.equal(importedDeflate.name, 'Hercules ZIP Roundtrip');
+  assert.equal(importedDeflate.sprites.cleopatra_neutral?.naturalFacing, -1);
+});
+
 

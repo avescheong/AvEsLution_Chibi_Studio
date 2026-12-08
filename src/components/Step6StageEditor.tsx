@@ -7,6 +7,7 @@ import {
   Camera,
   Download,
   FlipHorizontal,
+  Lock,
   MessageCircle,
   Mic,
   Music,
@@ -14,6 +15,7 @@ import {
   RectangleVertical,
   Sparkles,
   Trash2,
+  Unlock,
   Upload,
   User,
   Volume2,
@@ -836,14 +838,14 @@ export function Step6StageEditor({
 
                 {activeActor && (
                   <>
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                       <button
                         type="button"
                         onClick={() => {
                           playUiClick('soft');
                           updateActiveActor({ flip_x: !activeActor.flip_x });
                         }}
-                        className={`inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
                           activeActor.flip_x
                             ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
                             : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -855,22 +857,45 @@ export function Step6StageEditor({
 
                       <button
                         type="button"
+                        data-testid="actor-lock-facing-btn"
+                        aria-pressed={Boolean(activeActor.lockFacing)}
+                        title="Keep this actor's exact facing direction even in 2-character shots (overrides auto Face Each Other)"
+                        onClick={() => {
+                          playUiClick('soft');
+                          updateActiveActor({ lockFacing: !activeActor.lockFacing });
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
+                          activeActor.lockFacing
+                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-300'
+                            : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {activeActor.lockFacing ? (
+                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Unlock className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
+                        )}
+                        {activeActor.lockFacing ? 'Facing Locked' : 'Lock Facing'}
+                      </button>
+
+                      <button
+                        type="button"
                         disabled={activeShot.actors.length <= 1}
                         onClick={() => handleMoveActorLayer('back')}
-                        className="inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                       >
                         <ArrowDownToLine className="w-3.5 h-3.5" aria-hidden="true" />
-                        Back
+                        Send Back
                       </button>
 
                       <button
                         type="button"
                         disabled={activeShot.actors.length <= 1}
                         onClick={() => handleMoveActorLayer('front')}
-                        className="inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                       >
                         <ArrowUpToLine className="w-3.5 h-3.5" aria-hidden="true" />
-                        Front
+                        Bring Front
                       </button>
                     </div>
 

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clapperboard,
+  ClipboardPaste,
   ExternalLink,
   Layers,
   Lock,
@@ -546,16 +547,42 @@ export function Step5StagePlanner({
                 <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
                   Applies grounded actors, comic bubbles, vector stickers, camera presets, parallax &amp; SFX.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => processStagePlanReply(geminiReply)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
-                  {isBatchModeActive
-                    ? `2. Merge Batch ${safeStageBatch + 1} Into Live Stage`
-                    : '2. Apply Stage Planning to Live Stage'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    data-testid="step7-paste-apply-btn"
+                    onClick={async () => {
+                      playUiClick('soft');
+                      try {
+                        const text = await navigator.clipboard.readText();
+                        if (!text.trim()) {
+                          setErrorMsg('Clipboard is empty. Copy Gemini’s Stage Planning JSON first.');
+                          replyTextareaRef.current?.focus();
+                          return;
+                        }
+                        setGeminiReply(text);
+                        processStagePlanReply(text);
+                      } catch {
+                        setErrorMsg('Browser blocked clipboard read — click the box and press Ctrl+V (or Cmd+V).');
+                        replyTextareaRef.current?.focus();
+                      }
+                    }}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-lg border border-amber-400/70 dark:border-amber-500/50 bg-amber-50/80 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-500/20 whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Paste &amp; Apply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => processStagePlanReply(geminiReply)}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
+                    {isBatchModeActive
+                      ? `2. Merge Batch ${safeStageBatch + 1} Into Live Stage`
+                      : '2. Apply Stage Planning to Live Stage'}
+                  </button>
+                </div>
               </div>
             </div>
 

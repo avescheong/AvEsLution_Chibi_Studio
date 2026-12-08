@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   ExternalLink,
   Plus,
   RefreshCw,
@@ -447,17 +448,43 @@ export function Step2StoryBlueprint({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-              Copy the full JSON code block from Gemini and paste it directly above.
+              Copy the full JSON code block from Gemini and click Paste &amp; Apply — or paste directly above.
             </p>
-            <button
-              type="button"
-              onClick={() => processEpisodePackReply(geminiReply)}
-              disabled={!geminiReply.trim()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white disabled:bg-slate-200/90 disabled:text-slate-400 dark:disabled:bg-slate-800/90 dark:disabled:text-slate-500 disabled:cursor-not-allowed whitespace-nowrap transition-colors cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              2. Load Episode Pack Into Studio
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="step2-paste-apply-btn"
+                onClick={async () => {
+                  playUiClick('soft');
+                  try {
+                    const text = await navigator.clipboard.readText();
+                    if (!text.trim()) {
+                      setErrorMsg('Clipboard is empty. Copy Gemini’s Episode Pack JSON first.');
+                      replyTextareaRef.current?.focus();
+                      return;
+                    }
+                    setGeminiReply(text);
+                    processEpisodePackReply(text);
+                  } catch {
+                    setErrorMsg('Browser blocked clipboard read — click the box and press Ctrl+V (or Cmd+V).');
+                    replyTextareaRef.current?.focus();
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-xl border border-amber-400/70 dark:border-amber-500/50 bg-amber-50/80 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-500/20 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                Paste &amp; Apply
+              </button>
+              <button
+                type="button"
+                onClick={() => processEpisodePackReply(geminiReply)}
+                disabled={!geminiReply.trim()}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white disabled:bg-slate-200/90 disabled:text-slate-400 dark:disabled:bg-slate-800/90 dark:disabled:text-slate-500 disabled:cursor-not-allowed whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                2. Load Episode Pack Into Studio
+              </button>
+            </div>
           </div>
 
           {packSummary && (

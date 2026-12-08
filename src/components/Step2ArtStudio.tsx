@@ -1955,7 +1955,7 @@ export function Step2ArtStudio({
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-1.5 pt-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             <a
                               href={buildGeminiLaunchUrl(singlePrompt)}
                               target="_blank"
@@ -1985,6 +1985,25 @@ export function Step2ArtStudio({
                               className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-amber-500 whitespace-nowrap cursor-pointer"
                             >
                               Replace
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`sprite-facing-toggle-${sprite.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playUiClick('soft');
+                                const nextFacing: 1 | -1 = sprite.naturalFacing === -1 ? 1 : -1;
+                                onUpdateSprite(sprite.id, { naturalFacing: nextFacing });
+                              }}
+                              title="Artwork default eye-line direction (used by 2-character Face Each Other auto-facing)"
+                              aria-label={`Set ${sprite.label} default artwork facing (currently facing ${sprite.naturalFacing === -1 ? 'left' : 'right'})`}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded-md border whitespace-nowrap cursor-pointer ${
+                                sprite.naturalFacing === -1
+                                  ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-amber-500'
+                              }`}
+                            >
+                              {sprite.naturalFacing === -1 ? 'Faces ←' : 'Faces →'}
                             </button>
                             {isSelected && (
                               <span className="text-[10px] text-amber-600 dark:text-amber-400 inline-flex items-center gap-0.5 ml-auto shrink-0">

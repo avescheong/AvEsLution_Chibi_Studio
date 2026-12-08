@@ -10,6 +10,11 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
 
 ## What’s New in v4.3.4
 
+- **Creator Convenience & Workflow Upgrades**:
+  - **Undo / Redo (`Ctrl+Z` / `Ctrl+Shift+Z`), Save Shortcut (`Ctrl+S`), & Active-Work Guard**: Bounded 30-step per-project undo/redo history in the Top Bar with 450ms drag/slider coalescing, instant `Ctrl+S` save confirmation, and browser tab-close protection during active exports, renders, or Google Drive syncs.
+  - **In-UI Eye-Line Controls (`Faces → / ←` & `Lock Facing`)**: Toggle each character sprite's `naturalFacing` (`1` right / `-1` left) directly on **Step 6 Cast** cards and lock/unlock individual actor facing in **Step 8 Stage Editor**.
+  - **1-Click “Paste & Apply” in Gemini Bridge**: Click **Paste & Apply** across **Steps 1, 2, 4, and 7** to read Gemini replies directly from your clipboard and apply them in one click.
+  - **Direct Episode Package (`.zip`) Import & Drag-and-Drop**: Re-open exported `_episode_package.zip` archives (STORE or DEFLATE, including re-zipped folders) alongside `.json` backups via file picker or drag-and-drop in **Projects → Local**, restoring sets, sprites (`naturalFacing`), voiceover audio, and storyboards.
 - **2-Character Mutual Eye-Line (“Face Each Other”) Rule**:
   - Added optional `naturalFacing` (`1` = artwork faces right by default, `-1` = left) on sprites/`episode.manifest.json` and `lockFacing` on stage actors.
   - Enforced consistently across Stage Planning (`geminiBridge.ts`), Express staging (`storyboardStaging.ts` / `server.ts`), and headless Python (`schema_adapter.py`) with 1-to-1 parity so 2-character shots always orient the left actor right and the right actor left relative to each sprite's `naturalFacing`.
@@ -70,10 +75,10 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
 3. **Voice & Music (`3. Voice`)** — Copy a Voiceover prompt or clean narration-only script, upload single or multi-clip VO audio with **automatic acoustic pause-span DP caption sync** (plus `.SRT`/`.VTT` import and offset/stretch sliders), audition 4 built-in scores, upload custom music, and stamp **8 playable Comic SFX pads**.
 4. **Scenes Planning (`4. Scenes Planning`)** — Break your locked voiceover timeline into ~2s–5s visual beats (9 to 45 scenes across 1–5 clean `3×3` batches) aligned 1-to-1 with your script.
 5. **Background Scenes (`5. Scenes`)** — Bulk-generate `16:9` background sheets in Gemini (`All-in-One`, `Exact 2×2`, or `3×3` multi-batches), then upload one sheet to **auto-slice** into individual scene slots or paste with `Ctrl+V`.
-6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, single or bulk all-at-once alpha tuning, and **Zero-Drift Expression Cloning**.
-7. **Stage Planning (`7. Stage Planning`)** — Choreograph character placements, scales, speech bubbles, Comic FX, callouts, props, camera moves, and SFX aligned 1-to-1 with your locked scenes (supports full-episode or 9-shot batch merge).
-8. **Stage Editor (`8. Editor`)** — Interactive drag-and-resize Live Stage Canvas with `9:16 Safe Guide`, Speech Bubble Studio, Comic FX/sticker overlays, actor movement & anime emotes, camera presets, audio/SFX controls, and a zoomable **Visual Multi-Track Timeline**.
-9. **Export (`9. Export`)** — Instant free in-browser `16:9` / `9:16` video render (with 15s Test option), Local 1080p MP4 + 9:16 Short render with optional **Save to Google Drive** & `RENDER_RECEIPT.json`, **Episode Package (`.zip`)** with `episode.manifest.json` & `captions.srt`, and 1-click **Windows Portable (`.zip`)** & **macOS Portable (`.zip`)** desktop editions.
+6. **Cast Characters (`6. Cast`)** — Smart Chroma (`#00FF00` Green / `#FF00FF` Magenta) bulk character sheet generation, auto-slicing & browser alpha keying with Eye-Zone protection, single or bulk all-at-once alpha tuning, 1-click **`Faces → / ←`** (`naturalFacing`) toggles, and **Zero-Drift Expression Cloning**.
+7. **Stage Planning (`7. Stage Planning`)** — Choreograph character placements, scales, speech bubbles, Comic FX, callouts, props, camera moves, and SFX aligned 1-to-1 with your locked scenes (supports full-episode or 9-shot batch merge plus 1-click **Paste & Apply**).
+8. **Stage Editor (`8. Editor`)** — Interactive drag-and-resize Live Stage Canvas with `9:16 Safe Guide`, **Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`)**, Speech Bubble Studio, Comic FX/sticker overlays, actor movement, **Lock Facing**, & anime emotes, camera presets, audio/SFX controls, and a zoomable **Visual Multi-Track Timeline**.
+9. **Export (`9. Export`)** — Instant free in-browser `16:9` / `9:16` video render (with 15s Test option), Local 1080p MP4 + 9:16 Short render with optional **Save to Google Drive** & `RENDER_RECEIPT.json`, re-importable **Episode Package (`.zip`)** with `episode.manifest.json` & `captions.srt`, and 1-click **Windows Portable (`.zip`)** & **macOS Portable (`.zip`)** desktop editions.
 
 ---
 
@@ -202,7 +207,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
 - `HANDOVER_CURRENT.md` — Session continuity & release status log
 - `src/App.tsx` — Root workspace state, IndexedDB + Google Drive sync, audio sync, and 9-step router
 - `src/components/` — `TopBar`, `ProjectsDrawer` (Local + Google Drive), `DriveConfirmModal`, `GoogleSignInButton`, `LiveChibiPreview`, `VisualTimeline`, and Steps 1–9 views
-- `src/utils/` — `driveStorage.ts`, `episodeManifest.ts`, `storyboardStaging.ts`, `serverSecurity.ts`, Gemini Bridge prompt compilers/parsers, grid slicer, alpha processor, Smart Chroma & IP guard, VAD audio/caption aligner, Web Audio SFX/music engine, PKZIP vault, and unit tests
+- `src/utils/` — `historyStack.ts`, `driveStorage.ts`, `episodeManifest.ts`, `storyboardStaging.ts`, `serverSecurity.ts`, Gemini Bridge prompt compilers/parsers, grid slicer, alpha processor, Smart Chroma & IP guard, VAD audio/caption aligner, Web Audio SFX/music engine, PKZIP Episode Package exporter/importer (`zip.ts`), and unit tests
 - `server.ts` & `server/driveClient.ts` — Single Express server handling `/api/drive/*` closed-loop sync, optional Gemini endpoints, and sealed v4.3 render jobs with SSE progress & `RENDER_RECEIPT.json`
 - `engine_v43/` — Sealed Python v4.3 engine (`engine.py`, `schema_adapter.py`, `headless_runner.py`, `alpha_auditor.py`, `caption_aligner.py`, `check_env.py`, `requirements.txt`, `INTEGRITY_SHA256.txt`)
 - `shared_assets/` — Canonical studio `callouts/`, `comic-fx/`, `sfx/`, and offline `fonts/`

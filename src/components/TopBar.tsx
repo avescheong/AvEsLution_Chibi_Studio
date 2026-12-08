@@ -5,8 +5,10 @@ import {
   FolderOpen,
   Loader2,
   Moon,
+  Redo2,
   Save,
   Sun,
+  Undo2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -43,6 +45,10 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onSaveWork: () => void;
   justSaved?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
   driveConnected?: boolean;
   isSyncingDrive?: boolean;
   onDriveAction?: () => void;
@@ -60,6 +66,10 @@ export function TopBar({
   onToggleTheme,
   onSaveWork,
   justSaved = false,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
   driveConnected = false,
   isSyncingDrive = false,
   onDriveAction,
@@ -128,6 +138,42 @@ export function TopBar({
         {/* Right: Sound, Theme, Save Work & Projects */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <div className="inline-flex items-center gap-0.5">
+            {onUndo && onRedo && (
+              <>
+                <button
+                  type="button"
+                  data-testid="undo-btn"
+                  disabled={!canUndo}
+                  onClick={() => {
+                    playUiClick('soft');
+                    onUndo();
+                  }}
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
+                  className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <Undo2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="redo-btn"
+                  disabled={!canRedo}
+                  onClick={() => {
+                    playUiClick('soft');
+                    onRedo();
+                  }}
+                  title="Redo (Ctrl+Shift+Z)"
+                  aria-label="Redo"
+                  className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <Redo2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-800 mx-0.5"
+                />
+              </>
+            )}
             <button
               type="button"
               onClick={onToggleSfx}

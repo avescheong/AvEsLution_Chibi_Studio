@@ -120,6 +120,7 @@ export function ProjectsDrawer({
   const [newFolderName, setNewFolderName] = useState('');
   const [manualFolderInput, setManualFolderInput] = useState('');
   const [manualFolderError, setManualFolderError] = useState<string | null>(null);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
 
   const loadFolderLevel = useCallback(async (parentId: string) => {
     setBrowseLoading(true);
@@ -186,7 +187,7 @@ export function ProjectsDrawer({
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/json,.json"
+        accept=".json,.zip,application/json,application/zip,application/x-zip-compressed"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -282,29 +283,58 @@ export function ProjectsDrawer({
           </div>
 
           {activeTab === 'local' && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  playUiClick('confirm');
-                  onSaveJson();
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playUiClick('confirm');
+                    onSaveJson();
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  Save (.json)
+                </button>
+                <button
+                  type="button"
+                  data-testid="load-project-file-btn"
+                  onClick={() => {
+                    playUiClick('soft');
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  Import (.json / .zip)
+                </button>
+              </div>
+              <div
+                data-testid="project-import-dropzone"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsFileDragOver(true);
                 }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                Save Project (.json)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playUiClick('soft');
-                  fileInputRef.current?.click();
+                onDragLeave={() => setIsFileDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsFileDragOver(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) {
+                    playUiClick('confirm');
+                    onLoadJsonFile(file);
+                    onClose();
+                  }
                 }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                className={`px-3 py-2 rounded-xl border border-dashed text-center text-[11px] transition-colors ${
+                  isFileDragOver
+                    ? 'border-amber-500 bg-amber-50/80 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 font-semibold'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400'
+                }`}
               >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                Load Project (.json)
-              </button>
+                Drag &amp; drop a <strong>.json</strong> backup or exported Episode Package{' '}
+                <strong>.zip</strong> here to open
+              </div>
             </div>
           )}
         </div>

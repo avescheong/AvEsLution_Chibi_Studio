@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ChibiProject,
   DriveEpisodeSummary,
@@ -58,7 +58,15 @@ import {
 } from './utils/chromaGuard';
 import { DEFAULT_ALPHA_CONFIG } from './utils/alphaProcessor';
 import { renderProceduralChibiDataUrl, renderProceduralSetDataUrl } from './utils/proceduralArt';
-import { setUiSfxEnabled } from './utils/sfx';
+import { playUiClick, setUiSfxEnabled } from './utils/sfx';
+import {
+  createHistoryStack,
+  recordHistorySnapshot,
+  stepRedo,
+  stepUndo,
+  type HistoryStack,
+} from './utils/historyStack';
+import { importEpisodeZipBytes } from './utils/zip';
 import { TopBar } from './components/TopBar';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { DriveConfirmModal, type DriveConfirmPayload } from './components/DriveConfirmModal';
@@ -228,9 +236,17 @@ export default function App() {
   const [driveSyncing, setDriveSyncing] = useState<boolean>(false);
   const [driveError, setDriveError] = useState<string | null>(null);
   const [driveConfirmRequest, setDriveConfirmRequest] = useState<DriveConfirmPayload | null>(null);
+  const [exportBusy, setExportBusy] = useState<boolean>(false);
+
+  // Per-project bounded Undo / Redo history stack
+  const historyMapRef = useRef<Map<string, HistoryStack<ChibiProject>>>(new Map());
+  const [, setHistoryVersion] = useState(0);
 
   const activeProject =
     projects.find((p) => p.id === activeProjectId) || projects[0];
+  const activeHistory = historyMapRef.current.get(activeProject.id) || createHistoryStack<ChibiProject>();
+  const canUndo = activeHistory.past.length > 0;
+  const canRedo = activeHistory.future.length > 0;
 
   // Scroll to top when switching wizard steps so each step opens cleanly above the fold
   useEffect(() => {
@@ -521,15 +537,47 @@ export default function App() {
   const updateActiveProject = useCallback(
     (updater: (proj: ChibiProject) => ChibiProject) => {
       setProjects((prev) =>
-        prev.map((p) =>
-          p.id === activeProject.id
-            ? { ...updater(p), updatedAt: new Date().toISOString() }
-            : p,
-        ),
+        prev.map((p) => {
+          if (p.id !== activeProject.id) return p;
+          const prevStack = historyMapRef.current.get(p.id) || createHistoryStack<ChibiProject>();
+          historyMapRef.current.set(p.id, recordHistorySnapshot(prevStack, p));
+          setHistoryVersion((v) => v + 1);
+          return { ...updater(p), updatedAt: new Date().toISOString() };
+        }),
       );
     },
     [activeProject.id],
   );
+
+  const handleUndo = useCallback(() => {
+    const stack = historyMapRef.current.get(activeProject.id);
+    if (!stack || stack.past.length === 0) return;
+    setProjects((prev) => {
+      const curr = prev.find((p) => p.id === activeProject.id);
+      if (!curr) return prev;
+      const result = stepUndo(stack, curr);
+      if (!result) return prev;
+      historyMapRef.current.set(activeProject.id, result.stack);
+      setHistoryVersion((v) => v + 1);
+      return prev.map((p) => (p.id === activeProject.id ? result.value : p));
+    });
+    showToast('Undid last change.');
+  }, [activeProject.id, showToast]);
+
+  const handleRedo = useCallback(() => {
+    const stack = historyMapRef.current.get(activeProject.id);
+    if (!stack || stack.future.length === 0) return;
+    setProjects((prev) => {
+      const curr = prev.find((p) => p.id === activeProject.id);
+      if (!curr) return prev;
+      const result = stepRedo(stack, curr);
+      if (!result) return prev;
+      historyMapRef.current.set(activeProject.id, result.stack);
+      setHistoryVersion((v) => v + 1);
+      return prev.map((p) => (p.id === activeProject.id ? result.value : p));
+    });
+    showToast('Redid change.');
+  }, [activeProject.id, showToast]);
 
   // Handlers
   const handleChangeFormat = (patch: Partial<FormatSettings>) => {
@@ -1479,7 +1527,7 @@ export default function App() {
     [activeProjectId, updateActiveProject, showToast],
   );
 
-  const handleSaveProjectJson = () => {
+  const handleSaveProjectJson = useCallback(() => {
     const stampedAt = new Date().toISOString();
     const updatedList = projects.map((p) =>
       p.id === activeProject.id ? { ...p, updatedAt: stampedAt } : p,
@@ -1510,7 +1558,61 @@ export default function App() {
     setJustSaved(true);
     setTimeout(() => setJustSaved(false), 2200);
     showToast(`Saved "${activeProject.name}" locally & downloaded .json backup.`);
-  };
+  }, [activeProject, projects, showToast]);
+
+  // Warn before accidentally closing/refreshing tab during active video export or Drive sync
+  useEffect(() => {
+    if (!exportBusy && !driveSyncing) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [exportBusy, driveSyncing]);
+
+  // Global keyboard shortcuts: Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Shift+Z or Ctrl+Y (Redo), Ctrl/Cmd+S (Save)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 's') {
+        e.preventDefault();
+        playUiClick('confirm');
+        handleSaveProjectJson();
+        return;
+      }
+
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = (activeEl?.tagName || '').toUpperCase();
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        activeEl?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (key === 'z' && !e.shiftKey) {
+        if (canUndo) {
+          e.preventDefault();
+          playUiClick('soft');
+          handleUndo();
+        }
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+        if (canRedo) {
+          e.preventDefault();
+          playUiClick('soft');
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canUndo, canRedo, handleUndo, handleRedo, handleSaveProjectJson]);
 
   const handleOpenWorkingSample = useCallback(
     async (sampleKey: 'cleopatra' | 'wukong', forceReload = false) => {
@@ -1581,6 +1683,84 @@ export default function App() {
   );
 
   const handleLoadProjectJson = (file: File) => {
+    const finishHydratedImport = (hydrated: ChibiProject, sourceLabel: string) => {
+      setProjects((prev) => [hydrated, ...prev]);
+      setActiveProjectId(hydrated.id);
+      setCurrentTime(0.2);
+      setSelectedShotIndex(0);
+      setSelectedActorIndex(0);
+      setSelectedOverlayIndex(null);
+      setVoWaveform([]);
+      showToast(`Imported ${sourceLabel}: ${hydrated.name}`);
+
+      // Automatically upgrade legacy saved projects with embedded master VO to precision pause-span caption sync
+      if (
+        hydrated.vo.masterAudioDataUrl &&
+        (!hydrated.vo.detectedPauses || hydrated.vo.detectedPauses.length === 0)
+      ) {
+        const targetId = hydrated.id;
+        analyzeAudioDataUrlInBrowser(hydrated.vo.masterAudioDataUrl).then((env) => {
+          if (!env || env.durationSec <= 1) return;
+          if (env.peaks120.length > 0) setVoWaveform(env.peaks120);
+          setProjects((prev) =>
+            prev.map((proj) => {
+              if (proj.id !== targetId) return proj;
+              const aligned = alignCaptionsToMasterAudio(proj.vo.segments, {
+                totalDurationSec: env.durationSec,
+                speechStartSec: env.speechStartSec,
+                speechEndSec: env.speechEndSec,
+                pauses: env.pauses,
+                pauseCenters: env.pauseCenters,
+                maxWords: proj.vo.maxWords,
+                maxChars: proj.vo.maxChars,
+                leadInMs: proj.vo.leadInMs,
+                offsetSec: proj.vo.captionOffsetSec ?? 0,
+                stretch: proj.vo.captionStretch ?? 1,
+              });
+              return {
+                ...proj,
+                vo: {
+                  ...proj.vo,
+                  segments: aligned.updatedSegments,
+                  masterDurationSec: env.durationSec,
+                  speechStartSec: env.speechStartSec,
+                  speechEndSec: env.speechEndSec,
+                  detectedPauses: env.pauses,
+                  detectedPauseTimes: env.pauseCenters,
+                },
+                storyboard: {
+                  ...proj.storyboard,
+                  captions: aligned.captions,
+                },
+              };
+            }),
+          );
+          showToast(`Loaded "${hydrated.name}" & precision-synced captions to ${env.pauses.length} voiceover pauses!`);
+        });
+      }
+    };
+
+    const isZipByName =
+      /\.zip$/i.test(file.name) ||
+      file.type === 'application/zip' ||
+      file.type === 'application/x-zip-compressed';
+    if (isZipByName) {
+      file
+        .arrayBuffer()
+        .then((buf) => importEpisodeZipBytes(new Uint8Array(buf), activeProject.format))
+        .then((imported) => {
+          finishHydratedImport(hydrateProjectMedia(imported), 'Episode Package (.zip)');
+        })
+        .catch((err) => {
+          showToast(
+            err instanceof Error
+              ? err.message
+              : 'Could not import Episode Package (.zip). Please check the archive.',
+          );
+        });
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       try {
@@ -1627,62 +1807,9 @@ export default function App() {
           sprites: parsed.sprites || buildSpriteAssetsFromBible(parsed.storyBible),
           sets: parsed.sets || buildSetAssetsFromBible(parsed.storyBible),
         } as ChibiProject);
-        setProjects((prev) => [hydrated, ...prev]);
-        setActiveProjectId(hydrated.id);
-        setCurrentTime(0.2);
-        setSelectedShotIndex(0);
-        setSelectedActorIndex(0);
-        setSelectedOverlayIndex(null);
-        setVoWaveform([]);
-        showToast(`Loaded project: ${hydrated.name}`);
-
-        // Automatically upgrade legacy saved projects with embedded master VO to precision pause-span caption sync
-        if (
-          hydrated.vo.masterAudioDataUrl &&
-          (!hydrated.vo.detectedPauses || hydrated.vo.detectedPauses.length === 0)
-        ) {
-          const targetId = hydrated.id;
-          analyzeAudioDataUrlInBrowser(hydrated.vo.masterAudioDataUrl).then((env) => {
-            if (!env || env.durationSec <= 1) return;
-            if (env.peaks120.length > 0) setVoWaveform(env.peaks120);
-            setProjects((prev) =>
-              prev.map((proj) => {
-                if (proj.id !== targetId) return proj;
-                const aligned = alignCaptionsToMasterAudio(proj.vo.segments, {
-                  totalDurationSec: env.durationSec,
-                  speechStartSec: env.speechStartSec,
-                  speechEndSec: env.speechEndSec,
-                  pauses: env.pauses,
-                  pauseCenters: env.pauseCenters,
-                  maxWords: proj.vo.maxWords,
-                  maxChars: proj.vo.maxChars,
-                  leadInMs: proj.vo.leadInMs,
-                  offsetSec: proj.vo.captionOffsetSec ?? 0,
-                  stretch: proj.vo.captionStretch ?? 1,
-                });
-                return {
-                  ...proj,
-                  vo: {
-                    ...proj.vo,
-                    segments: aligned.updatedSegments,
-                    masterDurationSec: env.durationSec,
-                    speechStartSec: env.speechStartSec,
-                    speechEndSec: env.speechEndSec,
-                    detectedPauses: env.pauses,
-                    detectedPauseTimes: env.pauseCenters,
-                  },
-                  storyboard: {
-                    ...proj.storyboard,
-                    captions: aligned.captions,
-                  },
-                };
-              }),
-            );
-            showToast(`Loaded "${hydrated.name}" & precision-synced captions to ${env.pauses.length} voiceover pauses!`);
-          });
-        }
+        finishHydratedImport(hydrated, 'project (.json)');
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to load JSON file.');
+        showToast(err instanceof Error ? err.message : 'Failed to load project file.');
       }
     };
     reader.readAsText(file);
@@ -1739,6 +1866,10 @@ export default function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onSaveWork={handleSaveProjectJson}
         justSaved={justSaved}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
         driveConnected={driveConnected}
         isSyncingDrive={driveSyncing}
         onDriveAction={handleRequestSyncActiveToDrive}
@@ -1823,6 +1954,7 @@ export default function App() {
                       },
                     })
                   }
+                  onBusyChange={setExportBusy}
                 />
               )}
             </div>
