@@ -1,6 +1,6 @@
 {
   "name": "AvEsLuTion Chibi Studio",
-  "studioVersion": "4.3.3",
+  "studioVersion": "4.3.4",
   "engineVersion": "v4.3",
   "manifestSchemaVersion": "4.3.1",
   "driveRootFolderId": "1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS",
@@ -34,6 +34,7 @@
     "episodes": "1tI73hyb7U80NtLd76A7g5vRTM33thU1o",
     "archive": "1Q14QVl3AZeAmj06rFq7Xddu2AHypiY-6"
   },
+  "driveFolderResolutionNote": "driveFolderIds.root is permanent; subfolder IDs should fall back to parentId = root name lookup whenever the repo is re-uploaded.",
   "driveUploadMimeOverrides": {
     ".md": "application/x-markdown",
     ".html": "application/octet-stream",

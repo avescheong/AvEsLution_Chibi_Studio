@@ -1,21 +1,21 @@
-# AvEsLuTion Chibi Studio — Handover Status (v4.3.3)
+# AvEsLuTion Chibi Studio — Handover Status (v4.3.4)
 
-- **Date:** 2026-12-07
-- **Version:** `v4.3.3` (Closed-Loop QA Verification & Container Hardening Patch)
-- **Default Drive Root Folder ID:** `1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS` (overrideable in-app via Drive folder picker; permanent folder IDs mapped in `STUDIO_MANIFEST.json -> driveFolderIds`)
+- **Date:** 2026-12-08
+- **Version:** `v4.3.4` (180s Live Render Parity, Mutual Eye-Line & Preview Cap Patch)
+- **Default Drive Root Folder ID (Permanent):** `1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS` (overrideable in-app via Drive folder picker; subfolder IDs in `STUDIO_MANIFEST.json -> driveFolderIds` fall back to `parentId = root` name lookup if re-uploaded)
 
 ## Completed Closed-Loop Architecture Upgrades
 
 1. **Google Drive Persistence & Closed-Loop Sync (G-01):**
    - Express `/api/drive/*` routes powered by `server/driveClient.ts` (supports client-side Firebase Google Sign-In Bearer tokens and self-hosted Service Account credentials via `GOOGLE_SERVICE_ACCOUNT_JSON` / `GOOGLE_APPLICATION_CREDENTIALS`).
    - Incremental diff save via SHA-256 asset hashing so unchanged sprites/sets/VO are skipped on sync.
-   - Resumable Drive API v3 uploads (`uploadType=resumable`, 8 MB chunks) for large 1080p MP4 masters, 9:16 Shorts, `<6.4 MB` Drive previews, contact sheets, `captions.srt`, and `RENDER_RECEIPT.json`.
+   - Resumable Drive API v3 uploads (`uploadType=resumable`, 8 MB chunks) for large 1080p MP4 masters, 9:16 Shorts, duration-aware `<6.0 MB` Drive previews, contact sheets, `captions.srt`, and `RENDER_RECEIPT.json`.
    - Raw Drive MIME hygiene (`.md` -> `application/x-markdown`, `.html` -> `application/octet-stream`, `.toml` -> `application/toml`).
-   - Permanent Drive folder IDs (`root`, `engine`, `engineScripts`, `sharedAssets`, `fonts`, `episodes`, `archive`) added under `STUDIO_MANIFEST.json -> driveFolderIds`.
-2. **Headless Python Orchestrator, Real QA Gates & Schema Parity (G-02 / v4.3.3):**
+   - Permanent Drive root folder ID + subfolder hints mapped under `STUDIO_MANIFEST.json -> driveFolderIds` with `parentId = root` name-lookup fallback documented.
+2. **Headless Python Orchestrator, Mutual Eye-Line & Real QA Gates (G-02 / v4.3.3–v4.3.4):**
    - Added `engine_v43/scripts/schema_adapter.py`, `engine_v43/scripts/headless_runner.py`, `engine_v43/scripts/check_env.py`, and `engine_v43/requirements.txt`.
-   - Wired real Alpha Audit gate (`alpha_auditor.py`, with `--skip-alpha-audit` override), real Caption Alignment & Verbatim Audit gate (`caption_aligner.py` + non-zero missing word / overlap failure), standard `output/captions.srt` generation, and live `ffmpeg -af ebur128` LUFS loudness measurement into `headless_runner.py` and `RENDER_RECEIPT.json`.
-   - Verified 1-to-1 parity between TypeScript `stageStoryboardForEngine()` and Python `schema_adapter.py`.
+   - Enforced the 2-character mutual eye-line rule (`naturalFacing: 1 | -1`, `lockFacing` override), `0..1` -> `1920x1080` coordinate normalization (`_norm_coord`), `scale` -> `height` (`320..780`) sizing, and `speech` -> `speech_bubble` normalization with 1-to-1 TS↔Python parity.
+   - Expanded `alpha_auditor.py` protected head/eye/hair highlight zone (`cy = 0.04..0.56`) to prevent false positives on silver/white hair buns, wired real Alpha Audit + Caption Alignment + `output/captions.srt` + live `ffmpeg -af ebur128` LUFS + duration-aware `<6.0 MB` Drive previews in `headless_runner.py`.
    - Regenerated `engine_v43/INTEGRITY_SHA256.txt` cleanly with `PYTHONDONTWRITEBYTECODE=1` and zero `__pycache__`.
 3. **Lightweight `episode.manifest.json` Format (G-03):**
    - Additive `driveSync`, `assetPath`, `driveFileId`, and `sha256` fields on `ChibiProject` types (100% backward-compatible with local IndexedDB and legacy base64 `.json` imports).

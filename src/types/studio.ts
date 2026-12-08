@@ -186,6 +186,7 @@ export interface SpriteAsset {
   assetPath?: string;
   driveFileId?: string;
   sha256?: string;
+  naturalFacing?: 1 | -1; // 1 = artwork faces right (default), -1 = artwork faces left
   config: AlphaCleanConfig;
   audit: AlphaAuditResult;
   source: 'procedural' | 'uploaded' | 'cloned';
@@ -285,6 +286,7 @@ export interface StageActor {
   height: number; // 250..800 px
   glow?: number; // 0.0..1.0
   flip_x?: boolean;
+  lockFacing?: boolean; // When true, exempt from 2-character mutual eye-line auto-facing
   motion?: MotionStyle;
   emote?: EmoteType;
   lipsync?: boolean;
@@ -515,6 +517,7 @@ export interface EpisodeManifestV43 {
       driveFileId?: string;
       chroma: '#00FF00' | '#FF00FF';
       alphaAuditPassed: boolean;
+      naturalFacing?: 1 | -1;
       sha256?: string;
     }
   >;

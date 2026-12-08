@@ -263,6 +263,7 @@ export async function loadDriveEpisodeAsProject(
       assetPath: info.path,
       driveFileId: info.fileId,
       sha256: info.sha256,
+      naturalFacing: manifest?.sprites?.[id]?.naturalFacing === -1 ? -1 : 1,
       config: { ...DEFAULT_ALPHA_CONFIG },
       audit: {
         passed: manifest?.sprites?.[id]?.alphaAuditPassed ?? true,
@@ -305,6 +306,15 @@ export async function loadDriveEpisodeAsProject(
   const aspectRaw = manifest?.format?.aspectRatio;
   const aspectRatio: ChibiProject['format']['aspectRatio'] =
     aspectRaw === '16:9' || aspectRaw === '9:16' ? aspectRaw : 'dual';
+  const rawDur = Number(
+    manifest?.format?.targetDurationSec ||
+      storyboard.meta?.duration ||
+      baseTemplate.format.runtimeSec,
+  );
+  const presets: Array<ChibiProject['format']['runtimeSec']> = [60, 90, 120, 180, 300];
+  const runtimeSec = presets.reduce((best, candidate) =>
+    Math.abs(candidate - rawDur) < Math.abs(best - rawDur) ? candidate : best,
+  );
 
   return {
     ...baseTemplate,
@@ -314,6 +324,7 @@ export async function loadDriveEpisodeAsProject(
     format: {
       ...baseTemplate.format,
       aspectRatio,
+      runtimeSec,
       fps: manifest?.format?.fps || storyboard.meta?.fps || baseTemplate.format.fps,
       exportShort: manifest?.format?.exportShort ?? baseTemplate.format.exportShort,
       maxShortDur: manifest?.format?.maxShortDur || baseTemplate.format.maxShortDur,

@@ -290,6 +290,12 @@ export function Step6Export({
           spriteMap[id] = sp.cleanDataUrl || sp.rawDataUrl || '';
         }
       }
+      const spriteNaturalFacings: Record<string, 1 | -1> = {};
+      for (const [id, sp] of Object.entries(project.sprites)) {
+        if (sp.naturalFacing === -1 || sp.naturalFacing === 1) {
+          spriteNaturalFacings[id] = sp.naturalFacing;
+        }
+      }
       const setMap: Record<string, string> = {};
       for (const [id, st] of Object.entries(project.sets)) {
         if (st.dataUrl) setMap[id] = st.dataUrl;
@@ -319,6 +325,7 @@ export function Step6Export({
           autoSyncToDrive: syncToDrive,
           episodeSlug,
           sprites: spriteMap,
+          spriteNaturalFacings,
           sets: setMap,
           masterAudioDataUrl: project.vo.masterAudioDataUrl,
           voSegments: project.vo.segments.map((s) => ({

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-AvEsLuTion Chibi Studio v4.3.3 — Headless Closed-Loop Episode Orchestrator (G-02 & G-07)
+AvEsLuTion Chibi Studio v4.3.4 — Headless Closed-Loop Episode Orchestrator (G-02 & G-07)
 
 Runs deterministic validation, real alpha QA (alpha_auditor.py), VO stitching +
 acoustic-phonetic caption alignment (caption_aligner.py), verbatim caption word &
 overlap QA, output/captions.srt generation, storyboard schema adaptation, audio
 mixing + real ffmpeg ebur128 LUFS measurement, 1080p rendering, 9:16 Short export,
-<6.4 MB Drive preview generation, optional <5 MB Drive chunking + reassembler,
-and writes output/RENDER_RECEIPT.json.
+duration-aware <6.0 MB Drive preview generation, optional <5 MB Drive chunking +
+reassembler, and writes output/RENDER_RECEIPT.json.
 """
 
 from __future__ import annotations
@@ -386,10 +386,67 @@ def load_episode_assets(
     return sprites, sets
 
 
+def extract_sprite_natural_facings(manifest: Dict[str, Any]) -> Dict[str, int]:
+    """Read optional naturalFacing (1 or -1) per sprite from episode.manifest.json."""
+    facings: Dict[str, int] = {}
+    for key, entry in (manifest.get("sprites") or {}).items():
+        if isinstance(entry, dict):
+            val = entry.get("naturalFacing")
+            if val in (-1, 1) and not isinstance(val, bool):
+                facings[str(key)] = int(val)
+    return facings
+
+
+def build_drive_preview_ffmpeg_cmd(
+    master_mp4: Path,
+    preview_mp4: Path,
+    duration_sec: float,
+    aggressive: bool = False,
+) -> List[str]:
+    """
+    Build a duration-aware ffmpeg command that keeps Drive previews strictly
+    under 6.0 MB (even for 3-minute+ episodes) to avoid single-call 10 MB
+    base64 upload payload limits.
+    """
+    if aggressive:
+        vf_scale, crf, audio_bitrate = "scale=480:-2", "36", "48k"
+    elif duration_sec > 90.0:
+        vf_scale, crf, audio_bitrate = "scale=640:-2", "33", "64k"
+    else:
+        vf_scale, crf, audio_bitrate = "scale=960:-2", "28", "96k"
+
+    return [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(master_mp4),
+        "-vf",
+        vf_scale,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        crf,
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        audio_bitrate,
+        "-movflags",
+        "+faststart",
+        str(preview_mp4),
+    ]
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     log_script_provenance(__file__)
 
-    parser = argparse.ArgumentParser(description="AvEsLuTion v4.3.3 Headless Closed-Loop Episode Runner")
+    parser = argparse.ArgumentParser(description="AvEsLuTion v4.3.4 Headless Closed-Loop Episode Runner")
     parser.add_argument("--episode-dir", required=True, help="Path to episodes/<slug> directory")
     parser.add_argument("--assets-dir", default="", help="Path to shared_assets directory")
     parser.add_argument("--workers", type=int, default=2, help="Parallel render workers (default: 2)")
@@ -445,12 +502,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             vo_manifest = None
 
     sprites, sets = load_episode_assets(episode_dir, manifest)
+    sprite_facings = extract_sprite_natural_facings(manifest)
     staged_sb, stats = adapt_storyboard_for_engine(
         storyboard=storyboard,
         written_sprites=sprites,
         written_sets=sets,
         root_dir=root_dir,
         assets_dir=assets_dir,
+        sprite_natural_facings=sprite_facings or None,
     )
     emit_cardinality_log("headless_runner", stats)
 
@@ -732,39 +791,28 @@ def main(argv: Optional[List[str]] = None) -> int:
             "shorts_export",
         )
 
+    duration_sec = float(staged_sb.get("meta", {}).get("duration", 0.0) or 0.0)
+    fps = int(staged_sb.get("meta", {}).get("fps", 30) or 30)
+
     preview_mp4: Optional[Path] = None
     if args.make_drive_preview and master_mp4 is not None and shutil.which("ffmpeg"):
         preview_mp4 = out_dir / master_mp4.name.replace(".mp4", "_preview.mp4")
         run_step(
-            [
-                "ffmpeg",
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-i",
-                str(master_mp4),
-                "-vf",
-                "scale=960:-2",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "28",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-movflags",
-                "+faststart",
-                str(preview_mp4),
-            ],
+            build_drive_preview_ffmpeg_cmd(master_mp4, preview_mp4, duration_sec, aggressive=False),
             episode_dir,
             "drive_preview",
         )
+        max_preview_bytes = int(6.0 * 1024 * 1024)
+        if preview_mp4.is_file() and preview_mp4.stat().st_size > max_preview_bytes:
+            sys.stderr.write(
+                f"[WARN] Drive preview exceeded 6.0 MB ({preview_mp4.stat().st_size / (1024 * 1024):.2f} MB); "
+                "re-encoding with compact fallback preset.\n"
+            )
+            run_step(
+                build_drive_preview_ffmpeg_cmd(master_mp4, preview_mp4, duration_sec, aggressive=True),
+                episode_dir,
+                "drive_preview_compact",
+            )
 
     chunk_info: Optional[Dict[str, Any]] = None
     if args.chunk_for_drive_mb > 0 and master_mp4 is not None:
@@ -781,8 +829,6 @@ def main(argv: Optional[List[str]] = None) -> int:
             "sha256": sha256_file(p),
         }
 
-    duration_sec = float(staged_sb.get("meta", {}).get("duration", 0.0) or 0.0)
-    fps = int(staged_sb.get("meta", {}).get("fps", 30) or 30)
     receipt = {
         "slug": safe_slug,
         "renderedAt": datetime.now(timezone.utc).isoformat(),

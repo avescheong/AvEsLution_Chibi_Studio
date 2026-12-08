@@ -1,4 +1,4 @@
-# AvEsLuTion What-If-Born Chibi Studio (v4.3.3)
+# AvEsLuTion What-If-Born Chibi Studio (v4.3.4)
 
 A commercial-grade, 9-step visual production studio and **closed-loop Google Drive + headless Python pipeline** for creating **“What If You Were Born as…?”** animated Chibi documentary videos for YouTube (`16:9`) and Shorts (`9:16`). Run locally in your browser with zero API keys (Gemini Bridge), sync episodes and MP4 renders bidirectionally with any Google Drive folder you choose, or deploy self-hosted with Docker.
 
@@ -8,7 +8,19 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
 
 ---
 
-## What’s New in v4.3.3
+## What’s New in v4.3.4
+
+- **2-Character Mutual Eye-Line (“Face Each Other”) Rule**:
+  - Added optional `naturalFacing` (`1` = artwork faces right by default, `-1` = left) on sprites/`episode.manifest.json` and `lockFacing` on stage actors.
+  - Enforced consistently across Stage Planning (`geminiBridge.ts`), Express staging (`storyboardStaging.ts` / `server.ts`), and headless Python (`schema_adapter.py`) with 1-to-1 parity so 2-character shots always orient the left actor right and the right actor left relative to each sprite's `naturalFacing`.
+- **Coordinate, Height & Speech-Bubble Normalization (`schema_adapter.py` & `storyboardStaging.ts`)**:
+  - Automatically scales normalized `0.0 < x,y <= 1.0` coordinates (scalar or 2-element `[start, end]` keyframes) to `1920×1080` pixels while preserving existing pixel coordinates (`> 1.0`), auto-computes actor `height` (`320..780`) from `scale` (`0.1..2.0`) when `height` is omitted, and normalizes `overlay.type === "speech"` to `"speech_bubble"`.
+- **Alpha Auditor White/Silver Hair Highlight Protection (`alpha_auditor.py`)**:
+  - Expanded the protected head/eye/hair highlight zone (`cy = 0.04..0.56`) so cleanly keyed elderly/silver-haired characters no longer false-positive as `trapped_white_pockets`.
+- **Duration-Aware `<6.0 MB` Drive Previews & Resilient Folder Fallback (`headless_runner.py` & `STUDIO_MANIFEST.json`)**:
+  - `--make-drive-preview` automatically switches to `scale=640:-2`, CRF `33`, `64k` AAC (`+faststart`) for videos over 90 seconds (with an automatic compact re-encode safety guard above `6.0 MB`), and `STUDIO_MANIFEST.json` + `agent.md` document `parentId = root` subfolder name fallback whenever the repo is re-uploaded.
+
+## Included from v4.3.3
 
 - **Real Headless QA Gates in `engine_v43/scripts/headless_runner.py`**:
   - **Alpha Audit Gate**: Automatically runs `alpha_auditor.py` on `sprites/`, generates `output/alpha_audit_sheet.png`, records the real `alphaAuditPass` result in `RENDER_RECEIPT.json`, and fails the run if alpha audit fails (overrideable with `--skip-alpha-audit`).
@@ -26,7 +38,7 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
   - After clicking **Drive → Sign in with Google**, click **Change Folder** to browse your Google Drive folders (`My Drive` and subfolders), select any existing folder, **create a new folder** on the spot (with explicit confirmation), or paste any Drive folder link/ID — no `.env` folder configuration required.
   - Remembers your chosen starting folder preference locally while keeping OAuth access tokens strictly in memory.
 - **Visible Studio Version Tracking**:
-  - Displays the current Studio version (`v4.3.3`) directly beside the **AvEsLuTion Chibi Studio** product title in the Top Bar and browser tab for effortless version tracking across web, Docker, and Windows offline builds.
+  - Displays the current Studio version (`v4.3.4`) directly beside the **AvEsLuTion Chibi Studio** product title in the Top Bar and browser tab for effortless version tracking across web, Docker, and Windows offline builds.
 - **Zero-Friction Environment Setup & Mobile Polish**:
   - Optional Service Account credentials and Drive root folder overrides are commented out in `.env.example` for browser-first users, and Step 9 Export controls wrap cleanly with zero horizontal overflow on mobile viewports.
 

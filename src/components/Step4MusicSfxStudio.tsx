@@ -123,6 +123,13 @@ export function Step4MusicSfxStudio({
     };
   }, []);
 
+  // Revoke object URL when replaced or unmounted
+  useEffect(() => {
+    return () => {
+      if (customMusicUrl) URL.revokeObjectURL(customMusicUrl);
+    };
+  }, [customMusicUrl]);
+
   const handleToggleMoodPlayback = (mood: AudioMood) => {
     if (playingMood === mood) {
       stopMoodMusicPreview();

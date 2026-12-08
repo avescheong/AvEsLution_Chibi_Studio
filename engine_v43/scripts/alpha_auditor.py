@@ -52,7 +52,8 @@ def audit_sprite(path):
     for l in range(1, n_lbl):
         area = int(stats[l, cv2.CC_STAT_AREA])
         cx, cy = float(cents[l][0]) / w, float(cents[l][1]) / h
-        in_eye_zone = (0.18 <= cx <= 0.82) and (0.20 <= cy <= 0.56)
+        # Protected head/eye/hair highlight zone (includes white/silver hair buns at cy = 0.08..0.15)
+        in_eye_zone = (0.18 <= cx <= 0.82) and (0.04 <= cy <= 0.56)
         if area >= 3800 or (area >= 180 and not in_eye_zone):
             trapped_count += 1
             x0, y0, bw, bh = int(stats[l, 0]), int(stats[l, 1]), int(stats[l, 2]), int(stats[l, 3])

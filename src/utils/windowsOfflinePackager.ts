@@ -191,7 +191,7 @@ pause
  * Generates the Windows plain-language README (CRLF line endings).
  */
 export function buildWindowsReadmeTxt(meta: { builtAtIso: string; version?: string }): string {
-  const version = meta.version || '4.3.3';
+  const version = meta.version || '4.3.4';
   return toCrlf(`AvEsLuTion What-If-Born Chibi Studio (v${version}) - Windows Offline Package
 ========================================================================
 Built: ${meta.builtAtIso}

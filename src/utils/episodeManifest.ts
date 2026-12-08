@@ -5,7 +5,7 @@ import type {
 import { analyzeSmartChroma, auditIpSafeCharacters } from './chromaGuard';
 import { auditVerbatimCaptions } from './captionAligner';
 
-export const STUDIO_VERSION = '4.3.3';
+export const STUDIO_VERSION = '4.3.4';
 export const EPISODE_MANIFEST_SCHEMA_VERSION = '4.3.1';
 
 /**
@@ -161,6 +161,7 @@ export function buildEpisodeManifest(
         : {}),
       chroma: chromaHex,
       alphaAuditPassed: Boolean(sp.audit?.passed),
+      naturalFacing: sp.naturalFacing === -1 ? -1 : 1,
       ...(override?.sha256 || sp.sha256 ? { sha256: override?.sha256 || sp.sha256 } : {}),
     };
   }

@@ -78,16 +78,16 @@ export function TopBar({
   return (
     <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-200/85 dark:border-slate-800/85 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       {/* Row 1: Clean Studio Command Bar */}
-      <div className="h-14 max-w-[1600px] mx-auto px-3 sm:px-6 flex items-center justify-between gap-3">
+      <div className="h-14 max-w-[1600px] mx-auto px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Brand Identity + Active Episode Breadcrumb */}
-        <div className="flex items-center gap-2.5 min-w-0 shrink">
+        <div className="flex items-center gap-2 min-w-0 shrink">
           <button
             type="button"
             onClick={() => {
               playUiClick('soft');
               onSelectStep(1);
             }}
-            className="inline-flex items-center gap-2.5 font-display text-[15px] sm:text-[17px] font-bold tracking-[-0.02em] text-slate-900 dark:text-slate-50 whitespace-nowrap min-w-0 cursor-pointer group"
+            className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-[15px] sm:text-[17px] font-bold tracking-[-0.02em] text-slate-900 dark:text-slate-50 whitespace-nowrap min-w-0 cursor-pointer group"
           >
             <img
               src="/aveslution-logo-cobalt.svg"
@@ -126,7 +126,7 @@ export function TopBar({
         </div>
 
         {/* Right: Sound, Theme, Save Work & Projects */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <div className="inline-flex items-center gap-0.5">
             <button
               type="button"
@@ -182,7 +182,7 @@ export function TopBar({
                   ? 'Sync active episode to Google Drive'
                   : 'Connect Google Drive workspace'
               }
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
                 driveConnected
                   ? 'border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:border-emerald-300 dark:hover:border-emerald-700'
                   : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
@@ -213,19 +213,15 @@ export function TopBar({
               onSaveWork();
             }}
             aria-label={justSaved ? 'Saved' : 'Save Work'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             {justSaved ? (
               <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             ) : (
               <Save className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
             )}
-            <span>
-              {justSaved ? 'Saved' : (
-                <>
-                  Save<span className="hidden sm:inline"> Work</span>
-                </>
-              )}
+            <span className="hidden sm:inline">
+              {justSaved ? 'Saved' : 'Save Work'}
             </span>
           </button>
 

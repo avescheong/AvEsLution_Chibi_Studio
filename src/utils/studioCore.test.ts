@@ -58,6 +58,7 @@ import {
 } from './serverSecurity';
 import { stageStoryboardForEngine } from './storyboardStaging';
 import {
+  STUDIO_VERSION,
   buildEpisodeManifest,
   isValidDriveFileId,
   isValidDriveRootFolderId,
@@ -2150,7 +2151,7 @@ test('v4.3.3 closed-loop patch: Dockerfile, STUDIO_MANIFEST driveFolderIds, real
   const studioManifest = JSON.parse(
     fs.readFileSync(path.resolve(rootDir, 'STUDIO_MANIFEST.json'), 'utf8'),
   );
-  assert.equal(studioManifest.studioVersion, '4.3.3');
+  assert.equal(studioManifest.studioVersion, '4.3.4');
   assert.deepEqual(studioManifest.folders, {
     engine: 'engine_v43',
     sharedAssets: 'shared_assets',
@@ -2277,6 +2278,238 @@ print(val)`,
   }
 });
 
+test('v4.3.4 closed-loop patch: 2-actor mutual eye-line parity (nat 1 & -1), _norm_coord/scale/speech parity, alpha hair zone, and <6 MB preview cap', () => {
+  const rootDir = process.cwd();
 
+  // 1) TS <-> Python 1-to-1 parity for 2-character mutual eye-line, _norm_coord, scale->height, and speech->speech_bubble
+  const spriteFacings: Record<string, 1 | -1> = {
+    hero_right: 1,
+    rival_right: 1,
+    elder_left: -1,
+    guard_left: -1,
+  };
+  const fixture = {
+    meta: { title: 'v4.3.4 Parity', slug: 'v434_parity', duration: 180, fps: 30, music_mood: 'epic_battle' },
+    audio_acts: [],
+    sfx: [],
+    impacts: [],
+    captions: [],
+    shots: [
+      // Shot 1: Both naturalFacing = 1, deliberately backwards in input -> must face each other
+      {
+        start: 0,
+        end: 4,
+        bg: 'hall',
+        actors: [
+          { id: 'hero_right', x: 0.25, y: 0.85, scale: 0.6, flip_x: true, motion: 'breathe', emote: 'none' },
+          { id: 'rival_right', x: 0.75, y: 0.85, scale: 0.5, flip_x: false, motion: 'hop', emote: 'anger' },
+        ],
+        overlays: [
+          { type: 'speech', text: 'Face me!', x: 0.5, y: 0.25, style: 'shout', tail: 'bottom-left', color: 'gold' },
+          { type: 'sfx_burst', text: 'WHOOSH!', x: [0.2, 0.8], y: [0.3, 0.4], color: 'red' },
+        ],
+      },
+      // Shot 2: Both naturalFacing = -1 (artwork faces LEFT by default) -> left must flip_x=true (facing=-1), right flip_x=false (facing=1)
+      {
+        start: 4,
+        end: 8,
+        bg: 'hall',
+        actors: [
+          // Listed right-first in array to verify sorting by x (1320 > 520)
+          { id: 'guard_left', x: 1320, y: 920, scale: 1.5, flip_x: true, motion: 'breathe', emote: 'none' },
+          { id: 'elder_left', x: [0.2, 0.3], y: 920, scale: 0.2, flip_x: false, motion: 'breathe', emote: 'none' },
+        ],
+        overlays: [
+          { type: 'speech_bubble', text: 'Pixel stays pixel', x: 960, y: 260, style: 'speech', tail: 'none', color: 'white' },
+        ],
+      },
+      // Shot 3: lockFacing: true preserves intentional back-turned drama on left actor while right actor still faces left
+      {
+        start: 8,
+        end: 12,
+        bg: 'hall',
+        actors: [
+          { id: 'hero_right', x: 500, y: 920, height: 540, flip_x: true, lockFacing: true, motion: 'breathe', emote: 'none' },
+          { id: 'rival_right', x: 1400, y: 920, height: 540, flip_x: false, motion: 'breathe', emote: 'none' },
+        ],
+        overlays: [],
+      },
+    ],
+  };
 
+  const writtenSprites = {
+    hero_right: '/tmp/hero_right.png',
+    rival_right: '/tmp/rival_right.png',
+    elder_left: '/tmp/elder_left.png',
+    guard_left: '/tmp/guard_left.png',
+  };
+  const writtenSets = { hall: '/tmp/hall.jpg' };
 
+  const tsStaged = stageStoryboardForEngine(fixture, writtenSprites, writtenSets, rootDir, spriteFacings);
+
+  // Verify Shot 1 (naturalFacing: 1, normalized coords, scale->height, speech->speech_bubble)
+  assert.equal(tsStaged.shots[0].actors[0].x, 480);
+  assert.equal(tsStaged.shots[0].actors[0].y, 918);
+  assert.equal(tsStaged.shots[0].actors[0].height, 576); // round(0.6 * 960)
+  assert.equal(tsStaged.shots[0].actors[0].flip_x, false);
+  assert.equal(tsStaged.shots[0].actors[0].facing, 1);
+
+  assert.equal(tsStaged.shots[0].actors[1].x, 1440);
+  assert.equal(tsStaged.shots[0].actors[1].height, 480); // round(0.5 * 960)
+  assert.equal(tsStaged.shots[0].actors[1].flip_x, true);
+  assert.equal(tsStaged.shots[0].actors[1].facing, -1);
+
+  assert.equal(tsStaged.shots[0].overlays[0].type, 'speech_bubble');
+  assert.equal(tsStaged.shots[0].overlays[0].x, 960);
+  assert.equal(tsStaged.shots[0].overlays[0].y, 270);
+  assert.equal(tsStaged.shots[0].overlays[1].type, 'comic_sfx');
+  assert.deepEqual(tsStaged.shots[0].overlays[1].x, [384, 1536]);
+  assert.deepEqual(tsStaged.shots[0].overlays[1].y, [324, 432]);
+
+  // Verify Shot 2 (naturalFacing: -1, clamped scale->height, keyframe x, pixel preservation)
+  assert.equal(tsStaged.shots[1].actors[0].id, 'guard_left');
+  assert.equal(tsStaged.shots[1].actors[0].x, 1320); // > 1.0 pixel preserved
+  assert.equal(tsStaged.shots[1].actors[0].height, 780); // clamped max from 1.5 * 960
+  assert.equal(tsStaged.shots[1].actors[0].flip_x, false); // right actor w/ nat -1 already faces left
+  assert.equal(tsStaged.shots[1].actors[0].facing, 1);
+
+  assert.equal(tsStaged.shots[1].actors[1].id, 'elder_left');
+  assert.deepEqual(tsStaged.shots[1].actors[1].x, [384, 576]);
+  assert.equal(tsStaged.shots[1].actors[1].height, 320); // clamped min from 0.2 * 960
+  assert.equal(tsStaged.shots[1].actors[1].flip_x, true); // left actor w/ nat -1 must flip to face right
+  assert.equal(tsStaged.shots[1].actors[1].facing, -1);
+  assert.equal(tsStaged.shots[1].overlays[0].x, 960);
+  assert.equal(tsStaged.shots[1].overlays[0].y, 260);
+
+  // Verify Shot 3 (lockFacing: true respected)
+  assert.equal(tsStaged.shots[2].actors[0].flip_x, true);
+  assert.equal(tsStaged.shots[2].actors[0].facing, -1);
+  assert.equal(tsStaged.shots[2].actors[1].flip_x, true);
+  assert.equal(tsStaged.shots[2].actors[1].facing, -1);
+
+  // Run Python schema_adapter.py and assert 100% deep equality with TS!
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chibi-v434-parity-'));
+  try {
+    const inPath = path.join(tmpDir, 'in.json');
+    const outPath = path.join(tmpDir, 'out.json');
+    fs.writeFileSync(inPath, JSON.stringify(fixture, null, 2));
+    const pyRes = spawnSync(
+      'python3',
+      [
+        path.resolve(rootDir, 'engine_v43/scripts/schema_adapter.py'),
+        '--in',
+        inPath,
+        '--out',
+        outPath,
+        '--sprites-json',
+        JSON.stringify(writtenSprites),
+        '--sets-json',
+        JSON.stringify(writtenSets),
+        '--sprite-facings-json',
+        JSON.stringify(spriteFacings),
+        '--root-dir',
+        rootDir,
+      ],
+      { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+    );
+    assert.equal(pyRes.status, 0, `schema_adapter.py failed: ${pyRes.stderr}`);
+    const pyStaged = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    assert.deepEqual(pyStaged, tsStaged);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 2) Stage Planning prompt & parser enforce 2-character mutual eye-line
+  const sampleProj = createHerculesSampleProject();
+  const charIds = Object.keys(sampleProj.sprites);
+  if (charIds.length >= 2) {
+    sampleProj.sprites[charIds[0]] = { ...sampleProj.sprites[charIds[0]], naturalFacing: -1 };
+    sampleProj.sprites[charIds[1]] = { ...sampleProj.sprites[charIds[1]], naturalFacing: 1 };
+    const stagePrompt = buildStagePlacementPlanPrompt(sampleProj);
+    assert.ok(stagePrompt.includes('2-CHARACTER MUTUAL EYE-LINE RULE'));
+    const parsedStage = parseStagePlacementPlanResponse(
+      JSON.stringify({
+        shots: [
+          {
+            shot_number: 1,
+            bg: sampleProj.storyboard.shots[0].bg,
+            actors: [
+              { id: charIds[0], x: 520, y: 920, height: 560, flip_x: false },
+              { id: charIds[1], x: 1380, y: 920, height: 560, flip_x: false },
+            ],
+          },
+        ],
+      }),
+      sampleProj,
+      { lockScenePlanLayout: false },
+    );
+    assert.equal(parsedStage.shots[0].actors[0].flip_x, true, 'Left actor with naturalFacing=-1 must flip_x=true');
+    assert.equal(parsedStage.shots[0].actors[1].flip_x, true, 'Right actor with naturalFacing=1 must flip_x=true');
+  }
+
+  // 3) alpha_auditor.py expanded white/silver hair highlight zone (cy = 0.04..0.56)
+  const auditorSrc = fs.readFileSync(path.resolve(rootDir, 'engine_v43/scripts/alpha_auditor.py'), 'utf8');
+  assert.ok(
+    auditorSrc.includes('in_eye_zone = (0.18 <= cx <= 0.82) and (0.04 <= cy <= 0.56)'),
+    'alpha_auditor.py must expand protected head/eye/hair highlight zone to cy=0.04..0.56',
+  );
+
+  // 4) headless_runner.py duration-aware Drive preview cap (<6.0 MB for >90s videos)
+  const previewCheck = spawnSync(
+    'python3',
+    [
+      '-c',
+      `import sys, pathlib
+sys.path.insert(0, ${JSON.stringify(path.resolve(rootDir, 'engine_v43/scripts'))})
+import headless_runner
+short_cmd = headless_runner.build_drive_preview_ffmpeg_cmd(pathlib.Path('in.mp4'), pathlib.Path('out.mp4'), 60.0)
+long_cmd = headless_runner.build_drive_preview_ffmpeg_cmd(pathlib.Path('in.mp4'), pathlib.Path('out.mp4'), 180.0)
+assert 'scale=960:-2' in short_cmd and '28' in short_cmd and '96k' in short_cmd
+assert 'scale=640:-2' in long_cmd and '33' in long_cmd and '64k' in long_cmd and '+faststart' in long_cmd
+print('OK')`,
+    ],
+    { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+  );
+  assert.equal(previewCheck.status, 0, `Drive preview command check failed: ${previewCheck.stderr}`);
+
+  // 5) STUDIO_MANIFEST.json + agent.md subfolder fallback documentation & root Dockerfile presence
+  const manifestJson = JSON.parse(fs.readFileSync(path.resolve(rootDir, 'STUDIO_MANIFEST.json'), 'utf8'));
+  assert.ok(
+    typeof manifestJson.driveFolderResolutionNote === 'string' &&
+      manifestJson.driveFolderResolutionNote.includes('parentId = root'),
+  );
+  const agentMd = fs.readFileSync(path.resolve(rootDir, 'agent.md'), 'utf8');
+  assert.ok(agentMd.includes('parentId = root'));
+  assert.ok(fs.existsSync(path.resolve(rootDir, 'Dockerfile')));
+});
+
+test('Audit regression: ZIP README uses live STUDIO_VERSION and server.ts tracks all 17 engine scripts & real QA gates', () => {
+  const rootDir = path.resolve(process.cwd());
+
+  // 1) ZIP README_HOW_TO_USE.txt must use live STUDIO_VERSION (not hardcoded v4.3.1)
+  const sample = createHerculesSampleProject();
+  const bundle = buildProjectZipBundle(sample);
+  const zipText = new TextDecoder().decode(bundle.bytes);
+  assert.ok(
+    zipText.includes(`Episode Package Guide (v${STUDIO_VERSION})`),
+    `ZIP README must include live version v${STUDIO_VERSION}`,
+  );
+
+  // 2) server.ts must verify all 17 scripts in engine_v43/scripts/, Pillow dep, duration-aware preview, and real QA gates
+  const serverSrc = fs.readFileSync(path.resolve(rootDir, 'server.ts'), 'utf8');
+  const scriptFiles = fs
+    .readdirSync(path.resolve(rootDir, 'engine_v43/scripts'))
+    .filter((f) => f.endsWith('.py'))
+    .sort();
+  assert.equal(scriptFiles.length, 17);
+  for (const scriptName of scriptFiles) {
+    assert.ok(
+      serverSrc.includes(`'${scriptName}'`),
+      `server.ts CORE_ENGINE_SCRIPTS must include ${scriptName}`,
+    );
+  }
+  assert.ok(serverSrc.includes("{ mod: 'PIL', pkg: 'Pillow' }"), 'server.ts must check Pillow dep');
+  assert.ok(serverSrc.includes("scale=640:-2"), 'server.ts Drive preview must be duration-aware');
+  assert.ok(serverSrc.includes("ebur128"), 'server.ts must measure real LUFS via ffmpeg ebur128');
+  assert.ok(serverSrc.includes("alpha_auditor.py"), 'server.ts must run real alpha_auditor.py gate');
+});

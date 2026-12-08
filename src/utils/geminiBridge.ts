@@ -1794,7 +1794,7 @@ export function buildStagePlacementPlanPrompt(
     `- Actor horizontal x: 260 (far left) | 600 (left-center) | 960 (dead center) | 1320 (right-center) | 1660 (far right).`,
     `- Actor ground baseline y (feet anchor): 860 to 970 (or ~760–880 when elevated/floating).`,
     `- Actor visual height (px): Hero close-up = 620–720, Standard lead = 520–620, Supporting/midground = 400–520, Small/background cameo = 320–400.`,
-    `- flip_x: false faces default right/forward; true mirrors horizontally (use true on right-side characters so two characters face each other cleanly!).`,
+    `- 2-CHARACTER MUTUAL EYE-LINE RULE (MANDATORY): Whenever a shot has exactly 2 actors, the LEFT actor (smaller x) MUST face RIGHT toward the right actor, and the RIGHT actor (larger x) MUST face LEFT toward the left actor (compute flip_x relative to each sprite's naturalFacing; default naturalFacing = 1 means artwork faces right, so left actor uses flip_x: false and right actor uses flip_x: true; never turn 2 characters' backs to each other unless you explicitly set "lockFacing": true for dramatic back-turned betrayal).`,
     `- Keep y=940..1055 CLEAR of overlays (bottom karaoke caption safe zone). Place Speech Bubbles & Comic FX around y=180..540 near the speaker.`,
     ``,
     `2. LOCKED BACKGROUND SCENE IDs ("bg" — use ONLY the locked ID assigned to each shot):`,
@@ -1966,6 +1966,7 @@ export function parseStagePlacementPlanResponse(
             ),
           ),
           flip_x: isObj ? Boolean(a.flip_x ?? a.flipX) : aIdx === 1,
+          lockFacing: isObj && (a.lockFacing === true || a.lock_facing === true) ? true : undefined,
           motion: VALID_MOTIONS.includes(motionCandidate) ? motionCandidate : 'breathe',
           emote: VALID_EMOTES.includes(emoteCandidate) ? emoteCandidate : 'none',
           glow: Number(
@@ -1990,6 +1991,19 @@ export function parseStagePlacementPlanResponse(
               : undefined,
         };
       });
+    // Enforce 2-character mutual eye-line rule relative to each sprite's naturalFacing
+    if (actors.length === 2) {
+      const leftIdx = actors[0].x <= actors[1].x ? 0 : 1;
+      const rightIdx = leftIdx === 0 ? 1 : 0;
+      if (!actors[leftIdx].lockFacing) {
+        const nat = project.sprites[actors[leftIdx].id]?.naturalFacing === -1 ? -1 : 1;
+        actors[leftIdx].flip_x = 1 * nat === -1;
+      }
+      if (!actors[rightIdx].lockFacing) {
+        const nat = project.sprites[actors[rightIdx].id]?.naturalFacing === -1 ? -1 : 1;
+        actors[rightIdx].flip_x = -1 * nat === -1;
+      }
+    }
     actorPlacements += actors.length;
 
     // Camera (accepts either { preset: "..." } object or shorthand string preset)

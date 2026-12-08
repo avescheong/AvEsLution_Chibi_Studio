@@ -512,12 +512,12 @@ export function LiveChibiPreview({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
           {/* VO Status / Quick Load Pill */}
           {activeVoUrl ? (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/90 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/90 dark:border-emerald-800/60 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 max-w-full min-w-0">
               <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span className="max-w-[115px] truncate">{activeVoName}</span>
+              <span className="max-w-[110px] sm:max-w-[140px] truncate">{activeVoName}</span>
               <span aria-hidden="true" className="w-px h-3 bg-emerald-300/70 dark:bg-emerald-700/60" />
               <button
                 type="button"
@@ -1319,7 +1319,7 @@ export function LiveChibiPreview({
 
       {/* Transport & Scrubber Controls */}
       <div className="px-4 py-3.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1626] space-y-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
           <button
             type="button"
             onClick={() => jumpShot(-1)}
@@ -1357,7 +1357,7 @@ export function LiveChibiPreview({
             <SkipForward className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
 
-          <div className="flex-1 px-1.5">
+          <div className="order-last w-full sm:order-none sm:w-auto sm:flex-1 px-0.5 sm:px-1.5">
             <label htmlFor="stage-playhead-scrubber" className="sr-only">
               Stage timeline playhead
             </label>
@@ -1384,7 +1384,7 @@ export function LiveChibiPreview({
             type="button"
             onClick={() => setLiveSfxEnabled((v) => !v)}
             title={liveSfxEnabled ? 'Live Timeline SFX On' : 'Live Timeline SFX Muted'}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+            className={`ml-auto sm:ml-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors shrink-0 cursor-pointer ${
               liveSfxEnabled
                 ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                 : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'

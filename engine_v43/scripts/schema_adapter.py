@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
-AvEsLuTion Chibi Studio v4.3 — Headless Storyboard Schema Adapter (G-02)
+AvEsLuTion Chibi Studio v4.3.4 — Headless Storyboard Schema Adapter (G-02)
 
 Provides 1-to-1 schema parity with TypeScript stageStoryboardForEngine() so
 headless Python runs of engine.py preserve music moods, SFX cues, actor
-motions/facings/emotes, foreground parallax, transitions, and confined
+motions/facings/emotes, 2-character mutual eye-line orientation, normalized
+0..1 coordinate scaling to 1920x1080 pixels, scale->height sizing, speech->
+speech_bubble normalization, foreground parallax, transitions, and confined
 /assets/... graphic overlays.
 """
 
@@ -13,10 +15,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+STAGE_WIDTH_PX = 1920
+STAGE_HEIGHT_PX = 1080
 
 MOOD_MAP: Dict[str, str] = {
     "epic_battle": "epic_battle",
@@ -74,6 +80,99 @@ TRANSITION_MAP: Dict[str, Optional[str]] = {
     "whip_right": "whip_right",
     "zoom_punch": "zoom_punch",
 }
+
+
+def _round_half_up(val: float) -> int:
+    return int(math.floor(val + 0.5))
+
+
+def _is_real_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def _norm_coord(val: Any, axis_px: int) -> Any:
+    """
+    Scale normalized 0.0 < val <= 1.0 coordinates (scalar or 2-element
+    [start, end] keyframes) to 1920x1080 pixels while preserving existing
+    pixel coordinates (> 1.0). Matches TypeScript normalizeStageCoord 1-to-1.
+    """
+    if _is_real_number(val):
+        fval = float(val)
+        if 0.0 < fval <= 1.0:
+            return _round_half_up(fval * axis_px)
+        return val
+    if isinstance(val, list) and len(val) == 2:
+        return [
+            _round_half_up(float(item) * axis_px)
+            if _is_real_number(item) and 0.0 < float(item) <= 1.0
+            else item
+            for item in val
+        ]
+    return val
+
+
+def _extract_actor_scalar_x(actor: Dict[str, Any]) -> float:
+    x = actor.get("x")
+    if _is_real_number(x):
+        return float(x)
+    if isinstance(x, list) and len(x) > 0 and _is_real_number(x[0]):
+        return float(x[0])
+    return STAGE_WIDTH_PX / 2.0
+
+
+def _resolve_natural_facing(
+    actor: Dict[str, Any],
+    sprite_natural_facings: Optional[Dict[str, int]] = None,
+) -> int:
+    actor_id = str(actor.get("id") or "")
+    if sprite_natural_facings and actor_id in sprite_natural_facings:
+        val = sprite_natural_facings[actor_id]
+        if val in (-1, 1):
+            return int(val)
+    raw = actor.get("naturalFacing", actor.get("natural_facing"))
+    if raw in (-1, 1) and not isinstance(raw, bool):
+        return int(raw)
+    return 1
+
+
+def _is_facing_locked(actor: Dict[str, Any]) -> bool:
+    return actor.get("lockFacing") is True or actor.get("lock_facing") is True
+
+
+def apply_mutual_eye_line_facing(
+    actors: List[Dict[str, Any]],
+    sprite_natural_facings: Optional[Dict[str, int]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    When a shot has exactly 2 actors, sort by x so the left actor faces RIGHT
+    toward the right actor and the right actor faces LEFT toward the left actor,
+    computing flip_x / facing relative to each sprite's naturalFacing (default 1).
+    Respects lockFacing: true on either actor.
+    """
+    if len(actors) != 2:
+        return actors
+    x0 = _extract_actor_scalar_x(actors[0])
+    x1 = _extract_actor_scalar_x(actors[1])
+    left_idx = 0 if x0 <= x1 else 1
+    right_idx = 1 if left_idx == 0 else 0
+
+    out = [dict(a) for a in actors]
+    left_actor = out[left_idx]
+    right_actor = out[right_idx]
+
+    if not _is_facing_locked(left_actor):
+        nat = _resolve_natural_facing(left_actor, sprite_natural_facings)
+        facing = 1 * nat  # desired world direction = +1 (RIGHT)
+        left_actor["facing"] = facing
+        left_actor["flip_x"] = facing == -1
+
+    if not _is_facing_locked(right_actor):
+        nat = _resolve_natural_facing(right_actor, sprite_natural_facings)
+        facing = -1 * nat  # desired world direction = -1 (LEFT)
+        right_actor["facing"] = facing
+        right_actor["flip_x"] = facing == -1
+
+    return out
 
 
 def log_script_provenance(script_file: str) -> str:
@@ -136,6 +235,7 @@ def adapt_storyboard_for_engine(
     written_sets: Optional[Dict[str, str]] = None,
     root_dir: Optional[Path] = None,
     assets_dir: Optional[Path] = None,
+    sprite_natural_facings: Optional[Dict[str, int]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, int]]:
     """
     Translate UI StoryboardV43 JSON into engine_v43 staged_storyboard.json.
@@ -190,7 +290,19 @@ def adapt_storyboard_for_engine(
             out_actor["facing"] = -1 if flip_x else facing_num
             out_actor["motion"] = MOTION_MAP.get(str(actor.get("motion") or "breathe"), "idle")
             out_actor["emote"] = None if actor.get("emote") == "none" else actor.get("emote")
+            if "x" in out_actor:
+                out_actor["x"] = _norm_coord(out_actor["x"], STAGE_WIDTH_PX)
+            if "y" in out_actor:
+                out_actor["y"] = _norm_coord(out_actor["y"], STAGE_HEIGHT_PX)
+            if (
+                out_actor.get("height") is None
+                and _is_real_number(out_actor.get("scale"))
+                and 0.1 <= float(out_actor["scale"]) <= 2.0
+            ):
+                out_actor["height"] = max(320, min(780, _round_half_up(float(out_actor["scale"]) * 960.0)))
             adapted_actors.append(out_actor)
+
+        adapted_actors = apply_mutual_eye_line_facing(adapted_actors, sprite_natural_facings)
 
         raw_overlays = shot.get("overlays")
         overlays_list = raw_overlays if isinstance(raw_overlays, list) else []
@@ -201,22 +313,27 @@ def adapt_storyboard_for_engine(
             ov_type = ov.get("type")
             if ov_type == "corkboard_pin":
                 continue
+            out_ov = dict(ov)
+            if "x" in out_ov:
+                out_ov["x"] = _norm_coord(out_ov["x"], STAGE_WIDTH_PX)
+            if "y" in out_ov:
+                out_ov["y"] = _norm_coord(out_ov["y"], STAGE_HEIGHT_PX)
             if ov_type == "sfx_burst":
-                out_ov = dict(ov)
                 out_ov["type"] = "comic_sfx"
                 out_ov["color"] = "crimson" if ov.get("color") == "red" else "gold_light"
+                adapted_overlays.append(out_ov)
+                continue
+            if ov_type == "speech":
+                out_ov["type"] = "speech_bubble"
                 adapted_overlays.append(out_ov)
                 continue
             if ov_type == "graphic_asset" and isinstance(ov.get("src"), str) and ov["src"].startswith("/assets/"):
                 resolved = resolve_confined_asset_path(ov["src"], base_root, assets_dir)
                 if resolved:
-                    out_ov = dict(ov)
                     out_ov["abs_path"] = resolved
-                    adapted_overlays.append(out_ov)
-                else:
-                    adapted_overlays.append(dict(ov))
+                adapted_overlays.append(out_ov)
                 continue
-            adapted_overlays.append(dict(ov))
+            adapted_overlays.append(out_ov)
 
         out_shot = dict(shot)
         out_shot["bg"] = bg_id if bg_matched else "cliffs"
@@ -300,6 +417,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--sets-dir", default="", help="Directory of background set PNG/JPGs")
     parser.add_argument("--sprites-json", default="", help="Optional JSON map of spriteId -> absPath")
     parser.add_argument("--sets-json", default="", help="Optional JSON map of setId -> absPath")
+    parser.add_argument(
+        "--sprite-facings-json",
+        default="",
+        help="Optional JSON map of spriteId -> naturalFacing (1 or -1)",
+    )
+    parser.add_argument("--manifest", default="", help="Optional episode.manifest.json path")
     parser.add_argument("--root-dir", default=os.getcwd(), help="Studio workspace root directory")
     parser.add_argument("--assets-dir", default="", help="Optional shared_assets directory")
     args = parser.parse_args(argv)
@@ -323,12 +446,28 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.sets_json:
         written_sets.update(json.loads(args.sets_json))
 
+    sprite_natural_facings: Dict[str, int] = {}
+    if args.manifest:
+        m_path = Path(args.manifest).resolve()
+        if m_path.is_file():
+            manifest = json.loads(m_path.read_text(encoding="utf-8"))
+            for sp_id, entry in (manifest.get("sprites") or {}).items():
+                if isinstance(entry, dict) and entry.get("naturalFacing") in (-1, 1):
+                    sprite_natural_facings[sp_id] = int(entry["naturalFacing"])
+    if args.sprite_facings_json:
+        raw_facings = json.loads(args.sprite_facings_json)
+        if isinstance(raw_facings, dict):
+            for sp_id, val in raw_facings.items():
+                if val in (-1, 1) and not isinstance(val, bool):
+                    sprite_natural_facings[str(sp_id)] = int(val)
+
     staged, stats = adapt_storyboard_for_engine(
         storyboard=storyboard,
         written_sprites=written_sprites,
         written_sets=written_sets,
         root_dir=root_dir,
         assets_dir=assets_dir,
+        sprite_natural_facings=sprite_natural_facings or None,
     )
     emit_cardinality_log("schema_adapter", stats)
 

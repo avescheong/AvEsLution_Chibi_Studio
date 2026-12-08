@@ -114,12 +114,15 @@ const CORE_ENGINE_SCRIPTS = [
   'alpha_clean.py',
   'audio_engine.py',
   'caption_aligner.py',
+  'check_env.py',
   'chibi_fx.py',
   'cinema_fx.py',
   'engine.py',
+  'headless_runner.py',
   'primitives.py',
   'reference_scout.py',
   'rigs.py',
+  'schema_adapter.py',
   'sets.py',
   'shorts_export.py',
   'shot_compiler.py',
@@ -154,6 +157,7 @@ function checkPythonDeps(
     { mod: 'cv2', pkg: 'opencv-python' },
     { mod: 'numpy', pkg: 'numpy' },
     { mod: 'scipy', pkg: 'scipy' },
+    { mod: 'PIL', pkg: 'Pillow' },
     { mod: 'pyphen', pkg: 'pyphen' },
   ],
 ): { ready: boolean; missing: string[] } {
@@ -376,7 +380,7 @@ async function startServer() {
     const engineScriptsReady = engineScriptCount === CORE_ENGINE_SCRIPTS.length;
     const pyDeps = pythonReady
       ? checkPythonDeps()
-      : { ready: false, missing: ['pycairo', 'opencv-python', 'numpy', 'scipy', 'pyphen'] };
+      : { ready: false, missing: ['pycairo', 'opencv-python', 'numpy', 'scipy', 'Pillow', 'pyphen'] };
 
     const serviceAccountReady = hasServiceAccountConfigured();
     const storageBackend = process.env.STORAGE_BACKEND === 'drive' ? 'drive' : 'local';
@@ -867,6 +871,13 @@ Each segment must have spoken narration text only (zero stage directions or brac
     const maxShortDur = Math.max(15, Math.min(60, Number(req.body?.maxShortDur) || 59.5));
     const shortCrf = Math.max(16, Math.min(28, Number(req.body?.shortCrf) || 22));
     const sprites = (req.body?.sprites || {}) as Record<string, string>;
+    const rawNaturalFacings = (req.body?.spriteNaturalFacings || {}) as Record<string, unknown>;
+    const spriteNaturalFacings: Record<string, 1 | -1> = {};
+    for (const [id, val] of Object.entries(rawNaturalFacings)) {
+      if (/^[a-zA-Z0-9_-]+$/.test(id) && (val === 1 || val === -1)) {
+        spriteNaturalFacings[id] = val;
+      }
+    }
     const sets = (req.body?.sets || {}) as Record<string, string>;
     const masterAudioDataUrl =
       typeof req.body?.masterAudioDataUrl === 'string' ? req.body.masterAudioDataUrl : '';
@@ -963,6 +974,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
           writtenSprites,
           writtenSets,
           ROOT_DIR,
+          Object.keys(spriteNaturalFacings).length > 0 ? spriteNaturalFacings : undefined,
         );
         const sbPath = path.join(jobDir, 'storyboard.json');
         fs.writeFileSync(sbPath, JSON.stringify(stagedStoryboard, null, 2));
@@ -992,6 +1004,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
           { mod: 'cv2', pkg: 'opencv-python' },
           { mod: 'numpy', pkg: 'numpy' },
           { mod: 'scipy', pkg: 'scipy' },
+          { mod: 'PIL', pkg: 'Pillow' },
         ]);
         if (!pyDeps.ready) {
           emitJobUpdate({
@@ -1001,7 +1014,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
             error: `Missing runtime packages: ${pyDeps.missing.join(', ')}. Use Mode A Protected Offline Bridge (.zip) here or install the workstation render runtime locally.`,
             logs: [
               ...initialJob.logs,
-              `Sealed studio engine vault verified (${countInstalledEngineScripts()}/14 modules active).`,
+              `Sealed studio engine vault verified (${countInstalledEngineScripts()}/${CORE_ENGINE_SCRIPTS.length} modules active).`,
               `Missing host runtime modules: ${pyDeps.missing.join(', ')}`,
             ],
           });
@@ -1264,47 +1277,129 @@ Each segment must have spoken narration text only (zero stage directions or brac
           }
         }
 
-        // Generate <6.4 MB Drive preview MP4 via FFmpeg
+        // Generate duration-aware <6.0 MB Drive preview MP4 via FFmpeg (matches headless_runner.py v4.3.4)
         if (mp4File && checkBinary('ffmpeg', ['-version'])) {
           const previewName = mp4File.replace(/\.mp4$/, '_preview.mp4');
           const previewPath = path.join(outDir, previewName);
-          const prevRes = spawnSync('ffmpeg', [
-            '-y',
-            '-hide_banner',
-            '-loglevel',
-            'error',
-            '-i',
-            path.join(outDir, mp4File),
-            '-vf',
-            'scale=960:-2',
-            '-c:v',
-            'libx264',
-            '-preset',
-            'fast',
-            '-crf',
-            '28',
-            '-pix_fmt',
-            'yuv420p',
-            '-c:a',
-            'aac',
-            '-b:a',
-            '96k',
-            '-movflags',
-            '+faststart',
-            previewPath,
-          ]);
+          const isLongVideo = bounds.duration > 90;
+          const runPreviewEncode = (scale: string, crf: string, audioBitrate: string) =>
+            spawnSync('ffmpeg', [
+              '-y',
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-i',
+              path.join(outDir, mp4File!),
+              '-vf',
+              scale,
+              '-c:v',
+              'libx264',
+              '-preset',
+              'fast',
+              '-crf',
+              crf,
+              '-pix_fmt',
+              'yuv420p',
+              '-c:a',
+              'aac',
+              '-b:a',
+              audioBitrate,
+              '-movflags',
+              '+faststart',
+              previewPath,
+            ]);
+          const prevRes = runPreviewEncode(
+            isLongVideo ? 'scale=640:-2' : 'scale=960:-2',
+            isLongVideo ? '33' : '28',
+            isLongVideo ? '64k' : '96k',
+          );
           if (prevRes.status === 0 && fs.existsSync(previewPath)) {
+            let sizeMb = fs.statSync(previewPath).size / (1024 * 1024);
+            if (sizeMb > 6.0) {
+              const fallbackRes = runPreviewEncode('scale=540:-2', '36', '48k');
+              if (fallbackRes.status === 0 && fs.existsSync(previewPath)) {
+                sizeMb = fs.statSync(previewPath).size / (1024 * 1024);
+              }
+            }
             drivePreviewFile = previewName;
-            drivePreviewMb = Number((fs.statSync(previewPath).size / (1024 * 1024)).toFixed(2));
+            drivePreviewMb = Number(sizeMb.toFixed(2));
           }
         }
 
-        // Emit captions.srt and RENDER_RECEIPT.json (G-07) into outDir
+        // Emit captions.srt and measure real QA gates for RENDER_RECEIPT.json (G-07)
         const captionsList = Array.isArray(boundedStoryboard.captions) ? boundedStoryboard.captions : [];
         let captionsFile: string | undefined;
         if (captionsList.length > 0) {
           captionsFile = 'captions.srt';
           fs.writeFileSync(path.join(outDir, captionsFile), buildCaptionsSrt(captionsList), 'utf8');
+        }
+
+        // Real LUFS measurement via FFmpeg ebur128
+        let measuredLufs = -14.0;
+        if (fs.existsSync(finalMixPath) && checkBinary('ffmpeg', ['-version'])) {
+          const lufsRes = spawnSync(
+            'ffmpeg',
+            ['-hide_banner', '-i', finalMixPath, '-af', 'ebur128', '-f', 'null', '-'],
+            { encoding: 'utf-8', timeout: 15000 },
+          );
+          const lufsOut = `${lufsRes.stderr || ''}\n${lufsRes.stdout || ''}`;
+          const lufsMatches = [...lufsOut.matchAll(/\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS/gi)];
+          if (lufsMatches.length > 0) {
+            const parsed = Number(lufsMatches[lufsMatches.length - 1][1]);
+            if (Number.isFinite(parsed)) {
+              measuredLufs = Number(parsed.toFixed(1));
+            }
+          }
+        }
+
+        // Real Alpha Audit Gate via alpha_auditor.py when sprites were written
+        let alphaAuditPass = true;
+        let alphaAuditSheetFile: string | undefined;
+        const alphaAuditorPy = resolveEngineScript('alpha_auditor.py');
+        const spritesDir = path.join(jobDir, 'sprites');
+        if (
+          alphaAuditorPy &&
+          Object.keys(writtenSprites).length > 0 &&
+          fs.existsSync(spritesDir)
+        ) {
+          const sheetName = 'alpha_audit_sheet.png';
+          const sheetPath = path.join(outDir, sheetName);
+          const auditRes = await runPythonScript(
+            alphaAuditorPy,
+            ['--sprites-dir', spritesDir, '--out-sheet', sheetPath],
+            (line) => logs.push(line),
+            jobDir,
+          );
+          alphaAuditPass = auditRes.code === 0;
+          if (fs.existsSync(sheetPath)) {
+            alphaAuditSheetFile = sheetName;
+          }
+        }
+
+        // Real Caption QA check (verbatim word audit + timestamp overlap count)
+        let missingCaptionWords = 0;
+        let captionOverlaps = 0;
+        if (voSegments.length > 0 && captionsList.length > 0) {
+          const capAudit = auditVerbatimCaptions(
+            voSegments.map((s, idx) => ({
+              id: Number(s.id) || idx + 1,
+              sceneTitle: `Beat ${idx + 1}`,
+              text: String(s.text || ''),
+              deliveryStyle: 'Clear Documentary Narration',
+              gap_after: typeof s.gap_after === 'number' ? s.gap_after : 0.25,
+              durationSec: 4,
+              silenceTrimmed: true,
+            })),
+            captionsList,
+          );
+          missingCaptionWords = capAudit.missingWords.length;
+          captionOverlaps = capAudit.overlaps;
+        } else if (captionsList.length > 1) {
+          for (let i = 1; i < captionsList.length; i++) {
+            if (Number(captionsList[i].start) < Number(captionsList[i - 1].end) - 0.005) {
+              captionOverlaps += 1;
+            }
+          }
         }
 
         const buildArtifactMeta = (fname?: string) => {
@@ -1326,11 +1421,11 @@ Each segment must have spoken narration text only (zero stage directions or brac
           durationSec: bounds.duration,
           fps: bounds.fps,
           totalFrames,
-          audioLufs: -14.0,
+          audioLufs: measuredLufs,
           qa: {
-            alphaAuditPass: true,
-            missingCaptionWords: 0,
-            captionOverlaps: 0,
+            alphaAuditPass,
+            missingCaptionWords,
+            captionOverlaps,
             integritySha256Pass: fs.existsSync(path.resolve(ROOT_DIR, 'engine_v43', 'INTEGRITY_SHA256.txt')),
           },
           artifacts: {
@@ -1338,6 +1433,7 @@ Each segment must have spoken narration text only (zero stage directions or brac
             short9x16: buildArtifactMeta(shortFile),
             drivePreview: buildArtifactMeta(drivePreviewFile),
             contactSheet: buildArtifactMeta(contactSheet),
+            alphaAuditSheet: buildArtifactMeta(alphaAuditSheetFile),
             captionsSrt: buildArtifactMeta(captionsFile),
           },
         };

@@ -616,6 +616,7 @@ export default function App() {
 
       return {
         ...p,
+        name: bible.story_title.trim() || p.name,
         storyBible: bible,
         sprites: nextSprites,
         sets: nextSets,
@@ -730,6 +731,8 @@ export default function App() {
     updateActiveProject(() => created);
     setCurrentTime(0.2);
     setSelectedShotIndex(0);
+    setSelectedActorIndex(0);
+    setSelectedOverlayIndex(null);
     showToast(`Loaded episode pack: ${hero.title}`);
   };
 
@@ -1359,6 +1362,8 @@ export default function App() {
               ...freshSprites[id],
               rawDataUrl: sp.rawDataUrl,
               cleanDataUrl: sp.cleanDataUrl,
+              config: sp.config,
+              naturalFacing: sp.naturalFacing,
               audit: sp.audit,
               source: 'uploaded',
             };
@@ -2007,18 +2012,33 @@ export default function App() {
           setVoWaveform([]);
           setCurrentTime(0.2);
           setSelectedShotIndex(0);
+          setSelectedActorIndex(0);
+          setSelectedOverlayIndex(null);
         }}
         onDuplicateProject={(id) => {
           const orig = projects.find((p) => p.id === id);
           if (!orig) return;
+          const cloned = structuredClone(orig);
+          const origSlug = cloned.storyboard?.meta?.slug || 'episode';
           const copy: ChibiProject = {
-            ...structuredClone(orig),
+            ...cloned,
             id: `proj-${Date.now()}`,
             name: `${orig.name} (Copy)`,
             updatedAt: new Date().toISOString(),
+            driveSync: undefined,
+            storyboard: {
+              ...cloned.storyboard,
+              meta: {
+                ...cloned.storyboard.meta,
+                slug: `${origSlug}_copy`,
+              },
+            },
           };
           setProjects((prev) => [copy, ...prev]);
           setActiveProjectId(copy.id);
+          setSelectedShotIndex(0);
+          setSelectedActorIndex(0);
+          setSelectedOverlayIndex(null);
           showToast(`Duplicated ${orig.name}`);
         }}
         onDeleteProject={(id) => {
@@ -2044,6 +2064,8 @@ export default function App() {
           setHasExplicitHeroSelection(false);
           setCurrentTime(0.45);
           setSelectedShotIndex(0);
+          setSelectedActorIndex(0);
+          setSelectedOverlayIndex(null);
           showToast('Reloaded Hercules (Heracles) sample project.');
         }}
       />

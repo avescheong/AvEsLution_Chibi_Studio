@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { CloudUpload, X } from 'lucide-react';
 import { playUiClick } from '../utils/sfx';
 
@@ -20,6 +21,18 @@ interface DriveConfirmModalProps {
  * uploading studio episodes or renders to Google Drive.
  */
 export function DriveConfirmModal({ request, onCancel }: DriveConfirmModalProps) {
+  useEffect(() => {
+    if (!request) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        playUiClick('soft');
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [request, onCancel]);
+
   if (!request) return null;
 
   return (

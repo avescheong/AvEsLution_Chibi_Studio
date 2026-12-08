@@ -2,7 +2,7 @@ import type { ChibiProject } from '../types/studio';
 import { serializeVoManifestForEngine } from './captionAligner';
 import { serializeStoryBibleForEngine } from './chromaGuard';
 import { auditBridgeExportSafety, buildProtectedBridgeDirective } from './geminiBridge';
-import { buildEpisodeManifest } from './episodeManifest';
+import { buildEpisodeManifest, STUDIO_VERSION } from './episodeManifest';
 
 export interface ZipFileEntry {
   name: string;
@@ -224,7 +224,7 @@ export function buildProjectZipBundle(project: ChibiProject): {
   const bridgeHandoff = buildProtectedBridgeDirective(project);
   const captionsSrt = buildCaptionsSrt(project.storyboard.captions || []);
   const howToGuide = [
-    `AvEsLuTion Chibi Studio — Episode Package Guide (v4.3.1)`,
+    `AvEsLuTion Chibi Studio — Episode Package Guide (v${STUDIO_VERSION})`,
     `Episode: ${project.storyboard.meta.title || project.name}`,
     `========================================================`,
     ``,
