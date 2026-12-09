@@ -70,6 +70,20 @@ import {
   stepUndo,
 } from './historyStack';
 import {
+  applyShotStyleToAll,
+  duplicateShotInline,
+  editCaptionChunkText,
+  extractShotStyle,
+  filterAndSortDriveEpisodes,
+  filterAndSortLocalProjects,
+  findPreFlightFixTarget,
+  hasUnsyncedDriveChanges,
+  isDriveAuthExpiredError,
+  nudgeCanvasCoords,
+  pasteShotStyleToIndex,
+  reorderShots,
+} from './editorSpeedups';
+import {
   clampRenderBounds,
   inspectVaultRequestPath,
   resolveConfinedAssetPath,
@@ -2749,5 +2763,155 @@ test('zip.ts: Episode Package (.zip) round-trip import supports STORE, DEFLATE, 
   assert.equal(importedDeflate.name, 'Hercules ZIP Roundtrip');
   assert.equal(importedDeflate.sprites.cleopatra_neutral?.naturalFacing, -1);
 });
+
+test('Step 8 editor speedups: reorder, inline duplicate, batch shot styles, inline caption edit & coordinate nudge', () => {
+  const sample = createHerculesSampleProject();
+  const origShots = sample.storyboard.shots;
+  assert.ok(origShots.length >= 3);
+
+  // 1) Reorder shot 0 -> 1 preserves durations and keeps timings contiguous
+  const dur0 = Number((origShots[0].end - origShots[0].start).toFixed(2));
+  const dur1 = Number((origShots[1].end - origShots[1].start).toFixed(2));
+  const reordered = reorderShots(origShots, 0, 1);
+  assert.equal(reordered[0].bg, origShots[1].bg);
+  assert.equal(reordered[1].bg, origShots[0].bg);
+  assert.equal(reordered[0].start, Number(origShots[0].start.toFixed(2)));
+  assert.equal(reordered[0].end, Number((reordered[0].start + dur1).toFixed(2)));
+  assert.equal(reordered[1].start, reordered[0].end);
+  assert.equal(reordered[1].end, Number((reordered[1].start + dur0).toFixed(2)));
+
+  // 2) Inline duplicate inserts right after sourceIndex and reflows contiguous end
+  const dup = duplicateShotInline(origShots, 0);
+  assert.equal(dup.shots.length, origShots.length + 1);
+  assert.equal(dup.insertedIndex, 1);
+  assert.equal(dup.shots[1].bg, origShots[0].bg);
+  assert.equal(dup.shots[1].start, dup.shots[0].end);
+  assert.ok(dup.totalDuration > origShots[origShots.length - 1].end);
+
+  // 3) Copy Style -> Paste Next Shot & Apply Style to All Shots
+  const styledShots = origShots.map((s, idx) =>
+    idx === 0
+      ? {
+          ...s,
+          camera: { zoom: [1.0, 1.18] as [number, number], pan_x: [0, -30] as [number, number], pan_y: [0, 0] as [number, number], ease: 'ease_in_out' as const, preset: 'dramatic_push' as const },
+          fg_parallax: 'embers' as const,
+          transition: 'whip_pan' as const,
+        }
+      : s,
+  );
+  const copied = extractShotStyle(styledShots[0]);
+  const pasted = pasteShotStyleToIndex(styledShots, 1, copied);
+  assert.equal(pasted[1].fg_parallax, 'embers');
+  assert.equal(pasted[1].transition, 'whip_pan');
+  assert.deepEqual(pasted[1].camera.zoom, [1.0, 1.18]);
+  assert.notEqual(pasted[2].fg_parallax, 'embers');
+
+  const appliedAll = applyShotStyleToAll(styledShots, 0);
+  assert.ok(appliedAll.every((s) => s.fg_parallax === 'embers' && s.transition === 'whip_pan'));
+
+  // 4) Inline caption text edit redistributes per-word karaoke timestamps inside [start, end]
+  const captions = sample.storyboard.captions;
+  assert.ok(captions.length > 0);
+  const editedCaps = editCaptionChunkText(captions, 0, 'HERCULES SMASHES THE HYDRA!');
+  assert.equal(editedCaps[0].text, 'HERCULES SMASHES THE HYDRA!');
+  assert.equal(editedCaps[0].words.length, 4);
+  assert.equal(editedCaps[0].words[0].start, Number(captions[0].start.toFixed(3)));
+  assert.equal(editedCaps[0].words[3].end, Number(captions[0].end.toFixed(3)));
+  assert.ok(editedCaps[0].words.every((w, i, arr) => i === 0 || w.start >= arr[i - 1].end - 0.001));
+
+  // 5) Coordinate nudging clamps cleanly within stage bounds
+  assert.deepEqual(nudgeCanvasCoords(960, 880, 20, -20), { x: 980, y: 860 });
+  assert.deepEqual(nudgeCanvasCoords(1835, 1055, 50, 50), { x: 1840, y: 1060 });
+  assert.deepEqual(nudgeCanvasCoords(85, 85, -50, -50), { x: 80, y: 80 });
+});
+
+test('Drive unsynced indicator, 401 session expiry detection, library search/sort & Step 9 Pre-Flight deep-linking', () => {
+  const base = createHerculesSampleProject();
+
+  // 1) Unsynced Drive changes indicator
+  assert.equal(hasUnsyncedDriveChanges(base, false), false);
+  assert.equal(hasUnsyncedDriveChanges(base, true), true, 'connected with no lastSyncedAt is unsynced');
+  const syncedProj = {
+    ...base,
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    driveSync: {
+      slug: 'hercules',
+      folderId: 'f1',
+      lastSyncedAt: '2026-12-01T10:00:00.500Z',
+      storageMode: 'drive' as const,
+    },
+  };
+  assert.equal(hasUnsyncedDriveChanges(syncedProj, true), false);
+  assert.equal(
+    hasUnsyncedDriveChanges({ ...syncedProj, updatedAt: '2026-12-01T10:00:10.000Z' }, true),
+    true,
+  );
+
+  // 2) 401 / auth expiry detection
+  assert.equal(isDriveAuthExpiredError(new Error('Google Drive session expired (401). Please reconnect Google Drive.')), true);
+  assert.equal(isDriveAuthExpiredError('Request failed with status 401 Invalid Credentials'), true);
+  assert.equal(isDriveAuthExpiredError('Network timeout while uploading'), false);
+
+  // 3) Projects Drawer search & sort (Local + Drive)
+  const pOld = { ...base, id: 'p-1', name: 'Zeus Lightning', updatedAt: '2026-01-01T00:00:00.000Z' };
+  const pNew = { ...base, id: 'p-2', name: 'Apollo Dawn', updatedAt: '2026-12-01T00:00:00.000Z' };
+  const pMid = { ...base, id: 'p-3', name: 'Medusa Gaze', updatedAt: '2026-06-01T00:00:00.000Z' };
+  assert.deepEqual(
+    filterAndSortLocalProjects([pOld, pNew, pMid], '', 'recent').map((p) => p.id),
+    ['p-2', 'p-3', 'p-1'],
+  );
+  assert.deepEqual(
+    filterAndSortLocalProjects([pOld, pNew, pMid], '', 'az').map((p) => p.id),
+    ['p-2', 'p-3', 'p-1'],
+  );
+  assert.deepEqual(
+    filterAndSortLocalProjects([pOld, pNew, pMid], 'medusa', 'recent').map((p) => p.id),
+    ['p-3'],
+  );
+
+  const driveEps = [
+    { slug: 'zeus_ep', title: 'Zeus Episode', folderId: '1', updatedAt: '2026-01-02T00:00:00.000Z', schemaVersion: '4.3.1', hasOutputs: false, spriteCount: 1, setCount: 1 },
+    { slug: 'athena_ep', title: 'Athena Rise', folderId: '2', updatedAt: '2026-11-02T00:00:00.000Z', schemaVersion: '4.3.1', hasOutputs: true, spriteCount: 2, setCount: 2 },
+  ];
+  assert.deepEqual(
+    filterAndSortDriveEpisodes(driveEps, '', 'az').map((e) => e.slug),
+    ['athena_ep', 'zeus_ep'],
+  );
+  assert.deepEqual(
+    filterAndSortDriveEpisodes(driveEps, 'zeus', 'recent').map((e) => e.slug),
+    ['zeus_ep'],
+  );
+
+  // 4) Step 9 Pre-Flight Deep-Link target resolution
+  const voTarget = findPreFlightFixTarget(base, 'vo');
+  assert.equal(voTarget.step, 3);
+  assert.equal(voTarget.section, 'vo_upload');
+
+  const failingAlphaProj = structuredClone(base);
+  const firstSpriteKey = Object.keys(failingAlphaProj.sprites)[0];
+  failingAlphaProj.sprites[firstSpriteKey].audit.passed = false;
+  const alphaTarget = findPreFlightFixTarget(failingAlphaProj, 'alpha');
+  assert.equal(alphaTarget.step, 6);
+  assert.equal(alphaTarget.spriteId, firstSpriteKey);
+
+  const missingSetProj = structuredClone(base);
+  const missingBg = missingSetProj.storyboard.shots[0].bg;
+  delete missingSetProj.sets[missingBg];
+  const assetTarget = findPreFlightFixTarget(missingSetProj, 'assets');
+  assert.equal(assetTarget.step, 5);
+  assert.equal(assetTarget.setId, missingBg);
+  assert.equal(assetTarget.shotIndex, 0);
+
+  const overlapCapProj = structuredClone(base);
+  overlapCapProj.storyboard.captions = [
+    { seg_id: 1, start: 0, end: 3.0, text: 'First chunk', words: [{ w: 'First', start: 0, end: 1.5 }, { w: 'chunk', start: 1.5, end: 3.0 }] },
+    { seg_id: 2, start: 2.2, end: 4.5, text: 'Overlapping chunk', words: [{ w: 'Overlapping', start: 2.2, end: 3.3 }, { w: 'chunk', start: 3.3, end: 4.5 }] },
+  ];
+  const capTarget = findPreFlightFixTarget(overlapCapProj, 'captions');
+  assert.equal(capTarget.step, 3);
+  assert.equal(capTarget.section, 'captions');
+  assert.equal(capTarget.captionIndex, 1);
+});
+
 
 

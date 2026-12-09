@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Copy,
   Pause,
   Play,
@@ -23,12 +25,14 @@ interface VisualTimelineProps {
   onAddShot: () => void;
   onDuplicateShot: () => void;
   onSplitShotAtPlayhead: () => void;
+  onReorderShot?: (fromIndex: number, toIndex: number) => void;
   onDeleteShot: () => void;
   onResizeShot: (shotIndex: number, edge: 'start' | 'end', nextTime: number) => void;
   onRemoveSfxCue: (index: number) => void;
   onRemoveImpactCue: (index: number) => void;
   onRemoveShakeCue: (index: number) => void;
   onJumpToInspectorTab?: (tab: 'actors' | 'overlays' | 'camera' | 'audio') => void;
+  onSelectCaptionIndex?: (idx: number) => void;
   voWaveform?: number[];
 }
 
@@ -50,12 +54,14 @@ export function VisualTimeline({
   onAddShot,
   onDuplicateShot,
   onSplitShotAtPlayhead,
+  onReorderShot,
   onDeleteShot,
   onResizeShot,
   onRemoveSfxCue,
   onRemoveImpactCue,
   onRemoveShakeCue,
   onJumpToInspectorTab,
+  onSelectCaptionIndex,
   voWaveform,
 }: VisualTimelineProps) {
   const [zoomScale, setZoomScale] = useState<1 | 1.5 | 2.5>(1);
@@ -227,11 +233,47 @@ export function VisualTimeline({
             type="button"
             disabled={!activeShot}
             onClick={onDuplicateShot}
+            data-testid="timeline-duplicate-shot-btn"
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-amber-500 disabled:opacity-40 transition-colors cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" aria-hidden="true" />
             Duplicate
           </button>
+
+          {onReorderShot && (
+            <div className="inline-flex items-center rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 overflow-hidden">
+              <button
+                type="button"
+                data-testid="timeline-move-shot-left-btn"
+                disabled={selectedShotIndex <= 0}
+                onClick={() => {
+                  playUiClick('soft');
+                  onReorderShot(selectedShotIndex, selectedShotIndex - 1);
+                }}
+                title="Move selected shot earlier in timeline"
+                aria-label="Move shot earlier"
+                className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden md:inline">Move</span>
+              </button>
+              <button
+                type="button"
+                data-testid="timeline-move-shot-right-btn"
+                disabled={selectedShotIndex >= storyboard.shots.length - 1}
+                onClick={() => {
+                  playUiClick('soft');
+                  onReorderShot(selectedShotIndex, selectedShotIndex + 1);
+                }}
+                title="Move selected shot later in timeline"
+                aria-label="Move shot later"
+                className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold border-l border-slate-200/90 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+              >
+                <span className="hidden md:inline">Move</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -455,10 +497,11 @@ export function VisualTimeline({
                   <button
                     key={idx}
                     type="button"
-                    title={cap.text}
+                    title={`${cap.text} (click to seek & quick-edit)`}
                     onClick={() => {
                       playUiClick('soft');
                       onTimeChange(cap.start + 0.02);
+                      onSelectCaptionIndex?.(idx);
                     }}
                     className={`absolute top-1 bottom-1 px-1.5 rounded border text-[10px] text-left truncate cursor-pointer ${
                       isActive

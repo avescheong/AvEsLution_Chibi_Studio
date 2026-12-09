@@ -70,6 +70,9 @@ interface Step3ProductionHubProps {
   onUpdateStoryboard: (
     updater: (sb: ChibiProject['storyboard']) => ChibiProject['storyboard'],
   ) => void;
+  focusSection?: 'vo_upload' | 'captions' | null;
+  focusCaptionIndex?: number | null;
+  onClearFocus?: () => void;
   onNextStep: () => void;
 }
 
@@ -143,14 +146,46 @@ export function Step3ProductionHub({
   onImportSubtitleFile,
   onSeekToTime,
   onUpdateStoryboard,
+  focusSection = null,
+  focusCaptionIndex = null,
+  onClearFocus,
   onNextStep,
 }: Step3ProductionHubProps) {
   const { vo, storyboard } = project;
   const [activeTab, setActiveTab] = useState<'voice' | 'music'>('voice');
+  const [highlightedSection, setHighlightedSection] = useState<'vo_upload' | 'captions' | null>(
+    null,
+  );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [readyForNext, setReadyForNext] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusSection) return;
+    setActiveTab('voice');
+    setHighlightedSection(focusSection);
+    if (
+      focusSection === 'captions' &&
+      focusCaptionIndex !== null &&
+      focusCaptionIndex !== undefined &&
+      storyboard.captions[focusCaptionIndex]
+    ) {
+      onSeekToTime(storyboard.captions[focusCaptionIndex].start + 0.05);
+    }
+    const testId =
+      focusSection === 'vo_upload' ? 'step3-vo-upload-section' : 'step3-captions-section';
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="${testId}"]`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+    const clearTimer = window.setTimeout(() => setHighlightedSection(null), 3200);
+    onClearFocus?.();
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focusSection, focusCaptionIndex, storyboard.captions, onSeekToTime, onClearFocus]);
 
   // Voiceover states
   const [masterAudioUrl, setMasterAudioUrl] = useState<string | null>(
@@ -731,6 +766,7 @@ export function Step3ProductionHub({
 
               {/* Dedicated Drag & Drop Voiceover Upload Box */}
               <div
+                data-testid="step3-vo-upload-section"
                 onDragOver={(e) => {
                   e.preventDefault();
                   setIsDragOverVo(true);
@@ -750,10 +786,12 @@ export function Step3ProductionHub({
                     bulkVoInputRef.current?.click();
                   }
                 }}
-                className={`p-4 rounded-xl border-2 border-dashed transition-colors cursor-pointer space-y-3 ${
-                  isDragOverVo
-                    ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
-                    : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:border-amber-500/70'
+                className={`p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer space-y-3 ${
+                  highlightedSection === 'vo_upload'
+                    ? 'border-amber-500 ring-2 ring-amber-500/60 bg-amber-50/70 dark:bg-amber-500/15'
+                    : isDragOverVo
+                      ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
+                      : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 hover:border-amber-500/70'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -801,7 +839,14 @@ export function Step3ProductionHub({
 
               {/* Caption & Voiceover Sync Fine-Tune Strip */}
               {onUpdateCaptionSync && (
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5 text-xs">
+                <div
+                  data-testid="step3-captions-section"
+                  className={`p-3.5 rounded-xl border transition-all space-y-2.5 text-xs ${
+                    highlightedSection === 'captions'
+                      ? 'border-amber-500 ring-2 ring-amber-500/60 bg-amber-50/70 dark:bg-amber-500/15'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-slate-800 dark:text-slate-100">
                       Caption ↔ Voiceover Sync

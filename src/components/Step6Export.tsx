@@ -46,14 +46,21 @@ import {
   uploadRenderJobToDrive,
 } from '../utils/driveStorage';
 import { sanitizeEpisodeSlug } from '../utils/episodeManifest';
+import {
+  findPreFlightFixTarget,
+  isDriveAuthExpiredError,
+  type PreFlightDeepLink,
+} from '../utils/editorSpeedups';
 import type { DriveConfirmPayload } from './DriveConfirmModal';
 
 interface Step6ExportProps {
   project: ChibiProject;
   onJumpToStep: (step: number) => void;
+  onFixPreFlight?: (target: PreFlightDeepLink) => void;
   driveConnected?: boolean;
   driveRootFolderName?: string | null;
   onOpenDriveConnect?: () => void;
+  onDriveAuthExpired?: () => void;
   onRequestDriveConfirm?: (payload: DriveConfirmPayload) => void;
   onBusyChange?: (busy: boolean) => void;
 }
@@ -63,9 +70,11 @@ const LOCAL_SETUP_CMD = 'pip install -r engine_v43/requirements.txt';
 export function Step6Export({
   project,
   onJumpToStep,
+  onFixPreFlight,
   driveConnected = false,
   driveRootFolderName = null,
   onOpenDriveConnect,
+  onDriveAuthExpired,
   onRequestDriveConfirm,
   onBusyChange,
 }: Step6ExportProps) {
@@ -170,7 +179,13 @@ export function Step6Export({
     return project.storyboard.shots.length > 0;
   }, [project.storyboard.shots, project.sets, project.sprites]);
 
-  const gates = [
+  const gates: Array<{
+    id: 'vo' | 'captions' | 'assets' | 'alpha';
+    label: string;
+    passed: boolean;
+    detail: string;
+    fixTarget: PreFlightDeepLink;
+  }> = [
     {
       id: 'vo',
       label: 'Voiceover Audio',
@@ -178,28 +193,28 @@ export function Step6Export({
       detail: hasVoiceoverAudio
         ? `${project.vo.masterAudioFileName || 'Master VO'} · ${(project.vo.masterDurationSec || project.storyboard.meta.duration).toFixed(1)}s`
         : 'Optional — upload narration in Step 3 for audio',
-      fixStep: 3,
+      fixTarget: findPreFlightFixTarget(project, 'vo'),
     },
     {
       id: 'captions',
       label: 'Synced Captions',
       passed: captionAudit.passed,
       detail: `${project.storyboard.captions.length} chunks · ${captionAudit.missingWords.length} missing · ${captionAudit.overlaps} overlaps`,
-      fixStep: 3,
+      fixTarget: findPreFlightFixTarget(project, 'captions'),
     },
     {
       id: 'assets',
       label: 'Shots & Background Scenes',
       passed: assetsResolved,
       detail: `${project.storyboard.shots.length} shots · ${Object.keys(project.sets).length} scenes verified`,
-      fixStep: 8,
+      fixTarget: findPreFlightFixTarget(project, 'assets'),
     },
     {
       id: 'alpha',
       label: 'Transparent Cast Sprites',
       passed: alphaPassedAll,
       detail: `${spritesReadyCount}/${spriteList.length} clean PNG sprites ready`,
-      fixStep: 6,
+      fixTarget: findPreFlightFixTarget(project, 'alpha'),
     },
   ];
 
@@ -466,6 +481,9 @@ export function Step6Export({
             : prev,
         );
       } catch (err) {
+        if (isDriveAuthExpiredError(err)) {
+          onDriveAuthExpired?.();
+        }
         setRenderJob((prev) =>
           prev
             ? {
@@ -610,10 +628,19 @@ export function Step6Export({
               {!gate.passed && (
                 <button
                   type="button"
-                  onClick={() => onJumpToStep(gate.fixStep)}
+                  data-testid={`preflight-fix-${gate.id}`}
+                  title={`Jump directly to ${gate.fixTarget.summary || `Step ${gate.fixTarget.step}`}`}
+                  onClick={() => {
+                    playUiClick('soft');
+                    if (onFixPreFlight) {
+                      onFixPreFlight(gate.fixTarget);
+                    } else {
+                      onJumpToStep(gate.fixTarget.step);
+                    }
+                  }}
                   className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Fix
+                  Fix{gate.fixTarget.summary ? ` · ${gate.fixTarget.summary}` : ''}
                 </button>
               )}
             </div>

@@ -50,6 +50,8 @@ interface TopBarProps {
   onUndo?: () => void;
   onRedo?: () => void;
   driveConnected?: boolean;
+  driveHasUnsyncedChanges?: boolean;
+  driveSessionExpired?: boolean;
   isSyncingDrive?: boolean;
   onDriveAction?: () => void;
   onOpenProjects: () => void;
@@ -71,6 +73,8 @@ export function TopBar({
   onUndo,
   onRedo,
   driveConnected = false,
+  driveHasUnsyncedChanges = false,
+  driveSessionExpired = false,
   isSyncingDrive = false,
   onDriveAction,
   onOpenProjects,
@@ -213,25 +217,36 @@ export function TopBar({
           {onDriveAction && (
             <button
               type="button"
+              data-testid={driveSessionExpired ? 'topbar-reconnect-drive-btn' : 'topbar-drive-btn'}
               disabled={isSyncingDrive}
               onClick={() => {
                 playUiClick('soft');
                 onDriveAction();
               }}
               title={
-                driveConnected
-                  ? 'Sync active episode to Google Drive'
-                  : 'Connect Google Drive workspace'
+                driveSessionExpired
+                  ? 'Google Drive session expired — click to reconnect'
+                  : driveConnected
+                    ? driveHasUnsyncedChanges
+                      ? 'Local edits are newer than your last Drive sync — click to sync'
+                      : 'Sync active episode to Google Drive'
+                    : 'Connect Google Drive workspace'
               }
               aria-label={
-                driveConnected
-                  ? 'Sync active episode to Google Drive'
-                  : 'Connect Google Drive workspace'
+                driveSessionExpired
+                  ? 'Reconnect Google Drive'
+                  : driveConnected
+                    ? driveHasUnsyncedChanges
+                      ? 'Sync active episode to Google Drive (unsynced local changes)'
+                      : 'Sync active episode to Google Drive'
+                    : 'Connect Google Drive workspace'
               }
-              className={`inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
-                driveConnected
-                  ? 'border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:border-emerald-300 dark:hover:border-emerald-700'
-                  : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+              className={`relative inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
+                driveSessionExpired
+                  ? 'border-amber-400/90 dark:border-amber-600/80 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 hover:border-amber-500'
+                  : driveConnected
+                    ? 'border-emerald-200/90 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:border-emerald-300 dark:hover:border-emerald-700'
+                    : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
               }`}
             >
               {isSyncingDrive ? (
@@ -239,16 +254,31 @@ export function TopBar({
               ) : (
                 <Cloud
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    driveConnected
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400'
+                    driveSessionExpired
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : driveConnected
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-500 dark:text-slate-400'
                   }`}
                   aria-hidden="true"
                 />
               )}
               <span className="hidden md:inline">
-                {isSyncingDrive ? 'Syncing…' : driveConnected ? 'Sync Drive' : 'Drive'}
+                {isSyncingDrive
+                  ? 'Syncing…'
+                  : driveSessionExpired
+                    ? 'Reconnect Drive'
+                    : driveConnected
+                      ? 'Sync Drive'
+                      : 'Drive'}
               </span>
+              {driveConnected && driveHasUnsyncedChanges && !isSyncingDrive && !driveSessionExpired && (
+                <span
+                  data-testid="drive-unsynced-dot"
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-[#0B1120] shrink-0"
+                />
+              )}
             </button>
           )}
 

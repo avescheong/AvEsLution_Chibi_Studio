@@ -131,6 +131,10 @@ export function getDriveAccessToken(): string | null {
   return cachedAccessToken;
 }
 
+export function clearDriveAccessToken(): void {
+  cachedAccessToken = null;
+}
+
 export async function signOutGoogleDrive(): Promise<void> {
   cachedAccessToken = null;
   await signOut(auth);
@@ -148,11 +152,33 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
   return headers;
 }
 
+function buildDriveApiError(
+  res: Response,
+  data: { error?: string } | null | undefined,
+  fallback: string,
+): Error {
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    const raw = data?.error ? `${data.error} (401)` : 'Google Drive session expired (401). Please reconnect Google Drive.';
+    return new Error(raw);
+  }
+  return new Error(data?.error || fallback);
+}
+
 export async function fetchDriveStatus(): Promise<DriveStatusSnapshot> {
   const res = await fetch('/api/drive/status', {
     headers: buildAuthHeaders(),
   });
-  return (await res.json()) as DriveStatusSnapshot;
+  const data = (await res.json()) as DriveStatusSnapshot;
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    return {
+      ...data,
+      connected: false,
+      error: data?.error || 'Google Drive session expired (401). Please reconnect Google Drive.',
+    };
+  }
+  return data;
 }
 
 export async function browseDriveFoldersClient(
@@ -164,7 +190,7 @@ export async function browseDriveFoldersClient(
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data?.error || 'Could not browse Google Drive folders.');
+    throw buildDriveApiError(res, data, 'Could not browse Google Drive folders.');
   }
   return data as DriveFolderBrowseResult;
 }
@@ -185,7 +211,7 @@ export async function createDriveFolderClient(
   });
   const data = await res.json();
   if (!res.ok || !data?.folder) {
-    throw new Error(data?.error || 'Could not create Google Drive folder.');
+    throw buildDriveApiError(res, data, 'Could not create Google Drive folder.');
   }
   return data.folder as { id: string; name: string; parentId: string };
 }
@@ -196,7 +222,7 @@ export async function listDriveEpisodesClient(): Promise<DriveEpisodeSummary[]> 
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data?.error || 'Could not list Google Drive episodes.');
+    throw buildDriveApiError(res, data, 'Could not list Google Drive episodes.');
   }
   return Array.isArray(data.episodes) ? (data.episodes as DriveEpisodeSummary[]) : [];
 }
@@ -227,7 +253,7 @@ export async function loadDriveEpisodeAsProject(
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data?.error || `Failed to open '${safeSlug}' from Google Drive.`);
+    throw buildDriveApiError(res, data, `Failed to open '${safeSlug}' from Google Drive.`);
   }
 
   const manifest = (data.manifest || null) as EpisodeManifestV43 | null;
@@ -388,7 +414,7 @@ export async function saveProjectToDrive(project: ChibiProject): Promise<{
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data?.error || 'Failed to save episode to Google Drive.');
+    throw buildDriveApiError(res, data, 'Failed to save episode to Google Drive.');
   }
   return data;
 }
@@ -411,7 +437,7 @@ export async function uploadRenderJobToDrive(
   );
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(data?.error || 'Failed to upload render outputs to Google Drive.');
+    throw buildDriveApiError(res, data, 'Failed to upload render outputs to Google Drive.');
   }
   return data;
 }

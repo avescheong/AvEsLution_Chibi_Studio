@@ -1,12 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignHorizontalSpaceAround,
   ArrowDownToLine,
   ArrowRight,
   ArrowUpToLine,
   Camera,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCopy,
+  ClipboardPaste,
   Download,
   FlipHorizontal,
+  HelpCircle,
+  Layers,
   Lock,
   MessageCircle,
   Mic,
@@ -14,6 +21,7 @@ import {
   Plus,
   RectangleVertical,
   Sparkles,
+  Subtitles,
   Trash2,
   Unlock,
   Upload,
@@ -42,6 +50,16 @@ import {
   type GraphicAssetItem,
 } from '../data/studioAssets';
 import { computeSpeakerBubblePlacement } from '../utils/stageOverlays';
+import {
+  applyShotStyleToAll,
+  duplicateShotInline,
+  editCaptionChunkText,
+  extractShotStyle,
+  nudgeCanvasCoords,
+  pasteShotStyleToIndex,
+  reorderShots,
+  type ShotStyleClipboard,
+} from '../utils/editorSpeedups';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
 import { LiveChibiPreview } from './LiveChibiPreview';
 import { StageOverlayStudio } from './StageOverlayStudio';
@@ -167,9 +185,16 @@ export function Step6StageEditor({
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('actors');
   const [isPlaying, setIsPlaying] = useState(false);
   const [showSafeGuide, setShowSafeGuide] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [copiedShotStyle, setCopiedShotStyle] = useState<ShotStyleClipboard | null>(null);
+  const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
+  const [editingCaptionIdx, setEditingCaptionIdx] = useState<number | null>(null);
+  const [captionDraft, setCaptionDraft] = useState<string>('');
+  const [captionSavedFlash, setCaptionSavedFlash] = useState(false);
   const [autoPairSfx, setAutoPairSfx] = useState(true);
   const [addSpriteId, setAddSpriteId] = useState<string>(() => Object.keys(project.sprites)[0] || '');
   const voInputRef = useRef<HTMLInputElement | null>(null);
+  const captionInputRef = useRef<HTMLInputElement | null>(null);
 
   const { storyboard } = project;
   const safeShotIdx = Math.min(selectedShotIndex, Math.max(0, storyboard.shots.length - 1));
@@ -192,18 +217,185 @@ export function Step6StageEditor({
     project.vo.masterAudioDataUrl || project.vo.segments.some((s) => Boolean(s.audioDataUrl)),
   );
 
-  // Spacebar toggles Play/Pause outside form inputs
+  // Resolve the active caption at playhead (or explicitly selected caption in timeline)
+  const resolvedCaptionIdx = useMemo(() => {
+    const caps = storyboard.captions || [];
+    if (caps.length === 0) return -1;
+    if (editingCaptionIdx !== null && editingCaptionIdx >= 0 && editingCaptionIdx < caps.length) {
+      return editingCaptionIdx;
+    }
+    const atPlayhead = caps.findIndex((c) => currentTime >= c.start && currentTime <= c.end);
+    if (atPlayhead !== -1) return atPlayhead;
+    const nextIdx = caps.findIndex((c) => c.start >= currentTime);
+    return nextIdx !== -1 ? nextIdx : caps.length - 1;
+  }, [storyboard.captions, currentTime, editingCaptionIdx]);
+
+  const activeCaption =
+    resolvedCaptionIdx >= 0 ? storyboard.captions[resolvedCaptionIdx] : undefined;
+
+  useEffect(() => {
+    setCaptionDraft(activeCaption?.text || '');
+  }, [resolvedCaptionIdx, activeCaption?.text]);
+
+  const flashBatchFeedback = (msg: string) => {
+    setBatchFeedback(msg);
+    window.setTimeout(() => {
+      setBatchFeedback((curr) => (curr === msg ? null : curr));
+    }, 2200);
+  };
+
+  // Power-User Keyboard Shortcuts outside text/form inputs:
+  // Space (play/pause), ←/→ (prev/next shot), Shift+Arrow (nudge actor/overlay),
+  // Delete/Backspace (remove selected overlay/actor), F (flip actor), G (9:16 Safe Guide), ? (cheat-sheet)
+  const shortcutDepsRef = useRef({
+    storyboard,
+    safeShotIdx,
+    activeShot,
+    safeActorIdx,
+    activeActor,
+    selectedOverlayIndex,
+    showShortcutsModal,
+  });
+  shortcutDepsRef.current = {
+    storyboard,
+    safeShotIdx,
+    activeShot,
+    safeActorIdx,
+    activeActor,
+    selectedOverlayIndex,
+    showShortcutsModal,
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
-      const tag = (document.activeElement?.tagName || '').toUpperCase();
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
-      e.preventDefault();
-      setIsPlaying((p) => !p);
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      const tag = (el?.tagName || '').toUpperCase();
+      const isTextInput =
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el?.isContentEditable);
+
+      if (e.key === 'Escape' && shortcutDepsRef.current.showShortcutsModal) {
+        e.preventDefault();
+        setShowShortcutsModal(false);
+        return;
+      }
+
+      if (isTextInput) return;
+
+      const {
+        storyboard: sb,
+        safeShotIdx: shotIdx,
+        activeShot: shot,
+        safeActorIdx: actorIdx,
+        activeActor: actor,
+        selectedOverlayIndex: ovIdx,
+      } = shortcutDepsRef.current;
+
+      if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+        e.preventDefault();
+        playUiClick('soft');
+        setShowShortcutsModal((v) => !v);
+        return;
+      }
+
+      if (e.code === 'Space') {
+        if (tag === 'BUTTON') return;
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+        return;
+      }
+
+      if (e.key === 'g' || e.key === 'G') {
+        e.preventDefault();
+        playUiClick('soft');
+        setShowSafeGuide((v) => !v);
+        return;
+      }
+
+      if ((e.key === 'f' || e.key === 'F') && shot && actor) {
+        e.preventDefault();
+        playUiClick('soft');
+        onUpdateActor(shotIdx, actorIdx, { flip_x: !actor.flip_x });
+        return;
+      }
+
+      if (e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        if (!shot) return;
+        e.preventDefault();
+        const step = 20;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        if (ovIdx !== null) {
+          const ov = (shot.overlays || [])[ovIdx];
+          if (ov && 'x' in ov && 'y' in ov && typeof ov.x === 'number' && typeof ov.y === 'number') {
+            const nextPos = nudgeCanvasCoords(ov.x, ov.y, dx, dy, { minX: 60, maxX: 1860, minY: 60, maxY: 1020 });
+            onUpdateStoryboard((cur) => ({
+              ...cur,
+              shots: cur.shots.map((s, si) =>
+                si === shotIdx
+                  ? {
+                      ...s,
+                      overlays: (s.overlays || []).map((item, oi) =>
+                        oi === ovIdx ? ({ ...item, ...nextPos } as ShotOverlay) : item,
+                      ),
+                    }
+                  : s,
+              ),
+            }));
+            return;
+          }
+        }
+        if (actor) {
+          const nextPos = nudgeCanvasCoords(actor.x, actor.y, dx, dy, { minX: 80, maxX: 1840, minY: 300, maxY: 1060 });
+          onUpdateActor(shotIdx, actorIdx, nextPos);
+        }
+        return;
+      }
+
+      if (!e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (sb.shots.length <= 1) return;
+        e.preventDefault();
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        const nextIdx = Math.max(0, Math.min(sb.shots.length - 1, shotIdx + delta));
+        if (nextIdx !== shotIdx) {
+          playUiClick('soft');
+          onSelectShotIndex(nextIdx);
+          onSelectOverlayIndex(null);
+          onTimeChange(sb.shots[nextIdx].start + 0.05);
+        }
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (!shot) return;
+        if (ovIdx !== null && (shot.overlays || [])[ovIdx]) {
+          e.preventDefault();
+          playUiClick('soft');
+          onUpdateStoryboard((cur) => ({
+            ...cur,
+            shots: cur.shots.map((s, si) =>
+              si === shotIdx
+                ? { ...s, overlays: (s.overlays || []).filter((_, oi) => oi !== ovIdx) }
+                : s,
+            ),
+          }));
+          onSelectOverlayIndex(null);
+        } else if (shot.actors.length > 1) {
+          e.preventDefault();
+          playUiClick('soft');
+          onUpdateStoryboard((cur) => ({
+            ...cur,
+            shots: cur.shots.map((s, si) =>
+              si === shotIdx ? { ...s, actors: s.actors.filter((_, ai) => ai !== actorIdx) } : s,
+            ),
+          }));
+          onSelectActorIndex(Math.max(0, actorIdx - 1));
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [onSelectActorIndex, onSelectOverlayIndex, onSelectShotIndex, onTimeChange, onUpdateActor, onUpdateStoryboard]);
 
   const updateShot = (shotIndex: number, patch: Partial<StoryboardShot>) => {
     onUpdateStoryboard((sb) => ({
@@ -508,23 +700,71 @@ export function Step6StageEditor({
   const handleDuplicateShot = () => {
     if (!activeShot) return;
     playUiClick('confirm');
-    const dur = Math.max(0.8, Number((activeShot.end - activeShot.start).toFixed(2)));
-    const last = storyboard.shots[storyboard.shots.length - 1];
-    const start = last ? last.end : activeShot.end;
-    const end = Number((start + dur).toFixed(2));
-    const copy: StoryboardShot = {
-      ...structuredClone(activeShot),
-      start,
-      end,
-    };
+    const result = duplicateShotInline(storyboard.shots, safeShotIdx);
     onUpdateStoryboard((sb) => ({
       ...sb,
-      meta: { ...sb.meta, duration: Math.max(sb.meta.duration, end) },
-      shots: [...sb.shots, copy],
+      meta: { ...sb.meta, duration: Math.max(sb.meta.duration, result.totalDuration) },
+      shots: result.shots,
     }));
-    onSelectShotIndex(storyboard.shots.length);
+    onSelectShotIndex(result.insertedIndex);
     onSelectOverlayIndex(null);
-    onTimeChange(start + 0.05);
+    const inserted = result.shots[result.insertedIndex];
+    if (inserted) onTimeChange(inserted.start + 0.05);
+  };
+
+  const handleReorderShot = (fromIndex: number, toIndex: number) => {
+    if (toIndex < 0 || toIndex >= storyboard.shots.length || fromIndex === toIndex) return;
+    const reordered = reorderShots(storyboard.shots, fromIndex, toIndex);
+    onUpdateStoryboard((sb) => ({
+      ...sb,
+      shots: reordered,
+    }));
+    onSelectShotIndex(toIndex);
+    onSelectOverlayIndex(null);
+    const moved = reordered[toIndex];
+    if (moved) onTimeChange(moved.start + 0.05);
+  };
+
+  const handleCopyShotStyle = () => {
+    if (!activeShot) return;
+    playUiClick('confirm');
+    setCopiedShotStyle(extractShotStyle(activeShot));
+    flashBatchFeedback(`Copied Shot ${safeShotIdx + 1} style`);
+  };
+
+  const handlePasteStyleToNextShot = () => {
+    if (!activeShot || safeShotIdx >= storyboard.shots.length - 1) return;
+    const styleToApply = copiedShotStyle || extractShotStyle(activeShot);
+    playUiClick('confirm');
+    const targetIdx = safeShotIdx + 1;
+    onUpdateStoryboard((sb) => ({
+      ...sb,
+      shots: pasteShotStyleToIndex(sb.shots, targetIdx, styleToApply),
+    }));
+    flashBatchFeedback(`Pasted style to Shot ${targetIdx + 1}`);
+  };
+
+  const handleApplyStyleToAllShots = () => {
+    if (!activeShot || storyboard.shots.length === 0) return;
+    playUiClick('confirm');
+    onUpdateStoryboard((sb) => ({
+      ...sb,
+      shots: applyShotStyleToAll(sb.shots, safeShotIdx),
+    }));
+    flashBatchFeedback(`Applied to all ${storyboard.shots.length} shots`);
+  };
+
+  const handleSaveInlineCaption = () => {
+    if (resolvedCaptionIdx < 0 || !captionDraft.trim()) return;
+    playUiClick('confirm');
+    const idx = resolvedCaptionIdx;
+    const nextText = captionDraft.trim();
+    onUpdateStoryboard((sb) => ({
+      ...sb,
+      captions: editCaptionChunkText(sb.captions, idx, nextText),
+    }));
+    setCaptionSavedFlash(true);
+    window.setTimeout(() => setCaptionSavedFlash(false), 1600);
   };
 
   const handleSplitShotAtPlayhead = () => {
@@ -657,10 +897,28 @@ export function Step6StageEditor({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            data-testid="step8-shortcuts-btn"
+            onClick={() => {
+              playUiClick('soft');
+              setShowShortcutsModal((v) => !v);
+            }}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="font-mono text-[11px]">?</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="step8-safe-guide-btn"
+            aria-pressed={showSafeGuide}
             onClick={() => {
               playUiClick('soft');
               setShowSafeGuide((v) => !v);
             }}
+            title="Toggle 9:16 Safe Guide (G)"
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
               showSafeGuide
                 ? 'border-cyan-500 bg-cyan-50 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300'
@@ -1444,6 +1702,54 @@ export function Step6StageEditor({
                   </div>
                 </div>
 
+                {/* Batch Shot Styling Actions */}
+                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Batch Shot Style
+                    </span>
+                    {batchFeedback && (
+                      <span
+                        data-testid="batch-style-feedback"
+                        className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400"
+                      >
+                        {batchFeedback}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="copy-shot-style-btn"
+                      onClick={handleCopyShotStyle}
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-[11px] font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 cursor-pointer"
+                    >
+                      <ClipboardCopy className="w-3.5 h-3.5" aria-hidden="true" />
+                      Copy Style
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="paste-next-shot-style-btn"
+                      disabled={safeShotIdx >= storyboard.shots.length - 1}
+                      onClick={handlePasteStyleToNextShot}
+                      title="Paste copied (or current) camera, atmosphere FX, and transition onto the next shot"
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-[11px] font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-amber-500 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
+                      Paste → Next Shot
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="apply-style-all-shots-btn"
+                    onClick={handleApplyStyleToAllShots}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-[11px] font-semibold rounded-lg border border-amber-400/70 bg-amber-50/70 dark:bg-amber-500/10 text-amber-900 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-500/20 cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                    Apply Camera / FX / Transition to All Shots
+                  </button>
+                </div>
+
                 <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                     Drop Cue at Playhead ({currentTime.toFixed(1)}s)
@@ -1707,13 +2013,91 @@ export function Step6StageEditor({
         </div>
       </div>
 
+      {/* Quick Inline Caption Fix Bar */}
+      {activeCaption && (
+        <div
+          data-testid="inline-caption-bar"
+          className="studio-card rounded-xl px-3.5 py-2.5 flex flex-wrap items-center gap-2.5"
+        >
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0">
+            <Subtitles className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span>
+              Caption #{resolvedCaptionIdx + 1}
+              <span className="ml-1 font-mono text-[11px] font-normal text-slate-400">
+                ({activeCaption.start.toFixed(1)}s–{activeCaption.end.toFixed(1)}s)
+              </span>
+            </span>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0">
+            <button
+              type="button"
+              disabled={resolvedCaptionIdx <= 0}
+              onClick={() => {
+                const prevIdx = Math.max(0, resolvedCaptionIdx - 1);
+                setEditingCaptionIdx(prevIdx);
+                onTimeChange(storyboard.captions[prevIdx].start + 0.02);
+              }}
+              aria-label="Previous caption"
+              className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={resolvedCaptionIdx >= storyboard.captions.length - 1}
+              onClick={() => {
+                const nextIdx = Math.min(storyboard.captions.length - 1, resolvedCaptionIdx + 1);
+                setEditingCaptionIdx(nextIdx);
+                onTimeChange(storyboard.captions[nextIdx].start + 0.02);
+              }}
+              aria-label="Next caption"
+              className="p-1.5 border-l border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <input
+            ref={captionInputRef}
+            type="text"
+            data-testid="inline-caption-input"
+            aria-label="Quick edit active caption text"
+            value={captionDraft}
+            onChange={(e) => setCaptionDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSaveInlineCaption();
+              }
+            }}
+            placeholder="Fix caption wording inline..."
+            className="flex-1 min-w-[200px] text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+          />
+
+          <button
+            type="button"
+            data-testid="inline-caption-save-btn"
+            disabled={!captionDraft.trim() || captionDraft.trim() === activeCaption.text}
+            onClick={handleSaveInlineCaption}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+          >
+            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+            {captionSavedFlash ? 'Saved' : 'Update Caption'}
+          </button>
+        </div>
+      )}
+
       {/* Bottom Full-Width Multi-Track Video Timeline */}
       <VisualTimeline
         project={project}
         currentTime={currentTime}
         isPlaying={isPlaying}
         onTogglePlay={() => setIsPlaying((p) => !p)}
-        onTimeChange={onTimeChange}
+        onTimeChange={(t) => {
+          setEditingCaptionIdx(null);
+          onTimeChange(t);
+        }}
         selectedShotIndex={safeShotIdx}
         onSelectShotIndex={(idx) => {
           onSelectShotIndex(idx);
@@ -1722,6 +2106,7 @@ export function Step6StageEditor({
         onAddShot={handleAddShot}
         onDuplicateShot={handleDuplicateShot}
         onSplitShotAtPlayhead={handleSplitShotAtPlayhead}
+        onReorderShot={handleReorderShot}
         onDeleteShot={handleDeleteShot}
         onResizeShot={handleResizeShot}
         onRemoveSfxCue={(idx) => {
@@ -1746,8 +2131,62 @@ export function Step6StageEditor({
           }));
         }}
         onJumpToInspectorTab={(tab) => setInspectorTab(tab)}
+        onSelectCaptionIndex={(idx) => {
+          setEditingCaptionIdx(idx);
+          window.setTimeout(() => captionInputRef.current?.focus(), 40);
+        }}
         voWaveform={voWaveform}
       />
+
+      {/* Keyboard Shortcuts Cheat-Sheet Modal */}
+      {showShortcutsModal && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowShortcutsModal(false);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Stage Editor Keyboard Shortcuts"
+          data-testid="step8-shortcuts-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="font-display text-sm font-bold text-slate-950 dark:text-slate-50">
+                Stage Editor Keyboard Shortcuts
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShortcutsModal(false)}
+                aria-label="Close shortcuts cheat-sheet"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="p-5 space-y-2.5 text-xs">
+              {[
+                { keys: 'Space', desc: 'Play / Pause stage preview' },
+                { keys: '← / →', desc: 'Jump to previous / next shot' },
+                { keys: 'Shift + Arrows', desc: 'Nudge selected actor or bubble (20 px)' },
+                { keys: 'F', desc: 'Flip selected actor left / right' },
+                { keys: 'G', desc: 'Toggle 9:16 Safe Guide overlay' },
+                { keys: 'Delete', desc: 'Remove selected overlay or extra actor' },
+                { keys: 'Ctrl + Z / Shift+Z', desc: 'Undo / Redo edit' },
+                { keys: 'Ctrl + S', desc: 'Save project backup now' },
+                { keys: '?', desc: 'Toggle this shortcut cheat-sheet' },
+              ].map((row) => (
+                <div key={row.keys} className="flex items-center justify-between gap-3 py-1 border-b border-slate-100 dark:border-slate-800/70 last:border-b-0">
+                  <span className="text-slate-600 dark:text-slate-300">{row.desc}</span>
+                  <kbd className="px-2 py-0.5 font-mono text-[11px] font-semibold rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                    {row.keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

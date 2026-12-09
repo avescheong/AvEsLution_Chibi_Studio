@@ -88,6 +88,9 @@ interface Step2ArtStudioProps {
   section?: 'scenes' | 'cast';
   project: ChibiProject;
   studioMode: StudioMode;
+  focusSpriteId?: string | null;
+  focusSetId?: string | null;
+  onClearFocus?: () => void;
   onUpdateSprite: (id: string, patch: Partial<SpriteAsset>) => void;
   onBatchUpdateSprites?: (patches: Record<string, Partial<SpriteAsset>>) => void;
   onCloneExpression: (baseId: string, variant: ExpressionVariant) => void;
@@ -110,6 +113,9 @@ export function Step2ArtStudio({
   section = 'scenes',
   project,
   studioMode,
+  focusSpriteId = null,
+  focusSetId = null,
+  onClearFocus,
   onUpdateSprite,
   onBatchUpdateSprites,
   onCloneExpression,
@@ -158,6 +164,8 @@ export function Step2ArtStudio({
   const uploadTargetRef = useRef<{ type: 'cast' | 'scenes'; id: string } | null>(null);
   const bulkStartSlotRef = useRef<number>(0);
 
+  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+
   useEffect(() => {
     if (activeTab === 'cast') {
       if (!project.sprites[selectedId] && spriteList[0]) {
@@ -167,6 +175,46 @@ export function Step2ArtStudio({
       setSelectedId(setList[0].id);
     }
   }, [activeTab, selectedId, project.sprites, project.sets, spriteList, setList]);
+
+  // Deep-link from Step 9 Pre-Flight directly to a failing sprite or missing scene
+  useEffect(() => {
+    if (activeTab === 'cast' && focusSpriteId) {
+      setCastGroupFilter('all');
+      if (project.sprites[focusSpriteId]) {
+        setSelectedId(focusSpriteId);
+        setFineTuneId(focusSpriteId);
+      }
+      setHighlightedItemId(focusSpriteId);
+      const scrollTimer = window.setTimeout(() => {
+        const el = document.querySelector(`[data-sprite-id="${CSS.escape(focusSpriteId)}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 100);
+      const clearTimer = window.setTimeout(() => setHighlightedItemId(null), 3200);
+      onClearFocus?.();
+      return () => {
+        window.clearTimeout(scrollTimer);
+        window.clearTimeout(clearTimer);
+      };
+    }
+    if (activeTab === 'scenes' && focusSetId) {
+      setShowAllSceneBatchesInGallery(true);
+      if (project.sets[focusSetId]) {
+        setSelectedId(focusSetId);
+      }
+      setHighlightedItemId(focusSetId);
+      const scrollTimer = window.setTimeout(() => {
+        const el = document.querySelector(`[data-set-id="${CSS.escape(focusSetId)}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 100);
+      const clearTimer = window.setTimeout(() => setHighlightedItemId(null), 3200);
+      onClearFocus?.();
+      return () => {
+        window.clearTimeout(scrollTimer);
+        window.clearTimeout(clearTimer);
+      };
+    }
+    return undefined;
+  }, [activeTab, focusSpriteId, focusSetId, project.sprites, project.sets, onClearFocus]);
 
   const activeFineTuneSprite: SpriteAsset | undefined = fineTuneId
     ? project.sprites[fineTuneId]
@@ -1671,9 +1719,12 @@ export function Step2ArtStudio({
                     ? buildSetArtBridgePrompt(loc)
                     : `Generate a wide 16:9 animated storybook background scene of ${setAsset.name} with zero characters.`;
 
+                  const isHighlighted = highlightedItemId === setAsset.id;
+
                   return (
                     <div
                       key={setAsset.id}
+                      data-set-id={setAsset.id}
                       onClick={() => setSelectedId(setAsset.id)}
                       onDragOver={(e) => {
                         e.preventDefault();
@@ -1688,11 +1739,13 @@ export function Step2ArtStudio({
                         if (file) ingestSingleImage('scenes', setAsset.id, file);
                       }}
                       className={`p-3 rounded-xl border transition-all space-y-2.5 cursor-pointer ${
-                        isDrag
-                          ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-50/50 dark:bg-amber-500/10'
-                          : isSelected
-                            ? 'border-amber-500/90 bg-amber-50/40 dark:bg-amber-500/10'
-                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
+                        isHighlighted
+                          ? 'border-amber-500 ring-2 ring-amber-500/60 bg-amber-50/70 dark:bg-amber-500/15'
+                          : isDrag
+                            ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-50/50 dark:bg-amber-500/10'
+                            : isSelected
+                              ? 'border-amber-500/90 bg-amber-50/40 dark:bg-amber-500/10'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
                       <div className="aspect-video rounded-lg overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800">
@@ -1866,9 +1919,12 @@ export function Step2ArtStudio({
                       ? buildSpriteArtBridgePrompt({ ...bibleChar, name: sprite.label })
                       : `Generate a 1:1 2D cute chibi character of ${sprite.label} on #00FF00 green backdrop.`;
 
+                    const isHighlighted = highlightedItemId === sprite.id;
+
                     return (
                       <div
                         key={sprite.id}
+                        data-sprite-id={sprite.id}
                         onClick={() => setSelectedId(sprite.id)}
                         onDragOver={(e) => {
                           e.preventDefault();
@@ -1883,11 +1939,13 @@ export function Step2ArtStudio({
                           if (file) ingestSingleImage('cast', sprite.id, file);
                         }}
                         className={`p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
-                          isDrag
-                            ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
-                            : isSelected
-                              ? 'border-amber-500/90 bg-amber-50/35 dark:bg-amber-500/10'
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
+                          isHighlighted
+                            ? 'border-amber-500 ring-2 ring-amber-500/60 bg-amber-50/70 dark:bg-amber-500/15'
+                            : isDrag
+                              ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-500/10'
+                              : isSelected
+                                ? 'border-amber-500/90 bg-amber-50/35 dark:bg-amber-500/10'
+                                : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         <div className="relative w-16 h-16 rounded-lg overflow-hidden checkerboard-dark border border-slate-200 dark:border-slate-800 shrink-0">

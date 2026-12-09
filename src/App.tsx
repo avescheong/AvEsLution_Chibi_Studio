@@ -67,6 +67,11 @@ import {
   type HistoryStack,
 } from './utils/historyStack';
 import { importEpisodeZipBytes } from './utils/zip';
+import {
+  hasUnsyncedDriveChanges,
+  isDriveAuthExpiredError,
+  type PreFlightDeepLink,
+} from './utils/editorSpeedups';
 import { TopBar } from './components/TopBar';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { DriveConfirmModal, type DriveConfirmPayload } from './components/DriveConfirmModal';
@@ -235,8 +240,10 @@ export default function App() {
   const [driveLoading, setDriveLoading] = useState<boolean>(false);
   const [driveSyncing, setDriveSyncing] = useState<boolean>(false);
   const [driveError, setDriveError] = useState<string | null>(null);
+  const [driveSessionExpired, setDriveSessionExpired] = useState<boolean>(false);
   const [driveConfirmRequest, setDriveConfirmRequest] = useState<DriveConfirmPayload | null>(null);
   const [exportBusy, setExportBusy] = useState<boolean>(false);
+  const [deepLinkTarget, setDeepLinkTarget] = useState<PreFlightDeepLink | null>(null);
 
   // Per-project bounded Undo / Redo history stack
   const historyMapRef = useRef<Map<string, HistoryStack<ChibiProject>>>(new Map());
@@ -315,6 +322,12 @@ export default function App() {
       setDriveFolderAccessible(accessible);
       if (status.error) {
         setDriveError(status.error);
+        if (isDriveAuthExpiredError(status.error)) {
+          setDriveSessionExpired(true);
+          setDriveConnected(false);
+        }
+      } else if (status.connected) {
+        setDriveSessionExpired(false);
       }
       if (status.connected && accessible) {
         const list = await listDriveEpisodesClient();
@@ -323,6 +336,10 @@ export default function App() {
         setDriveEpisodes([]);
       }
     } catch (err) {
+      if (isDriveAuthExpiredError(err)) {
+        setDriveSessionExpired(true);
+        setDriveConnected(false);
+      }
       setDriveError(err instanceof Error ? err.message : 'Unable to refresh Google Drive episodes.');
     } finally {
       setDriveLoading(false);
@@ -399,6 +416,10 @@ export default function App() {
               showToast(`Created and selected "${created.name}" in Google Drive.`);
             })
             .catch((err) => {
+              if (isDriveAuthExpiredError(err)) {
+                setDriveSessionExpired(true);
+                setDriveConnected(false);
+              }
               const msg =
                 err instanceof Error ? err.message : 'Could not create Google Drive folder.';
               setDriveError(msg);
@@ -419,6 +440,7 @@ export default function App() {
     try {
       const { user } = await signInWithGoogleDrive();
       setDriveUserEmail(user.email || null);
+      setDriveSessionExpired(false);
       await refreshDriveState();
       showToast(`Connected Google Drive${user.email ? ` (${user.email})` : ''}.`);
     } catch (err) {
@@ -432,6 +454,7 @@ export default function App() {
   const handleDriveSignOut = useCallback(async () => {
     await signOutGoogleDrive();
     setDriveConnected(false);
+    setDriveSessionExpired(false);
     setDriveAuthMode('none');
     setDriveUserEmail(null);
     setDriveEpisodes([]);
@@ -457,6 +480,10 @@ export default function App() {
         setSelectedOverlayIndex(null);
         showToast(`Opened "${loaded.name}" from Google Drive.`);
       } catch (err) {
+        if (isDriveAuthExpiredError(err)) {
+          setDriveSessionExpired(true);
+          setDriveConnected(false);
+        }
         const msg = err instanceof Error ? err.message : 'Failed to open Drive episode.';
         setDriveError(msg);
         showToast(msg);
@@ -473,6 +500,7 @@ export default function App() {
       setDriveError(null);
       try {
         const saved = await saveProjectToDrive(proj);
+        setDriveSessionExpired(false);
         setProjects((prev) =>
           prev.map((item) =>
             item.id === proj.id
@@ -496,6 +524,10 @@ export default function App() {
           `Synced to Drive (${saved.uploadedFiles} updated, ${saved.skippedUnchanged} unchanged).`,
         );
       } catch (err) {
+        if (isDriveAuthExpiredError(err)) {
+          setDriveSessionExpired(true);
+          setDriveConnected(false);
+        }
         const msg = err instanceof Error ? err.message : 'Failed to sync episode to Google Drive.';
         setDriveError(msg);
         showToast(msg);
@@ -1848,6 +1880,59 @@ export default function App() {
     8: activeProject.storyboard.shots.length > 0 && activeStep > 8,
   };
 
+  const driveHasUnsyncedChanges = hasUnsyncedDriveChanges(
+    activeProject,
+    driveConnected && !driveSessionExpired,
+  );
+
+  const handleRenameProject = useCallback(
+    (id: string, nextName: string) => {
+      const cleaned = nextName.trim();
+      if (!cleaned) return;
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                name: cleaned,
+                updatedAt: new Date().toISOString(),
+                storyBible: { ...p.storyBible, story_title: cleaned },
+                storyboard: {
+                  ...p.storyboard,
+                  meta: { ...p.storyboard.meta, title: cleaned },
+                },
+              }
+            : p,
+        ),
+      );
+      showToast(`Renamed episode to "${cleaned}".`);
+    },
+    [showToast],
+  );
+
+  const handleFixPreFlight = useCallback(
+    (target: PreFlightDeepLink) => {
+      setDeepLinkTarget(target);
+      if (target.shotIndex !== undefined) {
+        const shot = activeProject.storyboard.shots[target.shotIndex];
+        setSelectedShotIndex(target.shotIndex);
+        setSelectedOverlayIndex(null);
+        if (shot) {
+          setCurrentTime(Number((shot.start + 0.08).toFixed(2)));
+        }
+      }
+      setActiveStep(target.step);
+      if (target.summary) {
+        showToast(`Jumped to ${target.summary} (Step ${target.step}).`);
+      }
+    },
+    [activeProject.storyboard.shots, showToast],
+  );
+
+  const clearDeepLinkTarget = useCallback(() => {
+    setDeepLinkTarget(null);
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F7F9] text-slate-900 dark:bg-[#080C16] dark:text-slate-100">
       <TopBar
@@ -1871,8 +1956,16 @@ export default function App() {
         onUndo={handleUndo}
         onRedo={handleRedo}
         driveConnected={driveConnected}
+        driveHasUnsyncedChanges={driveHasUnsyncedChanges}
+        driveSessionExpired={driveSessionExpired}
         isSyncingDrive={driveSyncing}
-        onDriveAction={handleRequestSyncActiveToDrive}
+        onDriveAction={() => {
+          if (driveSessionExpired) {
+            void handleDriveSignIn();
+          } else {
+            handleRequestSyncActiveToDrive();
+          }
+        }}
         onOpenProjects={() => {
           setDrawerInitialTab('local');
           setDrawerOpen(true);
@@ -1881,6 +1974,37 @@ export default function App() {
 
       {/* Live Workspace Layout */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        {driveSessionExpired && (
+          <div
+            data-testid="drive-reconnect-banner"
+            className="mb-5 px-4 py-3 rounded-xl border border-amber-400/70 bg-amber-50 dark:bg-amber-500/15 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="text-xs sm:text-[13px] font-medium text-amber-950 dark:text-amber-100">
+              Your Google Drive session expired mid-session. Reconnect in 1 click to keep syncing episodes and renders.
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="drive-reconnect-btn"
+                onClick={() => {
+                  playUiClick('confirm');
+                  void handleDriveSignIn();
+                }}
+                disabled={driveLoading}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              >
+                {driveLoading ? 'Reconnecting…' : 'Reconnect Google Drive'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDriveSessionExpired(false)}
+                className="px-2.5 py-1.5 text-xs font-medium rounded-lg text-amber-800 dark:text-amber-200 hover:bg-amber-200/50 dark:hover:bg-amber-500/20 whitespace-nowrap cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {activeStep === 8 ? (
           <div className="space-y-4">
             <Step6StageEditor
@@ -1939,11 +2063,16 @@ export default function App() {
                 <Step6Export
                   project={activeProject}
                   onJumpToStep={setActiveStep}
+                  onFixPreFlight={handleFixPreFlight}
                   driveConnected={driveConnected}
                   driveRootFolderName={driveRootFolderName}
                   onOpenDriveConnect={() => {
                     setDrawerInitialTab('drive');
                     setDrawerOpen(true);
+                  }}
+                  onDriveAuthExpired={() => {
+                    setDriveSessionExpired(true);
+                    setDriveConnected(false);
                   }}
                   onRequestDriveConfirm={(payload) =>
                     setDriveConfirmRequest({
@@ -2049,6 +2178,11 @@ export default function App() {
                     storyboard: updater(p.storyboard),
                   }))
                 }
+                focusSection={deepLinkTarget?.step === 3 ? deepLinkTarget.section || null : null}
+                focusCaptionIndex={
+                  deepLinkTarget?.step === 3 ? deepLinkTarget.captionIndex ?? null : null
+                }
+                onClearFocus={clearDeepLinkTarget}
                 onNextStep={() => setActiveStep(4)}
               />
             )}
@@ -2069,6 +2203,8 @@ export default function App() {
                 section="scenes"
                 project={activeProject}
                 studioMode={studioMode}
+                focusSetId={deepLinkTarget?.step === 5 ? deepLinkTarget.setId || null : null}
+                onClearFocus={clearDeepLinkTarget}
                 onUpdateSprite={handleUpdateSprite}
                 onBatchUpdateSprites={handleBatchUpdateSprites}
                 onCloneExpression={handleCloneExpression}
@@ -2083,6 +2219,8 @@ export default function App() {
                 section="cast"
                 project={activeProject}
                 studioMode={studioMode}
+                focusSpriteId={deepLinkTarget?.step === 6 ? deepLinkTarget.spriteId || null : null}
+                onClearFocus={clearDeepLinkTarget}
                 onUpdateSprite={handleUpdateSprite}
                 onBatchUpdateSprites={handleBatchUpdateSprites}
                 onCloneExpression={handleCloneExpression}
@@ -2130,6 +2268,7 @@ export default function App() {
         driveLoading={driveLoading}
         driveSyncing={driveSyncing}
         driveError={driveError}
+        driveSessionExpired={driveSessionExpired}
         onDriveSignIn={handleDriveSignIn}
         onDriveSignOut={handleDriveSignOut}
         onRefreshDriveEpisodes={refreshDriveState}
@@ -2137,6 +2276,7 @@ export default function App() {
         onSyncActiveToDrive={handleRequestSyncActiveToDrive}
         onSelectDriveFolder={handleSelectDriveFolder}
         onRequestCreateDriveFolder={handleRequestCreateDriveFolder}
+        onRenameProject={handleRenameProject}
         onSelectProject={(id) => {
           setActiveProjectId(id);
           setSelectedIdeaTitle(null);
