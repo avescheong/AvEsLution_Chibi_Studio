@@ -17,6 +17,7 @@ A commercial-grade, 9-step visual production studio and **closed-loop Google Dri
   - **Direct Episode Package (`.zip`) Import & Drag-and-Drop**: Re-open exported `_episode_package.zip` archives (STORE or DEFLATE, including re-zipped folders) alongside `.json` backups via file picker or drag-and-drop in **Projects → Local**, restoring sets, sprites (`naturalFacing`), voiceover audio, and storyboards.
   - **Step 8 Stage Editor & Timeline Speedups**: Full keyboard shortcuts (`Space` play/pause, `←/→` previous/next shot, `Shift+Arrow` 20px nudge, `F` flip actor, `Delete` remove selected actor/overlay, `G` toggle `9:16` Safe Guide, `?` shortcut cheat-sheet), batch shot style actions (**Copy Style → Paste Next Shot** & **Apply to All Shots**), inline timeline **Duplicate / Move ← → / Split Shot**, and **Quick Inline Caption Fix** directly above the timeline.
   - **Google Drive Convenience, Project Library Controls & Pre-Flight Deep-Linking**: Amber unsynced-changes indicator dot on Top Bar **Sync Drive**, 1-click **Reconnect Google Drive** banner when an OAuth token expires mid-session, **Search / Sort (`Recent` / `A–Z`) / Inline Rename** in the **Projects** drawer (Local & Drive), and direct **Step 9 Pre-Flight Deep-Link** `Fix` buttons that jump straight to the exact failing sprite, missing scene, or caption/VO section.
+  - **Portable Editions First-Run Polish & Codebase Cleanup**: Portable Windows & macOS servers/launchers now automatically fall back across ports `3000–3010` and open the active port in your browser if `3000` is busy, `npm run build:portable -- --bundle-node` optionally bundles the SHA-256-verified official Node.js runtime into `runtime/node/` for zero-prerequisite double-click launch, and 7 legacy unmounted components were removed from `src/components/`.
 - **2-Character Mutual Eye-Line (“Face Each Other”) Rule**:
   - Added optional `naturalFacing` (`1` = artwork faces right by default, `-1` = left) on sprites/`episode.manifest.json` and `lockFacing` on stage actors.
   - Enforced consistently across Stage Planning (`geminiBridge.ts`), Express staging (`storyboardStaging.ts` / `server.ts`), and headless Python (`schema_adapter.py`) with 1-to-1 parity so 2-character shots always orient the left actor right and the right actor left relative to each sprite's `naturalFacing`.
@@ -146,23 +147,27 @@ npm run build:mac
 
 # Build both Windows & macOS Portable editions in one pass
 npm run build:portable
+
+# Optional: Zero-prerequisite build that downloads & bundles official SHA-256-verified
+# Node.js binaries directly into runtime/node/ (supports --node-version=v20.18.3, --mac-arch=arm64|x64)
+npm run build:portable -- --bundle-node
 ```
 
 #### Windows Portable (`AvEsLuTion_Chibi_Studio_Windows_Portable.zip`)
 1. **Extract** the entire `.zip` to any folder or USB drive (e.g. `C:\AvEsLuTion_Studio\` or `D:\AvEsLuTion_Studio\`). *(Do not launch directly from inside the zipped preview window.)*
-2. **Double-click `start_chibi_studio.bat`** — automatically detects Node.js 18+ and opens `http://localhost:3000` in your default browser.
-   - **100% Zero-Install USB Drive option**: Extract the official Node.js Windows `.zip` binary into `runtime\node\` (so `runtime\node\node.exe` exists). `start_chibi_studio.bat` automatically prefers it over system Node.js.
+2. **Double-click `start_chibi_studio.bat`** — automatically detects bundled `runtime\node\node.exe` or system Node.js 18+, binds to port `3000` (automatically falling back to `3001–3010` if `3000` is busy), and opens the chosen URL in your default browser.
+   - **100% Zero-Install USB Drive option**: Build with `npm run build:win -- --bundle-node` (or manually place `node.exe` into `runtime\node\`). `start_chibi_studio.bat` automatically prefers it over system Node.js.
    - **Windows SmartScreen tip**: Right-click the `.zip` → **Properties** → check **Unblock** before extracting.
 3. **Optional Local 1080p MP4 Renderer**: Double-click **`setup_mp4_renderer.bat`** once to create a portable `.venv` inside the folder and install `engine_v43\requirements.txt` (plus check FFmpeg).
 
 #### macOS Portable (`AvEsLuTion_Chibi_Studio_macOS_Portable.zip`) — Apple Silicon & Intel
-1. **Double-click the `.zip` in Finder** to extract it anywhere on your Mac or external/USB drive (e.g. `~/Applications/AvEsLuTion_Studio/`). The archive preserves POSIX `0755` executable permissions on `.command` launchers.
-2. **Double-click `Start_Chibi_Studio.command`** — automatically checks `runtime/node/bin/node`, Homebrew (`/opt/homebrew/bin` on Apple Silicon & `/usr/local/bin` on Intel), `nvm`, `volta`, and `asdf`, then opens `http://localhost:3000`.
+1. **Double-click the `.zip` in Finder** to extract it anywhere on your Mac or external/USB drive (e.g. `~/Applications/AvEsLuTion_Studio/`). The archive preserves POSIX `0755` executable permissions on `.command` launchers and bundled `runtime/node/bin/node`.
+2. **Double-click `Start_Chibi_Studio.command`** — automatically checks `runtime/node/bin/node`, Homebrew (`/opt/homebrew/bin` on Apple Silicon & `/usr/local/bin` on Intel), `nvm`, `volta`, and `asdf`, binds to port `3000` (auto-falling back to `3001–3010` if busy), and opens the chosen URL in your browser.
    - **First-run macOS Gatekeeper tip**: Control-click (right-click) `Start_Chibi_Studio.command` → **Open** → **Open**, or run once in Terminal inside the extracted folder:
      ```bash
      xattr -dr com.apple.quarantine .
      ```
-   - **100% Zero-Install USB Drive option**: Place the official macOS Node.js `.tar.gz` binary at `runtime/node/bin/node` — `Start_Chibi_Studio.command` automatically detects and prefers it.
+   - **100% Zero-Install USB Drive option**: Build with `npm run build:mac -- --bundle-node` (use `--mac-arch=arm64` or `--mac-arch=x64`, or manually place `node` at `runtime/node/bin/node`) — `Start_Chibi_Studio.command` automatically detects and prefers it.
 3. **Optional Local 1080p MP4 Renderer**: Double-click **`Setup_MP4_Renderer.command`** once to verify Homebrew `cairo`, `pkg-config`, and `ffmpeg` and create a PEP-668-safe portable `.venv` inside the folder.
 
 ### Headless CLI Video Pipeline
@@ -197,7 +202,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
 | `npm run lint` | Run TypeScript type check (`tsc --noEmit`) |
 | `npm run build:win` | Package standalone Windows Portable edition (`release_windows_portable/` + `AvEsLuTion_Chibi_Studio_Windows_Portable.zip`) |
 | `npm run build:mac` | Package standalone macOS Portable edition (`release_macos_portable/` + `AvEsLuTion_Chibi_Studio_macOS_Portable.zip`) |
-| `npm run build:portable` | Build both Windows Portable and macOS Portable `.zip` releases in one command |
+| `npm run build:portable` | Build both Windows Portable and macOS Portable `.zip` releases in one command (append `-- --bundle-node` to bundle official Node.js binaries) |
 | `npx --yes tsx --test src/utils/studioCore.test.ts` | Run the automated studio, TS↔Python parity, Drive, QA gate, portable & security test suite |
 | `PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/check_env.py` | Verify Python runtime, FFmpeg, fonts, and `engine_v43` SHA-256 integrity |
 
@@ -215,7 +220,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 engine_v43/scripts/headless_runner.py \
 - `shared_assets/` — Canonical studio `callouts/`, `comic-fx/`, `sfx/`, and offline `fonts/`
 - `episodes/` & `99_Archive/` — Canonical multi-episode workspace and archive-never-delete vault
 - `Dockerfile` & `docker-compose.yml` — Turnkey self-hosted container stack
-- `scripts/build-windows-offline.mjs` & `scripts/build-macos-portable.mjs` — Standalone Windows Portable & macOS Portable packagers (powered by `src/utils/windowsOfflinePackager.ts`)
+- `scripts/build-portable.mjs`, `scripts/build-windows-offline.mjs`, `scripts/build-macos-portable.mjs`, & `scripts/bundle-node-runtime.mjs` — Standalone Windows & macOS Portable packagers with auto-fallback ports and optional `--bundle-node` runtime bundler (powered by `src/utils/windowsOfflinePackager.ts`)
 
 ---
 

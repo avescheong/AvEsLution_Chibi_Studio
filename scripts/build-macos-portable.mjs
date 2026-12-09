@@ -20,13 +20,16 @@ import {
   buildMacReadmeTxt,
   buildSetupMp4RendererMacCommand,
   buildStartStudioMacCommand,
+  parsePortableCliArgs,
   shouldIncludeInWindowsOfflinePackage,
 } from '../src/utils/windowsOfflinePackager.ts';
+import { bundleOfficialNodeRuntime } from './bundle-node-runtime.mjs';
 
 const ROOT = process.cwd();
 const RELEASE_DIR = path.resolve(ROOT, 'release_macos_portable');
 const ZIP_PATH = path.resolve(ROOT, MACOS_PORTABLE_ZIP_NAME);
-const skipVite = process.argv.includes('--skip-vite');
+const cli = parsePortableCliArgs(process.argv.slice(2));
+const skipVite = cli.skipVite;
 
 function runTool(cmd, args, cwd) {
   execFileSync(cmd, args, {
@@ -70,7 +73,11 @@ function collectFilesForZip(dirPath, zipPrefix, out) {
       collectFilesForZip(fullPath, entryName, out);
     } else if (item.isFile()) {
       const stat = fs.statSync(fullPath);
-      const isExecutable = item.name.endsWith('.command') || item.name.endsWith('.sh');
+      const isExecutable =
+        item.name.endsWith('.command') ||
+        item.name.endsWith('.sh') ||
+        entryName.includes('/runtime/node/bin/') ||
+        entryName.endsWith('/runtime/node/bin/node');
       out.push({
         name: entryName,
         data: fs.readFileSync(fullPath),
@@ -158,6 +165,18 @@ if (fs.existsSync(fontsDir)) {
   copyFilteredDir(fontsDir, stagedFonts, 'shared_assets/fonts');
 }
 
+// 7b. Optional Zero-Prerequisite Node.js Runtime Bundler (--bundle-node)
+let bundledNode = null;
+if (cli.bundleNode) {
+  bundledNode = await bundleOfficialNodeRuntime({
+    rootDir: ROOT,
+    releaseDir: RELEASE_DIR,
+    platform: 'macos',
+    nodeVersion: cli.nodeVersion,
+    arch: cli.macArch,
+  });
+}
+
 // 8. Write macOS executable .command launchers (0755) & README
 const builtAtIso = new Date().toISOString();
 const startCmdPath = path.join(RELEASE_DIR, 'Start_Chibi_Studio.command');
@@ -173,11 +192,16 @@ try {
 
 fs.writeFileSync(
   path.join(RELEASE_DIR, 'README_MACOS_PORTABLE.txt'),
-  buildMacReadmeTxt({ builtAtIso, version: studioVersion }),
+  buildMacReadmeTxt({
+    builtAtIso,
+    version: studioVersion,
+    bundledNodeVersion: bundledNode?.version || null,
+    bundledNodeArch: bundledNode?.arch || null,
+  }),
   'utf-8',
 );
 
-// 9. Package everything into a single DEFLATE .zip archive with POSIX 0755 bits on .command launchers
+// 9. Package everything into a single DEFLATE .zip archive with POSIX 0755 bits on .command launchers & bundled node
 console.log(`[AvEsLuTion] Packing ${MACOS_PORTABLE_ZIP_NAME} (DEFLATE + POSIX 0755)...`);
 const zipEntries = [];
 collectFilesForZip(RELEASE_DIR, MACOS_PORTABLE_ROOT_FOLDER, zipEntries);
@@ -196,10 +220,12 @@ const manifest = {
   fileCount: zipEntries.length,
   sizeBytes: zipBuffer.length,
   sizeMb: Number((zipBuffer.length / (1024 * 1024)).toFixed(2)),
-  requiresNodeInstallOnly: true,
+  requiresNodeInstallOnly: !bundledNode,
   requiresNpmInstall: false,
   supportsPortableNodeDir: 'runtime/node/bin/node',
-  architectures: ['arm64', 'x64'],
+  autoPortFallbackRange: '3000-3010',
+  bundledNode,
+  architectures: bundledNode ? [bundledNode.arch] : ['arm64', 'x64'],
   includesSamples: ['Cleopatra VII', 'Sun Wukong'],
   includesLocalMp4Engine,
 };
@@ -212,4 +238,7 @@ fs.writeFileSync(
 console.log('[AvEsLuTion] macOS Portable package ready:');
 console.log(`  Folder:   ${RELEASE_DIR}`);
 console.log(`  Launcher: ${startCmdPath}`);
+if (bundledNode) {
+  console.log(`  Node.js:  Bundled ${bundledNode.version} (${bundledNode.arch}) -> ${bundledNode.binaryPath}`);
+}
 console.log(`  Archive:  ${ZIP_PATH} (${manifest.sizeMb} MB, ${manifest.fileCount} files)`);

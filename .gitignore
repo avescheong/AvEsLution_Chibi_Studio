@@ -15,3 +15,5 @@ AvEsLuTion_Chibi_Studio_macOS_Portable.zip
 .venv/
 __pycache__/
 *.pyc
+.cache/
+.studio_active_port

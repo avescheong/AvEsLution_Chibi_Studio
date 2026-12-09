@@ -18,13 +18,16 @@ import {
   buildSetupMp4RendererBat,
   buildStartStudioBat,
   buildWindowsReadmeTxt,
+  parsePortableCliArgs,
   shouldIncludeInWindowsOfflinePackage,
 } from '../src/utils/windowsOfflinePackager.ts';
+import { bundleOfficialNodeRuntime } from './bundle-node-runtime.mjs';
 
 const ROOT = process.cwd();
 const RELEASE_DIR = path.resolve(ROOT, 'release_windows_portable');
 const ZIP_PATH = path.resolve(ROOT, WINDOWS_PORTABLE_ZIP_NAME);
-const skipVite = process.argv.includes('--skip-vite');
+const cli = parsePortableCliArgs(process.argv.slice(2));
+const skipVite = cli.skipVite;
 
 function runTool(cmd, args, cwd) {
   execFileSync(cmd, args, {
@@ -154,6 +157,18 @@ if (fs.existsSync(fontsDir)) {
   copyFilteredDir(fontsDir, stagedFonts, 'shared_assets/fonts');
 }
 
+// 7b. Optional Zero-Prerequisite Node.js Runtime Bundler (--bundle-node)
+let bundledNode = null;
+if (cli.bundleNode) {
+  bundledNode = await bundleOfficialNodeRuntime({
+    rootDir: ROOT,
+    releaseDir: RELEASE_DIR,
+    platform: 'windows',
+    nodeVersion: cli.nodeVersion,
+    arch: 'x64',
+  });
+}
+
 // 8. Write Windows CRLF launchers & README
 const builtAtIso = new Date().toISOString();
 fs.writeFileSync(path.join(RELEASE_DIR, 'start_chibi_studio.bat'), buildStartStudioBat(), 'utf-8');
@@ -164,7 +179,11 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   path.join(RELEASE_DIR, 'README_WINDOWS_PORTABLE.txt'),
-  buildWindowsReadmeTxt({ builtAtIso, version: studioVersion }),
+  buildWindowsReadmeTxt({
+    builtAtIso,
+    version: studioVersion,
+    bundledNodeVersion: bundledNode?.version || null,
+  }),
   'utf-8',
 );
 
@@ -187,9 +206,11 @@ const manifest = {
   fileCount: zipEntries.length,
   sizeBytes: zipBuffer.length,
   sizeMb: Number((zipBuffer.length / (1024 * 1024)).toFixed(2)),
-  requiresNodeInstallOnly: true,
+  requiresNodeInstallOnly: !bundledNode,
   requiresNpmInstall: false,
   supportsPortableNodeDir: 'runtime/node/node.exe',
+  autoPortFallbackRange: '3000-3010',
+  bundledNode,
   includesSamples: ['Cleopatra VII', 'Sun Wukong'],
   includesLocalMp4Engine,
 };
@@ -202,4 +223,7 @@ fs.writeFileSync(
 console.log('[AvEsLuTion] Windows Portable package ready:');
 console.log(`  Folder:   ${RELEASE_DIR}`);
 console.log(`  Launcher: ${path.join(RELEASE_DIR, 'start_chibi_studio.bat')}`);
+if (bundledNode) {
+  console.log(`  Node.js:  Bundled ${bundledNode.version} (${bundledNode.arch}) -> ${bundledNode.binaryPath}`);
+}
 console.log(`  Archive:  ${ZIP_PATH} (${manifest.sizeMb} MB, ${manifest.fileCount} files)`);

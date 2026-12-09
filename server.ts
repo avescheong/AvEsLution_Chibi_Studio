@@ -13,8 +13,10 @@ import {
 } from './src/utils/captionAligner.ts';
 import {
   MACOS_PORTABLE_ZIP_NAME,
+  PORTABLE_MAX_FALLBACK_OFFSET,
   WINDOWS_PORTABLE_ZIP_NAME,
   getPythonCandidates,
+  listenWithPortFallback,
   type PythonBinarySpec,
 } from './src/utils/windowsOfflinePackager.ts';
 import {
@@ -2002,9 +2004,40 @@ Each segment must have spoken narration text only (zero stage directions or brac
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`AvEsLuTion What-If-Born Chibi Studio server listening on http://localhost:${PORT}`);
+  const allowPortFallback =
+    process.env.PORT_AUTO_FALLBACK === '1' || process.env.NODE_ENV === 'production';
+  const portFilePath = process.env.PORT_FILE ? path.resolve(process.env.PORT_FILE) : undefined;
+  const { port: boundPort, fellBack } = await listenWithPortFallback(app, PORT, '0.0.0.0', {
+    allowFallback: allowPortFallback,
+    maxOffset: PORTABLE_MAX_FALLBACK_OFFSET,
+    portFilePath,
   });
+  if (fellBack) {
+    console.log(
+      `Port ${PORT} was already in use — switched automatically to http://localhost:${boundPort}`,
+    );
+  }
+  console.log(
+    `AvEsLuTion What-If-Born Chibi Studio server listening on http://localhost:${boundPort}`,
+  );
+  if (portFilePath) {
+    const cleanupPortFile = () => {
+      try {
+        if (fs.existsSync(portFilePath)) fs.unlinkSync(portFilePath);
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+    process.once('SIGINT', () => {
+      cleanupPortFile();
+      process.exit(0);
+    });
+    process.once('SIGTERM', () => {
+      cleanupPortFile();
+      process.exit(0);
+    });
+    process.once('exit', cleanupPortFile);
+  }
 }
 
 startServer().catch((err) => {

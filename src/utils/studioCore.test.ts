@@ -42,16 +42,22 @@ import {
   wrapTextToLines,
 } from './stageFrameMath';
 import {
+  ACTIVE_PORT_FILENAME,
+  DEFAULT_BUNDLED_NODE_VERSION,
   MACOS_PORTABLE_ZIP_NAME,
   WINDOWS_PORTABLE_ZIP_NAME,
   buildDeflateZip,
   buildMacReadmeTxt,
+  buildPortCandidateList,
   buildSetupMp4RendererBat,
   buildSetupMp4RendererMacCommand,
   buildStartStudioBat,
   buildStartStudioMacCommand,
   buildWindowsReadmeTxt,
+  getOfficialNodeDownloadSpec,
   getPythonCandidates,
+  listenWithPortFallback,
+  parsePortableCliArgs,
   shouldIncludeInWindowsOfflinePackage,
 } from './windowsOfflinePackager';
 import {
@@ -2912,6 +2918,100 @@ test('Drive unsynced indicator, 401 session expiry detection, library search/sor
   assert.equal(capTarget.section, 'captions');
   assert.equal(capTarget.captionIndex, 1);
 });
+
+test('Portable first-run polish: auto-fallback port selection (3000–3010), --bundle-node spec & 7 legacy components removed', async () => {
+  // 1) Candidate port list covers 3000..3010 inclusive
+  const candidates = buildPortCandidateList(3000, 10);
+  assert.equal(candidates.length, 11);
+  assert.equal(candidates[0], 3000);
+  assert.equal(candidates[10], 3010);
+
+  // 2) Live TCP auto-fallback when preferred port is already occupied + PORT_FILE write
+  const httpMod = await import('node:http');
+  const blocker = httpMod.createServer((_req, res) => res.end('busy'));
+  await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', () => resolve()));
+  const blockerAddr = blocker.address();
+  assert.ok(blockerAddr && typeof blockerAddr === 'object');
+  const busyPort = blockerAddr.port;
+
+  const tmpPortFile = path.join(os.tmpdir(), `studio-port-test-${Date.now()}.txt`);
+  try {
+    const { server, port, fellBack } = await listenWithPortFallback(
+      (_req, res) => res.end('ok'),
+      busyPort,
+      '127.0.0.1',
+      { allowFallback: true, maxOffset: 10, portFilePath: tmpPortFile },
+    );
+    try {
+      assert.equal(fellBack, true);
+      assert.ok(port > busyPort && port <= busyPort + 10);
+      assert.equal(fs.readFileSync(tmpPortFile, 'utf-8').trim(), String(port));
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    if (fs.existsSync(tmpPortFile)) fs.unlinkSync(tmpPortFile);
+  }
+
+  // 3) Launchers enable PORT_AUTO_FALLBACK=1 & read .studio_active_port
+  const winBat = buildStartStudioBat();
+  assert.ok(winBat.includes('PORT_AUTO_FALLBACK=1'));
+  assert.ok(winBat.includes(ACTIVE_PORT_FILENAME));
+  const macCmd = buildStartStudioMacCommand();
+  assert.ok(macCmd.includes('PORT_AUTO_FALLBACK="1"'));
+  assert.ok(macCmd.includes(ACTIVE_PORT_FILENAME));
+  assert.equal(shouldIncludeInWindowsOfflinePackage(ACTIVE_PORT_FILENAME), false);
+  assert.equal(shouldIncludeInWindowsOfflinePackage('.cache/node-runtime/node.zip'), false);
+
+  // 4) Optional --bundle-node CLI parser & official nodejs.org download specs
+  const cli = parsePortableCliArgs(['--bundle-node', '--node-version=20.18.3', '--mac-arch=x64', '--skip-vite']);
+  assert.equal(cli.bundleNode, true);
+  assert.equal(cli.skipVite, true);
+  assert.equal(cli.nodeVersion, 'v20.18.3');
+  assert.equal(cli.macArch, 'x64');
+
+  const winSpec = getOfficialNodeDownloadSpec('windows');
+  assert.equal(winSpec.version, DEFAULT_BUNDLED_NODE_VERSION);
+  assert.equal(winSpec.arch, 'x64');
+  assert.equal(winSpec.targetBinaryRelPath, 'runtime/node/node.exe');
+  assert.ok(winSpec.url.startsWith('https://nodejs.org/dist/v'));
+  assert.ok(winSpec.shasumsUrl.endsWith('/SHASUMS256.txt'));
+
+  const macSpec = getOfficialNodeDownloadSpec('macos', { nodeVersion: '20.18.3', arch: 'arm64' });
+  assert.equal(macSpec.arch, 'arm64');
+  assert.equal(macSpec.targetBinaryRelPath, 'runtime/node/bin/node');
+  assert.equal(macSpec.archiveType, 'tar.gz');
+
+  assert.throws(() => getOfficialNodeDownloadSpec('windows', { nodeVersion: 'not-a-semver' }));
+
+  // 5) Bundled README text mentions bundled Node when provided
+  assert.ok(
+    buildWindowsReadmeTxt({ builtAtIso: '2026-12-09T00:00:00Z', bundledNodeVersion: 'v20.18.3' }).includes('Bundled portable Node.js v20.18.3'),
+  );
+  assert.ok(
+    buildMacReadmeTxt({ builtAtIso: '2026-12-09T00:00:00Z', bundledNodeVersion: 'v20.18.3', bundledNodeArch: 'arm64' }).includes('Bundled portable Node.js v20.18.3'),
+  );
+
+  // 6) Verify all 7 legacy unmounted components have been removed from src/components/
+  const removedLegacy = [
+    'Step1Format.tsx',
+    'Step2HeroScout.tsx',
+    'Step3CastQA.tsx',
+    'Step4MusicSfxStudio.tsx',
+    'Step4VoiceSync.tsx',
+    'Step5StageMix.tsx',
+    'UtilityBar.tsx',
+  ];
+  for (const filename of removedLegacy) {
+    assert.equal(
+      fs.existsSync(path.resolve(process.cwd(), 'src', 'components', filename)),
+      false,
+      `Legacy component src/components/${filename} should be removed`,
+    );
+  }
+});
+
 
 
 
