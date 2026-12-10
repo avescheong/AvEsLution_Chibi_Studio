@@ -1,12 +1,13 @@
 {
   "name": "AvEsLuTion Chibi Studio",
-  "studioVersion": "4.3.4",
+  "studioVersion": "4.3.5",
   "engineVersion": "v4.3",
   "manifestSchemaVersion": "4.3.1",
   "driveRootFolderId": "1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS",
   "entrypoint": "agent.md",
   "creativeGuide": "engine_v43/SKILL.md",
   "handover": "HANDOVER_CURRENT.md",
+  "dockerfile": "Dockerfile.studio",
   "integrityManifestPath": "engine_v43/INTEGRITY_SHA256.txt",
   "requirementsPath": "engine_v43/requirements.txt",
   "defaultWorkers": 2,
@@ -25,16 +26,7 @@
     "episodes": "episodes",
     "archive": "99_Archive"
   },
-  "driveFolderIds": {
-    "root": "1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS",
-    "engine": "1jO0DDBt2Bwxy6OudNQmL-nF7TlRmzj0G",
-    "engineScripts": "16oXussd5VBWe9Ng5agFLyhucNlt_fhA1",
-    "sharedAssets": "1xRSrTxoitneEL6NxyTrice80PAzomC5l",
-    "fonts": "1vz08f1IOliB0MydrqYCCaPdzlETGovTA",
-    "episodes": "1tI73hyb7U80NtLd76A7g5vRTM33thU1o",
-    "archive": "1Q14QVl3AZeAmj06rFq7Xddu2AHypiY-6"
-  },
-  "driveFolderResolutionNote": "driveFolderIds.root is permanent; subfolder IDs should fall back to parentId = root name lookup whenever the repo is re-uploaded.",
+  "driveFolderResolutionNote": "driveRootFolderId is permanent; resolve all subfolders via parentId = root name lookup using the folders map so nothing goes stale on re-sync.",
   "driveUploadMimeOverrides": {
     ".md": "application/x-markdown",
     ".html": "application/octet-stream",
@@ -43,6 +35,7 @@
   "closedLoopScripts": {
     "checkEnv": "engine_v43/scripts/check_env.py",
     "schemaAdapter": "engine_v43/scripts/schema_adapter.py",
-    "headlessRunner": "engine_v43/scripts/headless_runner.py"
+    "headlessRunner": "engine_v43/scripts/headless_runner.py",
+    "syncCodeToDrive": "scripts/sync-code-to-drive.mjs"
   }
 }

@@ -43,6 +43,7 @@ import { playUiClick } from '../utils/sfx';
 import {
   getDriveAccessToken,
   getSelectedDriveRootFolder,
+  startDriveBackedRenderClient,
   uploadRenderJobToDrive,
 } from '../utils/driveStorage';
 import { sanitizeEpisodeSlug } from '../utils/episodeManifest';
@@ -384,12 +385,17 @@ export function Step6Export({
       });
       const data = await res.json();
       if (!res.ok || !data.jobId) {
+        if (res.status === 401 && syncToDrive) {
+          onDriveAuthExpired?.();
+        }
         setShowLocalGuide(true);
         setRenderJob({
           jobId: 'error',
           stage: 'error',
           message:
-            'Local Python MP4 renderer needs one-time setup below — or click "Render Video Now" above to render free in your browser right away.',
+            typeof data?.error === 'string' && data.error.trim()
+              ? data.error
+              : 'Local Python MP4 renderer needs one-time setup below — or click "Render Video Now" above to render free in your browser right away.',
           frame: 0,
           totalFrames: 1,
           percent: 0,
@@ -398,25 +404,7 @@ export function Step6Export({
         return;
       }
 
-      eventSourceRef.current?.close();
-      const es = new EventSource(`/api/chibi/jobs/${encodeURIComponent(String(data.jobId))}`);
-      eventSourceRef.current = es;
-      es.onmessage = (evt) => {
-        try {
-          const parsed = JSON.parse(evt.data) as RenderJobProgress;
-          setRenderJob(parsed);
-          if (parsed.stage === 'done' || parsed.stage === 'error') {
-            es.close();
-            if (eventSourceRef.current === es) eventSourceRef.current = null;
-          }
-        } catch {
-          // ignore malformed SSE chunk
-        }
-      };
-      es.onerror = () => {
-        es.close();
-        if (eventSourceRef.current === es) eventSourceRef.current = null;
-      };
+      subscribeToRenderJobSse(String(data.jobId));
     } catch (err) {
       setRenderJob({
         jobId: 'error',
@@ -432,6 +420,94 @@ export function Step6Export({
     }
   };
 
+  function subscribeToRenderJobSse(jobId: string) {
+    eventSourceRef.current?.close();
+    const es = new EventSource(`/api/chibi/jobs/${encodeURIComponent(String(jobId))}`);
+    eventSourceRef.current = es;
+    es.onmessage = (evt) => {
+      try {
+        const parsed = JSON.parse(evt.data) as RenderJobProgress;
+        setRenderJob(parsed);
+        if (parsed.stage === 'done' || parsed.stage === 'error') {
+          es.close();
+          if (eventSourceRef.current === es) eventSourceRef.current = null;
+        }
+      } catch {
+        // ignore malformed SSE chunk
+      }
+    };
+    es.onerror = () => {
+      es.close();
+      if (eventSourceRef.current === es) eventSourceRef.current = null;
+    };
+  }
+
+  const executeDriveBackedRender = async () => {
+    const episodeSlug = sanitizeEpisodeSlug(
+      project.driveSync?.slug || project.storyboard.meta.slug || project.name,
+    );
+    setIsStartingRender(true);
+    setRenderJob(null);
+    playUiClick('confirm');
+    try {
+      const started = await startDriveBackedRenderClient(episodeSlug, {
+        exportShort: project.format.exportShort,
+        maxShortDur: project.format.maxShortDur,
+        shortCrf: project.format.shortCrf,
+        workers: 2,
+        makeDrivePreview: true,
+      });
+      subscribeToRenderJobSse(started.jobId);
+    } catch (err) {
+      if (isDriveAuthExpiredError(err)) {
+        onDriveAuthExpired?.();
+      }
+      setRenderJob({
+        jobId: 'error',
+        stage: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Drive-backed 1080p MP4 render could not start. Sync the episode to Drive first.',
+        frame: 0,
+        totalFrames: 1,
+        percent: 0,
+        logs: [],
+      });
+    } finally {
+      setIsStartingRender(false);
+    }
+  };
+
+  const handleStartDriveBackedRender = () => {
+    if (!driveConnected) {
+      onOpenDriveConnect?.();
+      return;
+    }
+    const episodeSlug = sanitizeEpisodeSlug(
+      project.driveSync?.slug || project.storyboard.meta.slug || project.name,
+    );
+    if (onRequestDriveConfirm) {
+      onRequestDriveConfirm({
+        title: 'Run Zero-Base64 Drive-Backed 1080p Render?',
+        description:
+          'The server will pull sprites, sets, and voiceover directly from Google Drive (zero browser upload overhead), render 1080p MP4 + 9:16 Short + <6.0 MB Drive preview, and upload outputs back to Drive.',
+        targetPath: `${driveRootFolderName || 'AvEsLuTion_Chibi_Studio'}/episodes/${episodeSlug}/output/`,
+        affectedItems: [
+          'Pulls sprites/*, sets/*, vo/*, and storyboard.json directly from Drive',
+          'Renders 16:9 1080p MP4, 9:16 Short, <6.0 MB Drive preview & 24-frame QA sheet',
+          'Archives prior RENDER_RECEIPT.json into 99_Archive/ before uploading new outputs',
+        ],
+        confirmLabel: 'Render from Drive',
+        onConfirm: () => {
+          void executeDriveBackedRender();
+        },
+      });
+      return;
+    }
+    void executeDriveBackedRender();
+  };
+
   const handleStartLocalRender = () => {
     const episodeSlug = sanitizeEpisodeSlug(
       project.driveSync?.slug || project.storyboard.meta.slug || project.name,
@@ -444,7 +520,7 @@ export function Step6Export({
         targetPath: `${driveRootFolderName || 'AvEsLuTion_Chibi_Studio'}/episodes/${episodeSlug}/output/`,
         affectedItems: [
           '16:9 1080p MP4 master & 9:16 Short (resumable upload)',
-          '<6.4 MB Drive preview MP4 & 24-frame contact sheet',
+          '<6.0 MB Drive preview MP4 & 24-frame contact sheet',
           'captions.srt & RENDER_RECEIPT.json',
         ],
         confirmLabel: 'Confirm & Render',
@@ -764,6 +840,20 @@ export function Step6Export({
               >
                 <Square className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
                 <span>Cancel Video Render</span>
+              </button>
+            )}
+
+            {driveConnected && project.driveSync?.slug && (
+              <button
+                type="button"
+                data-testid="drive-backed-render-btn"
+                disabled={isStartingRender}
+                onClick={handleStartDriveBackedRender}
+                title="Pull sprites, sets, and voiceover straight from Google Drive on the server (zero base64 payload limit) and upload finished MP4 outputs back to Drive."
+                className="sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{isStartingRender ? 'Starting…' : 'Drive 1080p MP4'}</span>
               </button>
             )}
 

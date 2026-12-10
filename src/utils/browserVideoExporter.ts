@@ -16,6 +16,7 @@ import {
   computeOverlayTimingState,
   computeShakeOffset,
   computeShotCameraTransform,
+  resolveStageActorsWithMutualFacing,
   wrapTextToLines,
 } from './stageFrameMath';
 import { synthesizeStudioSfx } from './sfx';
@@ -756,8 +757,9 @@ export async function renderEpisodeInBrowser(
     // 2. Foreground Parallax Atmosphere
     drawForegroundParallax(ctx, shot.fg_parallax, t, width, height);
 
-    // 3. Chibi Cast Sprites (all 10 motions, enter/exit transitions, glow, silhouette, emotes)
-    for (const actor of shot.actors || []) {
+    // 3. Chibi Cast Sprites (all 10 motions, mutual eye-line facing parity, enter/exit transitions, glow, silhouette, emotes)
+    const orientedActors = resolveStageActorsWithMutualFacing(shot.actors || [], project.sprites);
+    for (const actor of orientedActors) {
       const spImg = spriteImages.get(actor.id);
       if (!spImg || spImg.naturalWidth <= 0) continue;
 

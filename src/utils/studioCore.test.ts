@@ -38,9 +38,17 @@ import {
   computeShakeOffset,
   computeShotCameraTransform,
   normalizePropStickerBadge,
+  resolveStageActorsWithMutualFacing,
   resolveVectorPropMeta,
   wrapTextToLines,
 } from './stageFrameMath';
+import {
+  DriveConflictError,
+  archiveDriveFilesBeforeOverwrite,
+  driveFetchWithRetry,
+  hasNewerRemoteTimestamp,
+  saveEpisodeToDrive,
+} from '../../server/driveClient';
 import {
   ACTIVE_PORT_FILENAME,
   DEFAULT_BUNDLED_NODE_VERSION,
@@ -2186,11 +2194,13 @@ test('v4.3.3 closed-loop patch: Dockerfile, STUDIO_MANIFEST driveFolderIds, real
     assert.ok(dockerfile.includes(token), `Dockerfile missing required token: ${token}`);
   }
 
-  // 2) STUDIO_MANIFEST.json permanent driveFolderIds & backward-compatible folders
+  // 2) STUDIO_MANIFEST.json permanent driveRootFolderId + folders name map (no stale hardcoded subfolder IDs)
   const studioManifest = JSON.parse(
     fs.readFileSync(path.resolve(rootDir, 'STUDIO_MANIFEST.json'), 'utf8'),
   );
-  assert.equal(studioManifest.studioVersion, '4.3.4');
+  assert.equal(studioManifest.studioVersion, '4.3.5');
+  assert.equal(studioManifest.driveRootFolderId, '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS');
+  assert.equal(studioManifest.dockerfile, 'Dockerfile.studio');
   assert.deepEqual(studioManifest.folders, {
     engine: 'engine_v43',
     sharedAssets: 'shared_assets',
@@ -2198,15 +2208,11 @@ test('v4.3.3 closed-loop patch: Dockerfile, STUDIO_MANIFEST driveFolderIds, real
     episodes: 'episodes',
     archive: '99_Archive',
   });
-  assert.deepEqual(studioManifest.driveFolderIds, {
-    root: '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS',
-    engine: '1jO0DDBt2Bwxy6OudNQmL-nF7TlRmzj0G',
-    engineScripts: '16oXussd5VBWe9Ng5agFLyhucNlt_fhA1',
-    sharedAssets: '1xRSrTxoitneEL6NxyTrice80PAzomC5l',
-    fonts: '1vz08f1IOliB0MydrqYCCaPdzlETGovTA',
-    episodes: '1tI73hyb7U80NtLd76A7g5vRTM33thU1o',
-    archive: '1Q14QVl3AZeAmj06rFq7Xddu2AHypiY-6',
-  });
+  assert.equal(
+    'driveFolderIds' in studioManifest,
+    false,
+    'STUDIO_MANIFEST.json must not retain stale hardcoded subfolder IDs in driveFolderIds',
+  );
 
   // 3) Real headless_runner.py SRT output + real missing-word & overlap gates
   const tmpEp = fs.mkdtempSync(path.join(os.tmpdir(), 'chibi-v433-gates-'));
@@ -3011,6 +3017,318 @@ test('Portable first-run polish: auto-fallback port selection (3000–3010), --b
     );
   }
 });
+
+test('v4.3.5 Drive hardening: stageFrameMath facing parity, driveClient retry/archive/409, Dockerfile.studio & sync-code-to-drive', async () => {
+  const rootDir = process.cwd();
+
+  // 1) stageFrameMath.ts 2-actor mutual eye-line parity with storyboardStaging.ts
+  const sprites = {
+    hero_right: { naturalFacing: 1 as const },
+    rival_right: { naturalFacing: 1 as const },
+    elder_left: { naturalFacing: -1 as const },
+  };
+  const actorsBeforeDrag = [
+    { id: 'hero_right', x: 520, y: 920, height: 560, flip_x: true, motion: 'breathe' as const, emote: 'none' as const },
+    { id: 'rival_right', x: 1380, y: 920, height: 560, flip_x: false, motion: 'breathe' as const, emote: 'none' as const },
+  ];
+  const liveOriented = resolveStageActorsWithMutualFacing(actorsBeforeDrag, sprites);
+  const staged = stageStoryboardForEngine(
+    {
+      meta: { title: 'Live Parity', slug: 'live_parity', duration: 6, fps: 30 },
+      shots: [{ start: 0, end: 6, bg: 'hall', actors: actorsBeforeDrag, overlays: [] }],
+      captions: [],
+      audio_acts: [],
+      sfx: [],
+      impacts: [],
+    },
+    { hero_right: '/tmp/hero.png', rival_right: '/tmp/rival.png' },
+    { hall: '/tmp/hall.jpg' },
+    rootDir,
+    { hero_right: 1, rival_right: 1 },
+  );
+  assert.equal(liveOriented[0].flip_x, staged.shots[0].actors[0].flip_x);
+  assert.equal(liveOriented[1].flip_x, staged.shots[0].actors[1].flip_x);
+  assert.equal(liveOriented[0].flip_x, false, 'Left natural-right actor faces right');
+  assert.equal(liveOriented[1].flip_x, true, 'Right natural-right actor faces left');
+
+  // Drag hero past rival -> mutual eye-line automatically swaps!
+  const actorsAfterDragPast = [
+    { ...actorsBeforeDrag[0], x: 1450 },
+    { ...actorsBeforeDrag[1], x: 480 },
+  ];
+  const swappedLive = resolveStageActorsWithMutualFacing(actorsAfterDragPast, sprites);
+  assert.equal(swappedLive[0].flip_x, true, 'Dragged-to-right hero must now face left');
+  assert.equal(swappedLive[1].flip_x, false, 'Now-left rival must face right');
+
+  // naturalFacing: -1 + lockFacing: true respected
+  const mixedLocked = resolveStageActorsWithMutualFacing(
+    [
+      { id: 'elder_left', x: 500, y: 920, height: 560, flip_x: false, motion: 'breathe', emote: 'none' },
+      { id: 'rival_right', x: 1400, y: 920, height: 560, flip_x: false, lockFacing: true, motion: 'breathe', emote: 'none' },
+    ],
+    sprites,
+  );
+  assert.equal(mixedLocked[0].flip_x, true, 'Left natural-left sprite flips to face right');
+  assert.equal(mixedLocked[1].flip_x, false, 'lockFacing: true preserves explicit right actor flip_x');
+
+  // 2) driveClient.ts retry + jittered exponential backoff for HTTP 429 and 503
+  let retryAttempt = 0;
+  const sleptMs: number[] = [];
+  const retryRes = await driveFetchWithRetry(
+    'https://www.googleapis.com/drive/v3/files/mock-id',
+    { method: 'GET' },
+    {
+      maxRetries: 3,
+      baseDelayMs: 5,
+      sleepImpl: async (ms) => {
+        sleptMs.push(ms);
+      },
+      fetchImpl: async () => {
+        retryAttempt += 1;
+        if (retryAttempt === 1) return new Response('rate limited', { status: 429 });
+        if (retryAttempt === 2) return new Response('service unavailable', { status: 503 });
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  );
+  assert.equal(retryRes.status, 200);
+  assert.equal(retryAttempt, 3);
+  assert.equal(sleptMs.length, 2);
+
+  // 3) driveClient.ts 99_Archive/ copy-before-overwrite hook + 409 optimistic concurrency conflict
+  assert.equal(hasNewerRemoteTimestamp('2026-12-09T10:00:00.000Z', '2026-12-09T10:05:00.000Z'), true);
+  assert.equal(hasNewerRemoteTimestamp('2026-12-09T10:05:00.000Z', '2026-12-09T10:05:00.000Z'), false);
+
+  const originalFetch = globalThis.fetch;
+  const copyCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  try {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsedUrl = new URL(url);
+      const method = (init?.method || 'GET').toUpperCase();
+      const q = parsedUrl.searchParams.get('q') || '';
+
+      // List queries for folders or files
+      if (method === 'GET' && parsedUrl.pathname.endsWith('/drive/v3/files') && q) {
+        if (q.includes("name = '99_Archive'")) {
+          return new Response(JSON.stringify({ files: [{ id: 'archive_root_id_1234', name: '99_Archive' }] }), { status: 200 });
+        }
+        if (q.includes("name = 'hercules_conflict'")) {
+          return new Response(JSON.stringify({ files: [{ id: 'ep_folder_id_1234', name: 'hercules_conflict' }] }), { status: 200 });
+        }
+        if (q.includes("name = 'episodes'")) {
+          return new Response(JSON.stringify({ files: [{ id: 'episodes_root_1234', name: 'episodes' }] }), { status: 200 });
+        }
+        if (q.includes("name = 'episode.manifest.json'")) {
+          return new Response(JSON.stringify({ files: [{ id: 'manifest_file_1234', name: 'episode.manifest.json' }] }), { status: 200 });
+        }
+        if (q.includes("name = 'storyboard.json'")) {
+          return new Response(JSON.stringify({ files: [{ id: 'storyboard_file_1234', name: 'storyboard.json' }] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      }
+
+      // Create subfolder inside 99_Archive/<slug>/<ts>
+      if (method === 'POST' && parsedUrl.pathname.endsWith('/drive/v3/files')) {
+        return new Response(JSON.stringify({ id: 'archive_ts_folder_1234', name: '2026-12-09T10-00-00Z' }), { status: 200 });
+      }
+
+      // Archive copy call
+      if (method === 'POST' && parsedUrl.pathname.endsWith('/copy')) {
+        const parsedBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        copyCalls.push({ url, body: parsedBody });
+        return new Response(JSON.stringify({ id: `copied_file_1234_${copyCalls.length}`, name: parsedBody.name }), { status: 200 });
+      }
+
+      // Existing remote manifest with newer updatedAt for 409 check
+      if (method === 'GET' && parsedUrl.pathname.endsWith('/drive/v3/files/manifest_file_1234') && parsedUrl.searchParams.get('alt') === 'media') {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: '4.3.1',
+            slug: 'hercules_conflict',
+            updatedAt: '2026-12-09T12:00:00.000Z',
+            updatedBy: 'gemini-agent',
+          }),
+          { status: 200 },
+        );
+      }
+
+      return new Response(JSON.stringify({ id: 'generic_id_1234', files: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    const archiveResult = await archiveDriveFilesBeforeOverwrite({
+      rootFolderId: '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS',
+      slug: 'hercules_conflict',
+      parentFolderId: 'ep_folder_id_1234',
+      fileNames: ['episode.manifest.json', 'storyboard.json'],
+      token: 'mock-oauth-token',
+      timestampIso: '2026-12-09T10:00:00.000Z',
+    });
+    assert.deepEqual(
+      archiveResult.archived.map((item) => item.name),
+      ['episode.manifest.json', 'storyboard.json'],
+    );
+    assert.equal(archiveResult.archivePath, '99_Archive/hercules_conflict/2026-12-09T10-00-00-000Z');
+    assert.equal(copyCalls.length, 2);
+    assert.ok(copyCalls[0].url.includes('/files/manifest_file_1234/copy'));
+    assert.ok(copyCalls[1].url.includes('/files/storyboard_file_1234/copy'));
+
+    const sampleProj = createHerculesSampleProject();
+    await assert.rejects(
+      () =>
+        saveEpisodeToDrive(
+          'hercules_conflict',
+          sampleProj,
+          'mock-oauth-token',
+          '1V-GJPa_ENpllRNCNBShwg9IdJFJqy6hS',
+          { expectedUpdatedAt: '2026-12-09T11:00:00.000Z', forceOverwrite: false },
+        ),
+      (err: unknown) => {
+        assert.ok(err instanceof DriveConflictError);
+        assert.equal(err.statusCode, 409);
+        assert.equal(err.slug, 'hercules_conflict');
+        assert.equal(err.expectedUpdatedAt, '2026-12-09T11:00:00.000Z');
+        assert.equal(err.remoteUpdatedAt, '2026-12-09T12:00:00.000Z');
+        return true;
+      },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 4) Export-safe Dockerfile.studio + docker-compose.yml reference & healthcheck + server routes
+  const dockerfileStudioPath = path.resolve(rootDir, 'Dockerfile.studio');
+  assert.ok(fs.existsSync(dockerfileStudioPath), 'Dockerfile.studio must exist at project root');
+  const dockerfileStudio = fs.readFileSync(dockerfileStudioPath, 'utf8');
+  for (const token of [
+    'node:20-slim',
+    'python3',
+    'ffmpeg',
+    'libcairo2-dev',
+    'fontconfig',
+    'fonts-liberation',
+    'fonts-noto-cjk',
+    'engine_v43/requirements.txt',
+    '/usr/local/share/fonts/studio/',
+    'fc-cache -f',
+    'npm run build',
+    'PYTHONDONTWRITEBYTECODE=1',
+    'start:prod',
+  ]) {
+    assert.ok(dockerfileStudio.includes(token), `Dockerfile.studio missing required token: ${token}`);
+  }
+
+  const composeText = fs.readFileSync(path.resolve(rootDir, 'docker-compose.yml'), 'utf8');
+  assert.ok(composeText.includes('dockerfile: Dockerfile.studio'), 'docker-compose.yml must reference Dockerfile.studio');
+  assert.ok(composeText.includes('http://localhost:3000/api/health'), 'docker-compose.yml must healthcheck /api/health');
+
+  const serverSrc = fs.readFileSync(path.resolve(rootDir, 'server.ts'), 'utf8');
+  assert.ok(serverSrc.includes("limit: '60mb'"), 'server.ts must raise express.json limit to 60mb');
+  assert.ok(serverSrc.includes("'/api/drive/episodes/:slug/render'"), 'server.ts must expose zero-base64 Drive render route');
+  assert.ok(serverSrc.includes("'/api/drive/sync-shared-assets'"), 'server.ts must expose shared-assets sync route');
+
+  // 5) Non-destructive code-only Drive sync script exclusions & dry-run
+  const syncCheck = spawnSync(
+    'node',
+    [
+      '--input-type=module',
+      '-e',
+      `import { shouldSyncRelativePath, isProtectedSharedFontPath } from './scripts/sync-code-to-drive.mjs';
+if (shouldSyncRelativePath('episodes/cleopatra/episode.manifest.json')) process.exit(11);
+if (shouldSyncRelativePath('99_Archive/old/manifest.json')) process.exit(12);
+if (shouldSyncRelativePath('engine_v43/scripts/__pycache__/engine.cpython-312.pyc')) process.exit(13);
+if (shouldSyncRelativePath('.env')) process.exit(14);
+if (!shouldSyncRelativePath('server.ts')) process.exit(15);
+if (!shouldSyncRelativePath('Dockerfile.studio')) process.exit(16);
+if (!shouldSyncRelativePath('engine_v43/scripts/headless_runner.py')) process.exit(17);
+if (!isProtectedSharedFontPath('shared_assets/fonts/Bangers-Regular.ttf')) process.exit(18);
+if (!isProtectedSharedFontPath('shared_assets/fonts/Custom.otf')) process.exit(19);
+if (isProtectedSharedFontPath('shared_assets/fonts/README.md')) process.exit(20);
+console.log('SYNC_OK');`,
+    ],
+    { cwd: rootDir, encoding: 'utf8' },
+  );
+  assert.equal(syncCheck.status, 0, `sync-code-to-drive.mjs contract check failed: ${syncCheck.stderr}`);
+  assert.ok(syncCheck.stdout.includes('SYNC_OK'));
+});
+
+test('Audit regressions: headless QA stdout parser, Drive render contract, modal hotkey guard, deep-link timer isolation, and 2-actor Flip L/R parity', async () => {
+  const { extractHeadlessFailureMessage } = await import('../../server/driveClient');
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+
+  // 1) extractHeadlessFailureMessage surfaces structured JSON QA gate failures emitted on stdout
+  const qaMsg = extractHeadlessFailureMessage(
+    'Some log line\n{"ok": false, "alphaAuditPassed": false, "missingCaptionWords": 3, "captionOverlaps": 1}\n',
+    '',
+    1,
+  );
+  assert.ok(qaMsg.includes('alpha transparency QA failed'), `Expected alpha audit reason, got: ${qaMsg}`);
+  assert.ok(qaMsg.includes('3 caption word(s) missing'), `Expected missing words reason, got: ${qaMsg}`);
+  assert.ok(qaMsg.includes('1 overlapping caption(s)'), `Expected overlap reason, got: ${qaMsg}`);
+
+  const errFieldMsg = extractHeadlessFailureMessage(
+    '{"ok": false, "error": "Voiceover file missing from episode/vo/"}',
+    '',
+    1,
+  );
+  assert.equal(errFieldMsg, 'Voiceover file missing from episode/vo/');
+
+  const stderrFallback = extractHeadlessFailureMessage('not json', 'ffmpeg failed with SIGKILL', 137);
+  assert.equal(stderrFallback, 'ffmpeg failed with SIGKILL');
+
+  const codeFallback = extractHeadlessFailureMessage('', '', 2);
+  assert.equal(codeFallback, 'headless_runner.py exited with code 2');
+
+  // 2) Drive-backed render client/server contract alignment & makeDrivePreview honoring
+  const driveStorageSrc = fs.readFileSync(path.resolve(rootDir, 'src/utils/driveStorage.ts'), 'utf8');
+  assert.ok(
+    driveStorageSrc.includes("mode: 'drive_backed'"),
+    'startDriveBackedRenderClient must match server.ts mode: drive_backed',
+  );
+  const serverSrc = fs.readFileSync(path.resolve(rootDir, 'server.ts'), 'utf8');
+  assert.ok(
+    serverSrc.includes('const makeDrivePreview = req.body?.makeDrivePreview !== false;'),
+    'server.ts must respect req.body.makeDrivePreview',
+  );
+  assert.ok(
+    serverSrc.includes('extractHeadlessFailureMessage(runRes.stdout, runRes.stderr, runRes.code)'),
+    'server.ts must parse headless_runner.py stdout QA JSON on failure',
+  );
+
+  // 3) ProjectsDrawer cancels inline rename & folderPicker on Escape before closing drawer
+  const drawerSrc = fs.readFileSync(path.resolve(rootDir, 'src/components/ProjectsDrawer.tsx'), 'utf8');
+  assert.ok(
+    drawerSrc.includes('if (renamingId !== null)') && drawerSrc.includes('if (folderPickerOpen)'),
+    'ProjectsDrawer Escape handler must cancel rename / close folderPicker before closing drawer',
+  );
+
+  // 4) Step 8 Stage Editor blocks hotkeys behind foreign modals & flips using effectiveFlipX
+  const editorSrc = fs.readFileSync(path.resolve(rootDir, 'src/components/Step6StageEditor.tsx'), 'utf8');
+  assert.ok(
+    editorSrc.includes('hasForeignModal') && editorSrc.includes('step8-shortcuts-modal'),
+    'Step6StageEditor must ignore global shortcuts when another modal dialog is open',
+  );
+  assert.ok(
+    editorSrc.includes('resolveStageActorsWithMutualFacing') && editorSrc.includes('flip_x: !effectiveFlipX'),
+    'Step6StageEditor Flip L/R and F hotkey must invert mutual-facing effectiveFlipX on first click',
+  );
+
+  // 5) Step 2 Art Studio & Step 3 Voice decouple highlight clear timer from onClearFocus
+  const step2ArtSrc = fs.readFileSync(path.resolve(rootDir, 'src/components/Step2ArtStudio.tsx'), 'utf8');
+  const step3Src = fs.readFileSync(path.resolve(rootDir, 'src/components/Step3ProductionHub.tsx'), 'utf8');
+  assert.ok(
+    step2ArtSrc.includes('deepLinkScrollTimerRef') && step2ArtSrc.includes('[highlightedItemId]'),
+    'Step2ArtStudio must not cancel deep-link scroll/highlight timers when onClearFocus runs',
+  );
+  assert.ok(
+    step3Src.includes('deepLinkScrollTimerRef') && step3Src.includes('[highlightedSection]'),
+    'Step3ProductionHub must not cancel deep-link scroll/highlight timers when onClearFocus runs',
+  );
+});
+
 
 
 

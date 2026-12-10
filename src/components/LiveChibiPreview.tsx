@@ -35,6 +35,7 @@ import {
   computeOverlayTimingState,
   computeShakeOffset,
   computeShotCameraTransform,
+  resolveStageActorsWithMutualFacing,
 } from '../utils/stageFrameMath';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
 import { ComicSpeechBubble } from './ComicSpeechBubble';
@@ -1107,8 +1108,8 @@ export function LiveChibiPreview({
             return null;
           })}
 
-          {/* Draggable & Resizable RGBA Chibi Actors */}
-          {(activeShot?.actors || []).map((actor, actorIdx) => {
+          {/* Draggable & Resizable RGBA Chibi Actors (v4.3.5 mutual eye-line facing parity) */}
+          {resolveStageActorsWithMutualFacing(activeShot?.actors || [], project.sprites).map((actor, actorIdx) => {
             const sprite = project.sprites[actor.id];
             const imgUrl = sprite?.cleanDataUrl || sprite?.rawDataUrl;
             const isSelected = actorIdx === selectedActorIndex && selectedOverlayIndex === null;
@@ -1209,7 +1210,10 @@ export function LiveChibiPreview({
                       aria-label={`Flip ${actor.id} horizontally`}
                       onClick={() => {
                         playUiClick('soft');
-                        onUpdateActor(activeShotIndex, actorIdx, { flip_x: !actor.flip_x });
+                        onUpdateActor(activeShotIndex, actorIdx, {
+                          flip_x: !actor.flip_x,
+                          lockFacing: true,
+                        });
                       }}
                       className="p-1 rounded-full text-slate-200 hover:bg-amber-500 hover:text-slate-950 transition-colors cursor-pointer"
                     >

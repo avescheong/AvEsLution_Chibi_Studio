@@ -197,13 +197,23 @@ export function ProjectsDrawer({
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         playUiClick('soft');
+        if (renamingId !== null) {
+          setRenamingId(null);
+          setRenameDraft('');
+          return;
+        }
+        if (folderPickerOpen) {
+          setFolderPickerOpen(false);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, renamingId, folderPickerOpen]);
 
   if (!open) return null;
 
@@ -963,6 +973,8 @@ export function ProjectsDrawer({
                                     commitRename(proj.id);
                                   } else if (e.key === 'Escape') {
                                     e.preventDefault();
+                                    e.stopPropagation();
+                                    e.nativeEvent.stopImmediatePropagation?.();
                                     setRenamingId(null);
                                     setRenameDraft('');
                                   }

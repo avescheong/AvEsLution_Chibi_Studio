@@ -165,6 +165,21 @@ export function Step2ArtStudio({
   const bulkStartSlotRef = useRef<number>(0);
 
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+  const deepLinkScrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (deepLinkScrollTimerRef.current !== null) {
+        window.clearTimeout(deepLinkScrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!highlightedItemId) return undefined;
+    const clearTimer = window.setTimeout(() => setHighlightedItemId(null), 3200);
+    return () => window.clearTimeout(clearTimer);
+  }, [highlightedItemId]);
 
   useEffect(() => {
     if (activeTab === 'cast') {
@@ -185,16 +200,16 @@ export function Step2ArtStudio({
         setFineTuneId(focusSpriteId);
       }
       setHighlightedItemId(focusSpriteId);
-      const scrollTimer = window.setTimeout(() => {
+      if (deepLinkScrollTimerRef.current !== null) {
+        window.clearTimeout(deepLinkScrollTimerRef.current);
+      }
+      deepLinkScrollTimerRef.current = window.setTimeout(() => {
         const el = document.querySelector(`[data-sprite-id="${CSS.escape(focusSpriteId)}"]`);
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        deepLinkScrollTimerRef.current = null;
       }, 100);
-      const clearTimer = window.setTimeout(() => setHighlightedItemId(null), 3200);
       onClearFocus?.();
-      return () => {
-        window.clearTimeout(scrollTimer);
-        window.clearTimeout(clearTimer);
-      };
+      return undefined;
     }
     if (activeTab === 'scenes' && focusSetId) {
       setShowAllSceneBatchesInGallery(true);
@@ -202,16 +217,16 @@ export function Step2ArtStudio({
         setSelectedId(focusSetId);
       }
       setHighlightedItemId(focusSetId);
-      const scrollTimer = window.setTimeout(() => {
+      if (deepLinkScrollTimerRef.current !== null) {
+        window.clearTimeout(deepLinkScrollTimerRef.current);
+      }
+      deepLinkScrollTimerRef.current = window.setTimeout(() => {
         const el = document.querySelector(`[data-set-id="${CSS.escape(focusSetId)}"]`);
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        deepLinkScrollTimerRef.current = null;
       }, 100);
-      const clearTimer = window.setTimeout(() => setHighlightedItemId(null), 3200);
       onClearFocus?.();
-      return () => {
-        window.clearTimeout(scrollTimer);
-        window.clearTimeout(clearTimer);
-      };
+      return undefined;
     }
     return undefined;
   }, [activeTab, focusSpriteId, focusSetId, project.sprites, project.sets, onClearFocus]);

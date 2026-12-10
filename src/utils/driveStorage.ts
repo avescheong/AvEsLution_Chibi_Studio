@@ -395,28 +395,106 @@ export async function loadDriveEpisodeAsProject(
   };
 }
 
-export async function saveProjectToDrive(project: ChibiProject): Promise<{
+export class DriveConflictClientError extends Error {
+  status = 409;
+  slug: string;
+  expectedUpdatedAt: string;
+  remoteUpdatedAt: string;
+  remoteUpdatedBy?: string;
+
+  constructor(params: {
+    message?: string;
+    slug: string;
+    expectedUpdatedAt: string;
+    remoteUpdatedAt: string;
+    remoteUpdatedBy?: string;
+  }) {
+    super(
+      params.message ||
+        `Drive conflict on "${params.slug}": remote episode (${params.remoteUpdatedAt}) is newer than your last sync (${params.expectedUpdatedAt}).`,
+    );
+    this.name = 'DriveConflictClientError';
+    this.slug = params.slug;
+    this.expectedUpdatedAt = params.expectedUpdatedAt;
+    this.remoteUpdatedAt = params.remoteUpdatedAt;
+    this.remoteUpdatedBy = params.remoteUpdatedBy;
+  }
+}
+
+export async function saveProjectToDrive(
+  project: ChibiProject,
+  options?: { forceOverwrite?: boolean },
+): Promise<{
   slug: string;
   folderId: string;
   outputFolderId: string;
   manifestFileId: string;
   uploadedFiles: number;
   skippedUnchanged: number;
+  archivedFiles?: string[];
   manifest: EpisodeManifestV43;
 }> {
   const slug = sanitizeEpisodeSlug(
     project.driveSync?.slug || project.storyboard.meta.slug || project.name,
   );
+  const forceOverwrite = Boolean(options?.forceOverwrite);
+  const expectedUpdatedAt = forceOverwrite ? undefined : project.driveSync?.lastSyncedAt;
   const res = await fetch(`/api/drive/episodes/${encodeURIComponent(slug)}/save`, {
     method: 'POST',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ project }),
+    body: JSON.stringify({
+      project,
+      expectedUpdatedAt,
+      forceOverwrite,
+    }),
   });
   const data = await res.json();
+  if (res.status === 409 && data?.code === 'DRIVE_CONFLICT') {
+    throw new DriveConflictClientError({
+      message: data.error,
+      slug: data.slug || slug,
+      expectedUpdatedAt: data.expectedUpdatedAt || expectedUpdatedAt || 'unknown',
+      remoteUpdatedAt: data.remoteUpdatedAt || 'unknown',
+      remoteUpdatedBy: data.remoteUpdatedBy,
+    });
+  }
   if (!res.ok) {
     throw buildDriveApiError(res, data, 'Failed to save episode to Google Drive.');
   }
   return data;
+}
+
+export async function startDriveBackedRenderClient(
+  slug: string,
+  options?: {
+    exportShort?: boolean;
+    maxShortDur?: number;
+    shortCrf?: number;
+    workers?: number;
+    makeDrivePreview?: boolean;
+  },
+): Promise<{
+  jobId: string;
+  mode: 'drive_backed';
+  slug: string;
+}> {
+  const safeSlug = sanitizeEpisodeSlug(slug);
+  const res = await fetch(`/api/drive/episodes/${encodeURIComponent(safeSlug)}/render`, {
+    method: 'POST',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      exportShort: options?.exportShort !== false,
+      maxShortDur: options?.maxShortDur,
+      shortCrf: options?.shortCrf,
+      workers: options?.workers ?? 2,
+      makeDrivePreview: options?.makeDrivePreview !== false,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.jobId) {
+    throw buildDriveApiError(res, data, 'Failed to start Drive-backed 1080p MP4 render.');
+  }
+  return data as { jobId: string; mode: 'drive_backed'; slug: string };
 }
 
 export async function uploadRenderJobToDrive(

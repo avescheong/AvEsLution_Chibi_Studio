@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "4.3.4",
+  "version": "4.3.5",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "build:win": "tsx scripts/build-windows-offline.mjs",
     "build:mac": "tsx scripts/build-macos-portable.mjs",
     "build:portable": "tsx scripts/build-portable.mjs",
+    "sync:drive": "node scripts/sync-code-to-drive.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"

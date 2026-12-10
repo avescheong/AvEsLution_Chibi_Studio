@@ -7,6 +7,34 @@ import type {
   StageActor,
   StoryboardShot,
 } from '../types/studio';
+import { applyMutualEyeLineFacing } from './storyboardStaging';
+
+export { applyMutualEyeLineFacing };
+
+/**
+ * Resolves live stage actor facing with 1-to-1 parity to the Python v4.3.5 renderer.
+ * When two actors share a shot (and neither has `lockFacing: true`), each actor
+ * automatically faces toward the other based on sprite `naturalFacing` (`1` = right, `-1` = left).
+ */
+export function resolveStageActorsWithMutualFacing<T extends StageActor>(
+  actors: T[],
+  spritesOrFacings?: Record<string, (1 | -1) | { naturalFacing?: 1 | -1 } | undefined>,
+): T[] {
+  if (!Array.isArray(actors) || actors.length < 2) {
+    return Array.isArray(actors) ? actors : [];
+  }
+  const naturalFacings: Record<string, 1 | -1> = {};
+  if (spritesOrFacings) {
+    for (const [id, entry] of Object.entries(spritesOrFacings)) {
+      if (entry === -1 || entry === 1) {
+        naturalFacings[id] = entry;
+      } else if (entry && (entry.naturalFacing === -1 || entry.naturalFacing === 1)) {
+        naturalFacings[id] = entry.naturalFacing;
+      }
+    }
+  }
+  return applyMutualEyeLineFacing(actors, naturalFacings);
+}
 
 export interface VectorPropMeta {
   id: string;

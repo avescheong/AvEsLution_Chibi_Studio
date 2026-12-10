@@ -50,6 +50,7 @@ import {
   type GraphicAssetItem,
 } from '../data/studioAssets';
 import { computeSpeakerBubblePlacement } from '../utils/stageOverlays';
+import { resolveStageActorsWithMutualFacing } from '../utils/stageFrameMath';
 import {
   applyShotStyleToAll,
   duplicateShotInline,
@@ -204,6 +205,11 @@ export function Step6StageEditor({
     Math.max(0, (activeShot?.actors.length ?? 1) - 1),
   );
   const activeActor: StageActor | undefined = activeShot?.actors[safeActorIdx];
+  const orientedActors = useMemo(
+    () => resolveStageActorsWithMutualFacing(activeShot?.actors || [], project.sprites),
+    [activeShot?.actors, project.sprites],
+  );
+  const effectiveFlipX = orientedActors[safeActorIdx]?.flip_x ?? Boolean(activeActor?.flip_x);
 
   const spriteIds = Object.keys(project.sprites);
   const setIds = Object.keys(project.sets);
@@ -253,6 +259,7 @@ export function Step6StageEditor({
     activeShot,
     safeActorIdx,
     activeActor,
+    effectiveFlipX,
     selectedOverlayIndex,
     showShortcutsModal,
   });
@@ -262,6 +269,7 @@ export function Step6StageEditor({
     activeShot,
     safeActorIdx,
     activeActor,
+    effectiveFlipX,
     selectedOverlayIndex,
     showShortcutsModal,
   };
@@ -269,6 +277,12 @@ export function Step6StageEditor({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const openDialogs = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'));
+      const hasForeignModal = openDialogs.some(
+        (dlg) => dlg.getAttribute('data-testid') !== 'step8-shortcuts-modal',
+      );
+      if (hasForeignModal) return;
+
       const el = document.activeElement as HTMLElement | null;
       const tag = (el?.tagName || '').toUpperCase();
       const isTextInput =
@@ -288,6 +302,7 @@ export function Step6StageEditor({
         activeShot: shot,
         safeActorIdx: actorIdx,
         activeActor: actor,
+        effectiveFlipX: currentEffectiveFlipX,
         selectedOverlayIndex: ovIdx,
       } = shortcutDepsRef.current;
 
@@ -315,7 +330,7 @@ export function Step6StageEditor({
       if ((e.key === 'f' || e.key === 'F') && shot && actor) {
         e.preventDefault();
         playUiClick('soft');
-        onUpdateActor(shotIdx, actorIdx, { flip_x: !actor.flip_x });
+        onUpdateActor(shotIdx, actorIdx, { flip_x: !currentEffectiveFlipX, lockFacing: true });
         return;
       }
 
@@ -1101,16 +1116,16 @@ export function Step6StageEditor({
                         type="button"
                         onClick={() => {
                           playUiClick('soft');
-                          updateActiveActor({ flip_x: !activeActor.flip_x });
+                          updateActiveActor({ flip_x: !effectiveFlipX, lockFacing: true });
                         }}
                         className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
-                          activeActor.flip_x
+                          effectiveFlipX
                             ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
                             : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                         }`}
                       >
                         <FlipHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                        {activeActor.flip_x ? 'Flipped' : 'Flip L/R'}
+                        {effectiveFlipX ? 'Flipped' : 'Flip L/R'}
                       </button>
 
                       <button
@@ -1120,7 +1135,11 @@ export function Step6StageEditor({
                         title="Keep this actor's exact facing direction even in 2-character shots (overrides auto Face Each Other)"
                         onClick={() => {
                           playUiClick('soft');
-                          updateActiveActor({ lockFacing: !activeActor.lockFacing });
+                          if (activeActor.lockFacing) {
+                            updateActiveActor({ lockFacing: false });
+                          } else {
+                            updateActiveActor({ lockFacing: true, flip_x: effectiveFlipX });
+                          }
                         }}
                         className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
                           activeActor.lockFacing

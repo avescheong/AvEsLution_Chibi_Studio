@@ -33,17 +33,22 @@ import {
 } from './src/utils/episodeManifest.ts';
 import { buildCaptionsSrt } from './src/utils/zip.ts';
 import {
+  DriveConflictError,
   createDriveFolder,
+  extractHeadlessFailureMessage,
   fetchDriveAssetBinary,
   getConfiguredDriveRootFolderId,
   getDriveStatus,
   hasServiceAccountConfigured,
+  isDriveUnauthorizedError,
   listDriveEpisodes,
   listDriveFolders,
   loadEpisodeFromDrive,
   resolveDriveAccessToken,
   resolveEffectiveDriveRootFolderId,
   saveEpisodeToDrive,
+  stageDriveEpisodeToDisk,
+  syncSharedAssetsFromDrive,
   uploadRenderOutputsToDrive,
 } from './server/driveClient.ts';
 import type {
@@ -359,7 +364,7 @@ function writeDataUrlToFile(dataUrl: string, targetPath: string): boolean {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '30mb' }));
+  app.use(express.json({ limit: '60mb' }));
 
   // Baseline HTTP security headers (leave X-Frame-Options unset for AI Studio iframe)
   app.use((_req: Request, res: Response, next) => {
@@ -1740,11 +1745,391 @@ Each segment must have spoken narration text only (zero stage directions or brac
         res.status(400).json({ error: 'Valid episode slug and project payload are required.' });
         return;
       }
-      const saved = await saveEpisodeToDrive(slug, project, auth.token, rootCheck.rootFolderId);
+      const expectedUpdatedAt =
+        typeof req.body?.expectedUpdatedAt === 'string' && req.body.expectedUpdatedAt.trim()
+          ? req.body.expectedUpdatedAt.trim()
+          : undefined;
+      const forceOverwrite = Boolean(req.body?.forceOverwrite);
+
+      const saved = await saveEpisodeToDrive(slug, project, auth.token, rootCheck.rootFolderId, {
+        expectedUpdatedAt,
+        forceOverwrite,
+      });
       res.json(saved);
     } catch (err) {
+      if (err instanceof DriveConflictError) {
+        res.status(409).json({
+          error: err.message,
+          code: err.code,
+          slug: err.slug,
+          expectedUpdatedAt: err.expectedUpdatedAt,
+          remoteUpdatedAt: err.remoteUpdatedAt,
+          remoteUpdatedBy: err.remoteUpdatedBy,
+        });
+        return;
+      }
+      if (isDriveUnauthorizedError(err)) {
+        res.status(401).json({
+          error: 'Google Drive session expired (401). Please reconnect Google Drive.',
+        });
+        return;
+      }
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Failed to save episode to Google Drive.',
+      });
+    }
+  });
+
+  // Zero-Base64 Drive-Backed Render: pulls episodes/<slug>/ straight from Drive into STUDIO_WORK_DIR,
+  // runs engine_v43/scripts/headless_runner.py, streams progress via /api/chibi/jobs/:id,
+  // and uploads completed output/* + RENDER_RECEIPT.json back to Drive.
+  app.post('/api/drive/episodes/:slug/render', async (req: Request, res: Response) => {
+    const rootCheck = extractDriveRootOverride(req);
+    if (!rootCheck.ok) {
+      res.status(400).json({ error: rootCheck.error });
+      return;
+    }
+
+    const auth = await resolveDriveAccessToken(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({
+        error: 'Google Drive sign-in (or configured Service Account) is required for Drive-backed rendering.',
+      });
+      return;
+    }
+
+    const slug = sanitizeEpisodeSlug(String(req.params.slug || ''), '');
+    if (!slug) {
+      res.status(400).json({ error: 'Valid episode slug is required.' });
+      return;
+    }
+
+    pruneStaleRenderJobs();
+    if (countActiveRenderJobs() >= MAX_CONCURRENT_RENDERS) {
+      res.status(429).json({
+        error: 'A render job is already in progress. Wait for it to finish before starting another.',
+      });
+      return;
+    }
+
+    const exportShort = req.body?.exportShort !== false;
+    const makeDrivePreview = req.body?.makeDrivePreview !== false;
+    const skipAlphaAudit = Boolean(req.body?.skipAlphaAudit);
+    const requestedWorkers = Number(req.body?.workers || process.env.ENGINE_MAX_WORKERS || 2);
+    const maxWorkers = Math.max(1, Math.min(4, Number.isFinite(requestedWorkers) ? Math.round(requestedWorkers) : 2));
+
+    const jobId = crypto.randomUUID();
+    const jobDir = safeJobDir(jobId)!;
+    const epDir = path.join(jobDir, 'episode');
+    const outDir = path.join(jobDir, 'output');
+    fs.mkdirSync(epDir, { recursive: true });
+    fs.mkdirSync(outDir, { recursive: true });
+
+    const initialJob: RenderJobProgress = {
+      jobId,
+      stage: 'queued',
+      message: `Pulling episodes/${slug}/ directly from Google Drive (zero-base64)...`,
+      frame: 0,
+      totalFrames: 1800,
+      percent: 2,
+      logs: [`[AvEsLuTion v4.3.5] Zero-base64 Drive-backed render queued for '${slug}'.`],
+    };
+    jobs.set(jobId, initialJob);
+    jobCreatedAt.set(jobId, Date.now());
+
+    res.json({ jobId, mode: 'drive_backed', slug });
+
+    (async () => {
+      const logs = [...initialJob.logs];
+      let totalFrames = 1800;
+      try {
+        const headlessPy = resolveEngineScript('headless_runner.py');
+        if (!headlessPy) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'error',
+            message: 'Sealed headless runner script is unavailable on this host.',
+            error: 'engine_v43/scripts/headless_runner.py was not found.',
+            logs,
+          });
+          return;
+        }
+
+        const pyDeps = checkPythonDeps([
+          { mod: 'cairo', pkg: 'pycairo' },
+          { mod: 'cv2', pkg: 'opencv-python' },
+          { mod: 'numpy', pkg: 'numpy' },
+          { mod: 'scipy', pkg: 'scipy' },
+          { mod: 'PIL', pkg: 'Pillow' },
+          { mod: 'pyphen', pkg: 'pyphen' },
+        ]);
+        if (!pyDeps.ready) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'error',
+            message: 'Native Python render packages are missing on this host.',
+            error: `Missing runtime packages: ${pyDeps.missing.join(', ')}. Install engine_v43/requirements.txt or run inside Docker (Dockerfile.studio).`,
+            logs,
+          });
+          return;
+        }
+
+        const staged = await stageDriveEpisodeToDisk({
+          slug,
+          destDir: epDir,
+          token: auth.token,
+          rootFolderId: rootCheck.rootFolderId,
+          onProgress: (msg) => {
+            logs.push(`[Drive Pull] ${msg}`);
+            emitJobUpdate({
+              ...initialJob,
+              stage: 'queued',
+              message: msg,
+              totalFrames,
+              percent: 10,
+              logs: logs.slice(-80),
+            });
+          },
+        });
+
+        const bounds = clampRenderBounds(staged.durationSec, staged.fps);
+        totalFrames = bounds.totalFrames;
+        logs.push(
+          `[Drive Pull] Staged ${staged.stagedFiles} files (${staged.spriteCount} sprites, ${staged.setCount} sets, ${staged.voCount} VO) -> ${epDir}`,
+        );
+
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'audio_engine',
+          message: `Running headless_runner.py (--workers ${maxWorkers}${exportShort ? ' --export-short' : ''}${makeDrivePreview ? ' --make-drive-preview' : ''})...`,
+          frame: 0,
+          totalFrames,
+          percent: 18,
+          logs: logs.slice(-80),
+        });
+
+        const runnerArgs = [
+          '--episode-dir',
+          epDir,
+          '--assets-dir',
+          path.resolve(ROOT_DIR, 'shared_assets'),
+          '--workers',
+          String(maxWorkers),
+          ...(exportShort ? ['--export-short'] : []),
+          ...(makeDrivePreview ? ['--make-drive-preview'] : []),
+          ...(skipAlphaAudit ? ['--skip-alpha-audit'] : []),
+        ];
+
+        const runRes = await runPythonScript(
+          headlessPy,
+          runnerArgs,
+          (line) => {
+            logs.push(line);
+            if (/\[STEP:audio_engine\]/i.test(line)) {
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'audio_engine',
+                message: 'Mixing 7-act score, SFX cues, and VO loudness...',
+                frame: 0,
+                totalFrames,
+                percent: 28,
+                logs: logs.slice(-80),
+              });
+            } else if (/\[STEP:engine_render\]|Character sheet ->/i.test(line)) {
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'engine_render',
+                message: 'Rendering 1080p frames with Sealed Studio Engine...',
+                frame: Math.round(totalFrames * 0.35),
+                totalFrames,
+                percent: 52,
+                logs: logs.slice(-80),
+              });
+            } else if (/QA contact sheet/i.test(line)) {
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'engine_render',
+                message: 'Generated 24-frame QA contact sheet...',
+                frame: Math.round(totalFrames * 0.85),
+                totalFrames,
+                percent: 78,
+                logs: logs.slice(-80),
+              });
+            } else if (/\[STEP:shorts_export\]|\[STEP:drive_preview\]/i.test(line)) {
+              emitJobUpdate({
+                ...initialJob,
+                stage: 'shorts_export',
+                message: 'Encoding 9:16 Vertical Short & <6.0 MB Drive preview...',
+                frame: totalFrames,
+                totalFrames,
+                percent: 88,
+                logs: logs.slice(-80),
+              });
+            }
+          },
+          ROOT_DIR,
+        );
+
+        const epOutDir = path.join(epDir, 'output');
+        if (fs.existsSync(epOutDir)) {
+          for (const fname of fs.readdirSync(epOutDir)) {
+            const srcFile = path.resolve(epOutDir, fname);
+            const dstFile = path.resolve(outDir, fname);
+            if (
+              srcFile.startsWith(path.resolve(epOutDir) + path.sep) &&
+              dstFile.startsWith(path.resolve(outDir) + path.sep) &&
+              fs.statSync(srcFile).isFile()
+            ) {
+              fs.copyFileSync(srcFile, dstFile);
+            }
+          }
+        }
+
+        if (runRes.code !== 0) {
+          emitJobUpdate({
+            ...initialJob,
+            stage: 'error',
+            message: 'Headless Drive-backed render failed QA or rendering.',
+            error: extractHeadlessFailureMessage(runRes.stdout, runRes.stderr, runRes.code),
+            totalFrames,
+            percent: 100,
+            logs: logs.slice(-100),
+          });
+          return;
+        }
+
+        const outFiles = fs.existsSync(outDir) ? fs.readdirSync(outDir) : [];
+        const mp4File = outFiles.find((f) => f.endsWith('.mp4') && !f.includes('9x16') && !f.includes('_preview'));
+        const shortFile = outFiles.find((f) => f.endsWith('.mp4') && f.includes('9x16'));
+        const drivePreviewFile = outFiles.find((f) => f.endsWith('_preview.mp4'));
+        const drivePreviewMb =
+          drivePreviewFile && fs.existsSync(path.join(outDir, drivePreviewFile))
+            ? Number((fs.statSync(path.join(outDir, drivePreviewFile)).size / (1024 * 1024)).toFixed(2))
+            : undefined;
+        const contactSheet =
+          outFiles.find((f) => f.includes('contact_sheet') && /\.(png|jpg)$/i.test(f)) ||
+          outFiles.find((f) => /sheet/i.test(f) && /\.(png|jpg)$/i.test(f));
+
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'shorts_export',
+          message: `Uploading completed output/* & RENDER_RECEIPT.json to Drive episodes/${slug}/output/...`,
+          frame: totalFrames,
+          totalFrames,
+          percent: 94,
+          driveUploadStatus: 'uploading',
+          driveUploadMessage: `Uploading output/* to Drive episodes/${slug}/output/...`,
+          logs: [...logs.slice(-80), `[Drive Upload] Syncing episodes/${slug}/output/...`],
+        });
+
+        let driveUploadStatus: RenderJobProgress['driveUploadStatus'] = 'synced';
+        let driveUploadMessage: string | undefined;
+        let driveUploadedFiles: Record<string, string> | undefined;
+        try {
+          const uploaded = await uploadRenderOutputsToDrive({
+            slug,
+            outDir,
+            token: auth.token,
+            rootFolderId: rootCheck.rootFolderId,
+          });
+          driveUploadedFiles = uploaded.uploadedFiles;
+          driveUploadMessage = `Uploaded ${Object.keys(uploaded.uploadedFiles).length} files to Drive episodes/${slug}/output/${uploaded.usedServiceAccountFallback ? ' (via Service Account fallback)' : ''}.`;
+          logs.push(`[Drive Upload] ${driveUploadMessage}`);
+        } catch (upErr) {
+          driveUploadStatus = 'error';
+          driveUploadMessage =
+            upErr instanceof Error ? upErr.message : 'Failed to upload completed outputs to Drive.';
+          logs.push(`[Drive Upload Error] ${driveUploadMessage}`);
+        }
+
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'done',
+          message: 'Drive-backed 1080p render complete.',
+          frame: totalFrames,
+          totalFrames,
+          percent: 100,
+          mp4Url: mp4File ? `/api/chibi/jobs/${jobId}/files/${mp4File}` : undefined,
+          shortUrl: shortFile ? `/api/chibi/jobs/${jobId}/files/${shortFile}` : undefined,
+          drivePreviewUrl: drivePreviewFile
+            ? `/api/chibi/jobs/${jobId}/files/${drivePreviewFile}`
+            : undefined,
+          drivePreviewMb,
+          contactSheetUrl: contactSheet
+            ? `/api/chibi/jobs/${jobId}/files/${contactSheet}`
+            : undefined,
+          receiptUrl: fs.existsSync(path.join(outDir, 'RENDER_RECEIPT.json'))
+            ? `/api/chibi/jobs/${jobId}/files/RENDER_RECEIPT.json`
+            : undefined,
+          driveUploadStatus,
+          driveUploadMessage,
+          driveUploadedFiles,
+          logs: logs.slice(-100),
+        });
+      } catch (err) {
+        emitJobUpdate({
+          ...initialJob,
+          stage: 'error',
+          message: 'Drive-backed render pipeline failed.',
+          error: err instanceof Error ? err.message : 'Unknown error',
+          totalFrames,
+          logs: [...logs.slice(-90), String(err)],
+        });
+      }
+    })();
+  });
+
+  app.post('/api/drive/sync-shared-assets', async (req: Request, res: Response) => {
+    const rootCheck = extractDriveRootOverride(req);
+    if (!rootCheck.ok) {
+      res.status(400).json({ error: rootCheck.error });
+      return;
+    }
+    try {
+      const auth = await resolveDriveAccessToken(req.headers.authorization);
+      if (!auth) {
+        res.status(401).json({ error: 'Google Drive sign-in (or Service Account) is required.' });
+        return;
+      }
+      const targetDir = path.resolve(ROOT_DIR, 'shared_assets');
+      const result = await syncSharedAssetsFromDrive(
+        rootCheck.rootFolderId,
+        targetDir,
+        auth.token,
+        { overwrite: Boolean(req.body?.overwrite) },
+      );
+
+      // Refresh Linux font cache when new fonts are pulled on self-hosted Docker hosts
+      if (result.syncedFonts.length > 0 && process.platform === 'linux') {
+        const sysFontDir = '/usr/local/share/fonts/studio';
+        try {
+          if (fs.existsSync(sysFontDir)) {
+            for (const relFont of result.syncedFonts) {
+              const src = path.resolve(targetDir, relFont);
+              const dst = path.resolve(sysFontDir, path.basename(relFont));
+              if (src.startsWith(targetDir + path.sep) && dst.startsWith(sysFontDir + path.sep)) {
+                fs.copyFileSync(src, dst);
+              }
+            }
+            if (checkBinary('fc-cache', ['--version'])) {
+              spawnSync('fc-cache', ['-f'], { stdio: 'ignore', timeout: 8000 });
+            }
+          }
+        } catch {
+          // Non-fatal on non-root hosts
+        }
+      }
+
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      if (isDriveUnauthorizedError(err)) {
+        res.status(401).json({
+          error: 'Google Drive session expired (401). Please reconnect Google Drive.',
+        });
+        return;
+      }
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to sync shared assets from Google Drive.',
       });
     }
   });
@@ -1807,6 +2192,12 @@ Each segment must have spoken narration text only (zero stage directions or brac
       });
       res.json(result);
     } catch (err) {
+      if (isDriveUnauthorizedError(err)) {
+        res.status(401).json({
+          error: 'Google Drive session expired (401). Please reconnect Google Drive.',
+        });
+        return;
+      }
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Failed to upload render outputs to Google Drive.',
       });

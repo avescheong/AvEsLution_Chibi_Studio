@@ -5,7 +5,7 @@ import type {
 import { analyzeSmartChroma, auditIpSafeCharacters } from './chromaGuard';
 import { auditVerbatimCaptions } from './captionAligner';
 
-export const STUDIO_VERSION = '4.3.4';
+export const STUDIO_VERSION = '4.3.5';
 export const EPISODE_MANIFEST_SCHEMA_VERSION = '4.3.1';
 
 /**

@@ -434,7 +434,7 @@ export function buildWindowsReadmeTxt(meta: {
   version?: string;
   bundledNodeVersion?: string | null;
 }): string {
-  const version = meta.version || '4.3.4';
+  const version = meta.version || '4.3.5';
   const nodeLine = meta.bundledNodeVersion
     ? `- Bundled portable Node.js ${meta.bundledNodeVersion} included at runtime\\node\\node.exe (100% zero installs!)`
     : `- Requires Node.js v18 or newer (free from https://nodejs.org/), OR drop node.exe into runtime\\node\\node.exe for zero-install USB use.`;
@@ -678,7 +678,7 @@ export function buildMacReadmeTxt(meta: {
   bundledNodeVersion?: string | null;
   bundledNodeArch?: 'arm64' | 'x64' | null;
 }): string {
-  const version = meta.version || '4.3.4';
+  const version = meta.version || '4.3.5';
   const nodeLine = meta.bundledNodeVersion
     ? `- Bundled portable Node.js ${meta.bundledNodeVersion} (${meta.bundledNodeArch || 'arm64'}) included at runtime/node/bin/node (100% zero installs!)`
     : `- Requires Node.js v18 or newer (install via "brew install node" or https://nodejs.org/), OR place the macOS Node binary at runtime/node/bin/node for zero-install USB use.`;

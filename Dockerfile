@@ -1,4 +1,4 @@
-# AvEsLuTion Chibi Studio v4.3.3 — Self-Hosted Production Container
+# AvEsLuTion Chibi Studio v4.3.5 — Self-Hosted Production Container (Canonical: Dockerfile.studio)
 # Bundles Node 20 + Python 3 + FFmpeg + libcairo2 + CJK/Studio fonts + sealed engine_v43
 
 FROM node:20-slim AS builder

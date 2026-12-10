@@ -9,6 +9,8 @@ export interface DriveConfirmPayload {
   affectedItems: string[];
   confirmLabel: string;
   onConfirm: () => void;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
 }
 
 interface DriveConfirmModalProps {
@@ -83,7 +85,7 @@ export function DriveConfirmModal({ request, onCancel }: DriveConfirmModalProps)
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/40 flex items-center justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-50/75 dark:bg-slate-900/40 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => {
@@ -94,6 +96,18 @@ export function DriveConfirmModal({ request, onCancel }: DriveConfirmModalProps)
           >
             Cancel
           </button>
+          {request.secondaryLabel && request.onSecondary && (
+            <button
+              type="button"
+              onClick={() => {
+                playUiClick('soft');
+                request.onSecondary?.();
+              }}
+              className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
+            >
+              {request.secondaryLabel}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

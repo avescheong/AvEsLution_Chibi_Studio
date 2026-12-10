@@ -38,6 +38,7 @@ import {
 } from './utils/audioSync';
 import { loadProjectsFromIdb, saveProjectsToIdb } from './utils/projectStorage';
 import {
+  DriveConflictClientError,
   createDriveFolderClient,
   fetchDriveStatus,
   getSelectedDriveRootFolder,
@@ -495,11 +496,11 @@ export default function App() {
   );
 
   const executeSaveActiveToDrive = useCallback(
-    async (proj: ChibiProject) => {
+    async (proj: ChibiProject, forceOverwrite = false) => {
       setDriveSyncing(true);
       setDriveError(null);
       try {
-        const saved = await saveProjectToDrive(proj);
+        const saved = await saveProjectToDrive(proj, { forceOverwrite });
         setDriveSessionExpired(false);
         setProjects((prev) =>
           prev.map((item) =>
@@ -524,6 +525,31 @@ export default function App() {
           `Synced to Drive (${saved.uploadedFiles} updated, ${saved.skippedUnchanged} unchanged).`,
         );
       } catch (err) {
+        if (err instanceof DriveConflictClientError) {
+          setDriveConfirmRequest({
+            title: 'Google Drive Has a Newer Version',
+            description:
+              'Another session or headless agent updated this episode in Google Drive after your last sync. Choose whether to reload the latest Drive version or force overwrite (previous files are safely archived in 99_Archive/).',
+            targetPath: `${driveRootFolderName || 'AvEsLuTion_Chibi_Studio'}/episodes/${err.slug}/`,
+            affectedItems: [
+              `Your last sync: ${err.expectedUpdatedAt}`,
+              `Latest on Drive: ${err.remoteUpdatedAt}${err.remoteUpdatedBy ? ` (by ${err.remoteUpdatedBy})` : ''}`,
+              'Force Overwrite archives the prior manifest & storyboard into 99_Archive/ first.',
+            ],
+            secondaryLabel: 'Reload from Drive',
+            onSecondary: () => {
+              setDriveConfirmRequest(null);
+              void handleOpenDriveEpisode(err.slug);
+            },
+            confirmLabel: 'Force Overwrite',
+            onConfirm: () => {
+              setDriveConfirmRequest(null);
+              void executeSaveActiveToDrive(proj, true);
+            },
+          });
+          showToast('Drive conflict detected — choose Reload from Drive or Force Overwrite.');
+          return;
+        }
         if (isDriveAuthExpiredError(err)) {
           setDriveSessionExpired(true);
           setDriveConnected(false);
@@ -535,7 +561,7 @@ export default function App() {
         setDriveSyncing(false);
       }
     },
-    [refreshDriveState, showToast],
+    [driveRootFolderName, handleOpenDriveEpisode, refreshDriveState, showToast],
   );
 
   const handleRequestSyncActiveToDrive = useCallback(() => {

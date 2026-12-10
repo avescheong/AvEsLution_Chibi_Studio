@@ -156,13 +156,28 @@ export function Step3ProductionHub({
   const [highlightedSection, setHighlightedSection] = useState<'vo_upload' | 'captions' | null>(
     null,
   );
+  const deepLinkScrollTimerRef = useRef<number | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [readyForNext, setReadyForNext] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!focusSection) return;
+    return () => {
+      if (deepLinkScrollTimerRef.current !== null) {
+        window.clearTimeout(deepLinkScrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!highlightedSection) return undefined;
+    const clearTimer = window.setTimeout(() => setHighlightedSection(null), 3200);
+    return () => window.clearTimeout(clearTimer);
+  }, [highlightedSection]);
+
+  useEffect(() => {
+    if (!focusSection) return undefined;
     setActiveTab('voice');
     setHighlightedSection(focusSection);
     if (
@@ -175,16 +190,16 @@ export function Step3ProductionHub({
     }
     const testId =
       focusSection === 'vo_upload' ? 'step3-vo-upload-section' : 'step3-captions-section';
-    const scrollTimer = window.setTimeout(() => {
+    if (deepLinkScrollTimerRef.current !== null) {
+      window.clearTimeout(deepLinkScrollTimerRef.current);
+    }
+    deepLinkScrollTimerRef.current = window.setTimeout(() => {
       const el = document.querySelector(`[data-testid="${testId}"]`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      deepLinkScrollTimerRef.current = null;
     }, 100);
-    const clearTimer = window.setTimeout(() => setHighlightedSection(null), 3200);
     onClearFocus?.();
-    return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearTimer);
-    };
+    return undefined;
   }, [focusSection, focusCaptionIndex, storyboard.captions, onSeekToTime, onClearFocus]);
 
   // Voiceover states
