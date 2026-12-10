@@ -62,6 +62,7 @@ import {
   type ShotStyleClipboard,
 } from '../utils/editorSpeedups';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
+import { hasOpenForeignModal, isImeComposingEvent } from '../utils/modernWeb';
 import { LiveChibiPreview } from './LiveChibiPreview';
 import { StageOverlayStudio } from './StageOverlayStudio';
 import { VisualTimeline } from './VisualTimeline';
@@ -274,14 +275,25 @@ export function Step6StageEditor({
     showShortcutsModal,
   };
 
+  const shortcutsDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const dialog = shortcutsDialogRef.current;
+    if (!dialog) return;
+    if (showShortcutsModal) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [showShortcutsModal]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const openDialogs = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'));
-      const hasForeignModal = openDialogs.some(
-        (dlg) => dlg.getAttribute('data-testid') !== 'step8-shortcuts-modal',
-      );
-      if (hasForeignModal) return;
+      if (hasOpenForeignModal('step8-shortcuts-modal')) return;
 
       const el = document.activeElement as HTMLElement | null;
       const tag = (el?.tagName || '').toUpperCase();
@@ -2085,7 +2097,7 @@ export function Step6StageEditor({
             value={captionDraft}
             onChange={(e) => setCaptionDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !isImeComposingEvent(e)) {
                 e.preventDefault();
                 handleSaveInlineCaption();
               }
@@ -2157,19 +2169,26 @@ export function Step6StageEditor({
         voWaveform={voWaveform}
       />
 
-      {/* Keyboard Shortcuts Cheat-Sheet Modal */}
+      {/* Keyboard Shortcuts Cheat-Sheet Native Top-Layer Dialog */}
       {showShortcutsModal && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowShortcutsModal(false);
-          }}
-          role="dialog"
-          aria-modal="true"
+        <dialog
+          ref={shortcutsDialogRef}
+          {...({ closedby: 'any' } as Record<string, string>)}
           aria-label="Stage Editor Keyboard Shortcuts"
           data-testid="step8-shortcuts-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm"
+          onCancel={(e) => {
+            e.preventDefault();
+            setShowShortcutsModal(false);
+          }}
+          onClose={() => {
+            if (showShortcutsModal) setShowShortcutsModal(false);
+          }}
+          onClick={(e) => {
+            if (e.target === shortcutsDialogRef.current) setShowShortcutsModal(false);
+          }}
+          className="studio-dialog m-auto w-[min(28rem,calc(100vw-2rem))] overflow-visible"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+          <div className="w-full rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div className="font-display text-sm font-bold text-slate-950 dark:text-slate-50">
                 Stage Editor Keyboard Shortcuts
@@ -2204,7 +2223,7 @@ export function Step6StageEditor({
               ))}
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </section>
   );

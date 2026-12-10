@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { SpeechBubbleColor, SpeechBubbleOverlay } from '../types/studio';
 import { getBubblePalette } from '../utils/stageOverlays';
+import { isImeComposingEvent } from '../utils/modernWeb';
 
 interface ComicSpeechBubbleProps {
   text: string;
@@ -52,7 +53,7 @@ export function ComicSpeechBubble({
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeComposingEvent(e)) {
               onCommitEdit?.(e.currentTarget.value.trim() || text);
             } else if (e.key === 'Escape') {
               onCancelEdit?.();

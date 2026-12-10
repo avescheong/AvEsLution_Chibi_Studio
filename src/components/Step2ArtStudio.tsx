@@ -41,6 +41,7 @@ import {
   computeBulkGridSpec,
 } from '../utils/geminiBridge';
 import { sliceImageDataUrlWithGrid } from '../utils/gridSlicer';
+import { yieldToMainThread } from '../utils/modernWeb';
 import { playUiClick } from '../utils/sfx';
 
 async function keyImageDataUrlInBrowser(
@@ -491,6 +492,7 @@ export function Step2ArtStudio({
         usedSlotIds.add(match.id);
         await ingestSingleImage(targetType, match.id, file);
         loadedCount++;
+        await yieldToMainThread();
       }
 
       if (loadedCount > 0) {
@@ -1753,7 +1755,7 @@ export function Step2ArtStudio({
                         const file = e.dataTransfer.files?.[0];
                         if (file) ingestSingleImage('scenes', setAsset.id, file);
                       }}
-                      className={`p-3 rounded-xl border transition-all space-y-2.5 cursor-pointer ${
+                      className={`cv-auto p-3 rounded-xl border transition-all space-y-2.5 cursor-pointer ${
                         isHighlighted
                           ? 'border-amber-500 ring-2 ring-amber-500/60 bg-amber-50/70 dark:bg-amber-500/15'
                           : isDrag
@@ -1767,6 +1769,8 @@ export function Step2ArtStudio({
                         <img
                           src={setAsset.dataUrl}
                           alt={setAsset.name}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
@@ -1953,7 +1957,7 @@ export function Step2ArtStudio({
                           const file = e.dataTransfer.files?.[0];
                           if (file) ingestSingleImage('cast', sprite.id, file);
                         }}
-                        className={`p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
+                        className={`cv-auto p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
                           isHighlighted
                             ? 'border-amber-500 ring-2 ring-amber-500/60 bg-amber-50/70 dark:bg-amber-500/15'
                             : isDrag
@@ -1967,6 +1971,8 @@ export function Step2ArtStudio({
                           <img
                             src={sprite.cleanDataUrl || sprite.rawDataUrl}
                             alt={sprite.label}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-contain p-1"
                           />

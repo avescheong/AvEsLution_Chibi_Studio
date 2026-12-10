@@ -52,6 +52,7 @@ import {
 } from '../utils/stageOverlays';
 import { BubbleShapeGlyph, ComicSpeechBubble } from './ComicSpeechBubble';
 import { auditionStudioSfx, playUiClick } from '../utils/sfx';
+import { isImeComposingEvent } from '../utils/modernWeb';
 
 type AssetsSubTab = 'bubbles' | 'props' | 'fx';
 
@@ -888,7 +889,7 @@ export function StageOverlayStudio({
               value={bubbleText}
               onChange={(e) => setBubbleText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !isImeComposingEvent(e)) {
                   e.preventDefault();
                   handleDropSpeechBubble();
                 }

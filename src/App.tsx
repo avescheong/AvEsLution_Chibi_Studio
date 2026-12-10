@@ -73,6 +73,7 @@ import {
   isDriveAuthExpiredError,
   type PreFlightDeepLink,
 } from './utils/editorSpeedups';
+import { runWithViewTransition, syncDocumentColorScheme } from './utils/modernWeb';
 import { TopBar } from './components/TopBar';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { DriveConfirmModal, type DriveConfirmPayload } from './components/DriveConfirmModal';
@@ -209,7 +210,8 @@ export default function App() {
   const workMode: WorkMode = 'offline';
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(THEME_KEY);
-    return saved === 'light' || saved === 'dark' ? saved : 'light';
+    if (saved === 'light' || saved === 'dark') return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
@@ -261,11 +263,17 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [activeStep]);
 
-  // Sync Tailwind v4 dark class on <html>
+  // Sync Tailwind v4 dark class, root CSS color-scheme, and <meta name="color-scheme">
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
+    syncDocumentColorScheme(theme);
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
+
+  const navigateToStep = useCallback((nextStep: number) => {
+    runWithViewTransition(() => {
+      setActiveStep(nextStep);
+    });
+  }, []);
 
   // Hydrate full projects (45 scenes, 36 sprites, VO audio) from IndexedDB on mount
   const [idbReady, setIdbReady] = useState(false);
@@ -1961,9 +1969,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F7F9] text-slate-900 dark:bg-[#080C16] dark:text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-slate-900 focus:text-white dark:focus:bg-amber-500 dark:focus:text-slate-950 focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <TopBar
         activeStep={activeStep}
-        onSelectStep={setActiveStep}
+        onSelectStep={navigateToStep}
         projectTitle={activeProject.storyBible.story_title || activeProject.name}
         completedSteps={completedSteps}
         sfxEnabled={sfxEnabled}
@@ -1999,7 +2013,11 @@ export default function App() {
       />
 
       {/* Live Workspace Layout */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 focus:outline-none"
+      >
         {driveSessionExpired && (
           <div
             data-testid="drive-reconnect-banner"

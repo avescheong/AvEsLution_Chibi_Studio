@@ -38,6 +38,7 @@ import {
   type DriveRootFolderPref,
 } from '../utils/driveStorage';
 import { parseDriveFolderId, sanitizeDriveFolderName } from '../utils/episodeManifest';
+import { isImeComposingEvent } from '../utils/modernWeb';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface ProjectsDrawerProps {
@@ -121,6 +122,7 @@ export function ProjectsDrawer({
   onSelectDriveFolder,
   onRequestCreateDriveFolder,
 }: ProjectsDrawerProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<'local' | 'drive'>(initialTab);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -194,9 +196,31 @@ export function ProjectsDrawer({
   }, [folderPickerOpen, driveConnected, folderTrail, loadFolderLevel]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+    return () => {
+      if (dialog.open) {
+        dialog.close();
+      }
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  return (
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      aria-label="Studio Projects Drawer"
+      data-testid="projects-drawer-dialog"
+      onCancel={(e) => {
         e.preventDefault();
         playUiClick('soft');
         if (renamingId !== null) {
@@ -209,26 +233,17 @@ export function ProjectsDrawer({
           return;
         }
         onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, renamingId, folderPickerOpen]);
-
-  if (!open) return null;
-
-  return (
-    <div
+      }}
+      onClose={() => {
+        if (open) onClose();
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === dialogRef.current) {
           playUiClick('soft');
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Studio Projects Drawer"
+      className="studio-dialog studio-drawer w-[min(28rem,100vw)] h-dvh overflow-hidden"
     >
       <input
         ref={fileInputRef}
@@ -968,7 +983,7 @@ export function ProjectsDrawer({
                                 value={renameDraft}
                                 onChange={(e) => setRenameDraft(e.target.value)}
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
+                                  if (e.key === 'Enter' && !isImeComposingEvent(e)) {
                                     e.preventDefault();
                                     commitRename(proj.id);
                                   } else if (e.key === 'Escape') {
@@ -1136,6 +1151,6 @@ export function ProjectsDrawer({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

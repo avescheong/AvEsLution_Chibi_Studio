@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { CloudUpload, X } from 'lucide-react';
 import { playUiClick } from '../utils/sfx';
 
@@ -21,36 +21,53 @@ interface DriveConfirmModalProps {
 /**
  * Explicit user confirmation dialog required before writing, updating, or
  * uploading studio episodes or renders to Google Drive.
+ * Built on native top-layer `<dialog>` (`showModal()` + `closedby="any"`).
  */
 export function DriveConfirmModal({ request, onCancel }: DriveConfirmModalProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+
   useEffect(() => {
-    if (!request) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        playUiClick('soft');
-        onCancel();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (request) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+    return () => {
+      if (dialog.open) {
+        dialog.close();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [request, onCancel]);
+  }, [request]);
 
   if (!request) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="drive-confirm-title"
+      data-testid="drive-confirm-modal"
+      onCancel={(e) => {
+        e.preventDefault();
+        playUiClick('soft');
+        onCancel();
+      }}
+      onClose={() => {
+        if (request) onCancel();
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === dialogRef.current) {
           playUiClick('soft');
           onCancel();
         }
       }}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs"
+      className="studio-dialog m-auto w-[min(28rem,calc(100vw-2rem))] overflow-visible"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+      <div className="w-full rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
         <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-slate-950 dark:text-slate-50">
             <CloudUpload className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
@@ -120,6 +137,6 @@ export function DriveConfirmModal({ request, onCancel }: DriveConfirmModalProps)
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

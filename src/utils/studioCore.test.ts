@@ -3308,7 +3308,8 @@ test('Audit regressions: headless QA stdout parser, Drive render contract, modal
   // 4) Step 8 Stage Editor blocks hotkeys behind foreign modals & flips using effectiveFlipX
   const editorSrc = fs.readFileSync(path.resolve(rootDir, 'src/components/Step6StageEditor.tsx'), 'utf8');
   assert.ok(
-    editorSrc.includes('hasForeignModal') && editorSrc.includes('step8-shortcuts-modal'),
+    editorSrc.includes("hasOpenForeignModal('step8-shortcuts-modal')") &&
+      editorSrc.includes('step8-shortcuts-modal'),
     'Step6StageEditor must ignore global shortcuts when another modal dialog is open',
   );
   assert.ok(
@@ -3327,6 +3328,114 @@ test('Audit regressions: headless QA stdout parser, Drive render contract, modal
     step3Src.includes('deepLinkScrollTimerRef') && step3Src.includes('[highlightedSection]'),
     'Step3ProductionHub must not cancel deep-link scroll/highlight timers when onClearFocus runs',
   );
+});
+
+test('Chrome Modern Web Guidance compliance: IME safety, View Transitions, scheduler.yield, native <dialog>, color-scheme, typography & scrollbars', async () => {
+  const {
+    isImeComposingEvent,
+    runWithViewTransition,
+    yieldToMainThread,
+  } = await import('./modernWeb');
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+
+  // 1) IME-safe Enter detection
+  assert.equal(isImeComposingEvent({ isComposing: true }), true);
+  assert.equal(isImeComposingEvent({ nativeEvent: { isComposing: true } }), true);
+  assert.equal(isImeComposingEvent({ keyCode: 229 }), true);
+  assert.equal(isImeComposingEvent({ isComposing: false, keyCode: 13 }), false);
+
+  // 2) View Transitions API wrapper respects prefers-reduced-motion and falls back cleanly
+  let called = 0;
+  let vtInvoked = 0;
+  const usedVt = runWithViewTransition(
+    () => {
+      called += 1;
+    },
+    {
+      startViewTransition: (cb) => {
+        vtInvoked += 1;
+        cb();
+        return {};
+      },
+    },
+    { matchMedia: () => ({ matches: false }) },
+  );
+  assert.equal(usedVt, true);
+  assert.equal(called, 1);
+  assert.equal(vtInvoked, 1);
+
+  const skippedOnReduced = runWithViewTransition(
+    () => {
+      called += 1;
+    },
+    {
+      startViewTransition: (cb) => {
+        vtInvoked += 1;
+        cb();
+        return {};
+      },
+    },
+    { matchMedia: () => ({ matches: true }) },
+  );
+  assert.equal(skippedOnReduced, false);
+  assert.equal(called, 2);
+  assert.equal(vtInvoked, 1);
+
+  // 3) scheduler.yield() with setTimeout fallback
+  let yieldCount = 0;
+  const usedYield = await yieldToMainThread({
+    scheduler: {
+      yield: async () => {
+        yieldCount += 1;
+      },
+    },
+  });
+  assert.equal(usedYield, 'scheduler.yield');
+  assert.equal(yieldCount, 1);
+  const usedFallback = await yieldToMainThread({});
+  assert.equal(usedFallback, 'timeout');
+
+  // 4) HTML, CSS, native <dialog>, accessibility skip link, and security headers compliance
+  const indexHtml = fs.readFileSync(path.resolve(rootDir, 'index.html'), 'utf8');
+  assert.ok(
+    indexHtml.includes('<meta name="color-scheme" content="light dark"'),
+    'index.html must declare light dark color-scheme meta to prevent FOUC',
+  );
+
+  const indexCss = fs.readFileSync(path.resolve(rootDir, 'src/index.css'), 'utf8');
+  for (const token of [
+    'color-scheme: light;',
+    'color-scheme: dark;',
+    'accent-color:',
+    'text-wrap: balance;',
+    'text-wrap: pretty;',
+    'content-visibility: auto;',
+    'overscroll-behavior: contain;',
+    '@starting-style',
+    'allow-discrete',
+    'prefers-contrast: more',
+  ]) {
+    assert.ok(indexCss.includes(token), `src/index.css missing Modern Web Guidance token: ${token}`);
+  }
+
+  for (const modalFile of [
+    'src/components/DriveConfirmModal.tsx',
+    'src/components/ProjectsDrawer.tsx',
+    'src/components/Step6StageEditor.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(rootDir, modalFile), 'utf8');
+    assert.ok(src.includes('<dialog'), `${modalFile} must use native <dialog> element`);
+    assert.ok(src.includes('showModal()'), `${modalFile} must open modal via showModal()`);
+    assert.ok(src.includes("closedby: 'any'"), `${modalFile} must declare closedby="any" light-dismiss`);
+  }
+
+  const appSrc = fs.readFileSync(path.resolve(rootDir, 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('Skip to main content') && appSrc.includes('id="main-content"'));
+  assert.ok(appSrc.includes('syncDocumentColorScheme') && appSrc.includes('runWithViewTransition'));
+
+  const serverSrc = fs.readFileSync(path.resolve(rootDir, 'server.ts'), 'utf8');
+  assert.ok(serverSrc.includes("'strict-origin-when-cross-origin'"));
+  assert.ok(serverSrc.includes('payment=()'));
 });
 
 
